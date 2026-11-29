@@ -4003,7 +4003,7 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [] };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {} };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
@@ -4039,6 +4039,7 @@
       init: initOf(id, group),
       held: held.has(id) || held.has(group),
       down: false,
+      tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : void 0,
       tokens: []
     });
     const siblings = /* @__PURE__ */ new Map();
@@ -4048,7 +4049,6 @@
       const id = tokenEntryId(t.id);
       const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
-      if (!t.visible) entry.held = true;
       entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
@@ -4068,6 +4068,11 @@
     if (a.init === null || b.init === null) {
       if (a.init !== b.init) return a.init === null ? 1 : -1;
     } else if (a.init !== b.init) return b.init - a.init;
+    if (a.init !== null && (a.tie !== void 0 || b.tie !== void 0)) {
+      if (a.tie === void 0) return 1;
+      if (b.tie === void 0) return -1;
+      if (a.tie !== b.tie) return a.tie - b.tie;
+    }
     if (a.kind !== b.kind) return a.kind === "monster" ? -1 : 1;
     if (a.mod !== b.mod) return b.mod - a.mod;
     return a.name.localeCompare(b.name, void 0, { numeric: true });

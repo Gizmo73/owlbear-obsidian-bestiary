@@ -43,15 +43,16 @@ Two parts work together:
   once is another way to set it up.
 - Every token has its own row and turn, but *Roll* gives each creature type one shared roll
   (d20 + Dex), so Goblin 1, 2 and 3 act back to back. A goblin added mid-fight joins their roll.
-  Type the PCs' rolls; any number can be edited. Ties go to monsters.
+  Type the PCs' rolls; any number can be edited. Ties go to monsters, but rows on the same
+  initiative get small up/down arrows to put them in any order (players' list follows).
 - Click a monster's HP in the panel to damage or heal it: `7`, `+5`, `=20` or `max 30`.
 - *Start* / *Next* / *Previous*: the active token gets a gold ring (only you see it), is
   selected so you can move it straight away, and its statblock opens in the Creature pane.
   Rounds are counted. Clicking a row's name selects its token too.
-- The eye button on a monster hides or reveals its token for players, and it works the other way
-  too: hide a token on the map and the panel greys it out. Hidden monsters haven't joined the
-  fight: they're skipped and left out of the players' list. On a PC, the eye just holds them
-  back. Monsters at 0 HP or below are greyed out and skipped.
+- The eye button holds a creature or PC back (not in the fight yet): it's skipped and left out of
+  the players' list. It doesn't touch the token on the map. Hiding a token on the map only keeps
+  it out of the players' list; it still takes its turn. Monsters at 0 HP or below are greyed out
+  and skipped.
 - **Players** see the same panel as a plain list: names and whose turn it is, never HP.
   Held, downed and hidden-on-the-map monsters are left out.
 
@@ -67,11 +68,13 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   "Note › Heading". The command *Send encounter under cursor to Owlbear* does the same from the editor.
 - In the panel, pick an encounter and press **Insert**: its monsters arrive **hidden**, one row
   per creature at the centre of your view, linked and numbered (Goblin 4, 5, … if some are already
-  there). Reveal each token when it joins the fight; that's also when it joins the turn order.
+  there). They're in your turn order (unrolled until you press *Roll*) but players don't see them
+  until you reveal the tokens; use the eye to hold any back.
   The first time a creature is used, Owlbear's asset picker opens, searched by its name, with a
   notification saying which creature it's for ("Choose the token for Hobgoblin (2 of 3)"); the
   image is saved in your vault after that. Creatures not in your bestiary are placed
-  as unlinked tokens. ✕ removes an encounter from the list; otherwise it stays for reuse.
+  as unlinked tokens. The bin button removes an encounter from the list (click twice); otherwise
+  it stays for reuse.
 - **Add to Owlbear** button on statblocks (see Install): drops one hidden, linked token of that
   creature into the current scene, handy for reinforcements.
 

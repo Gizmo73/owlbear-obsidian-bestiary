@@ -16,8 +16,10 @@ import {
   buildEntries,
   displayName,
   rollD20,
+  moveInTie,
   rollMissing as rollMissingInit,
   step,
+  tiedWith,
   type CombatState,
   type Entry,
   type PublicOrder,
@@ -64,6 +66,7 @@ let encounters: EncountersPayload | null = loadEncounters();
 let encounterId: string | null = null;
 let encounterNotice = "";
 let insertingEncounter = false;
+let confirmRemove = false;
 let hpError = "";
 
 const esc = (s: string) =>
@@ -72,6 +75,9 @@ const esc = (s: string) =>
 const ICON = {
   eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
   eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
+  up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
+  down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
   dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`,
 };
 
@@ -263,7 +269,7 @@ async function insertEncounter() {
       hidden: true,
     });
     encounterNotice = describeInsert(result, true);
-    if (result.placed.length) encounterNotice += " Reveal each token when it joins the fight.";
+    if (result.placed.length) encounterNotice += " Reveal the tokens when players should see them.";
     if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
   } catch (err) {
     encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
@@ -292,7 +298,7 @@ function encounterHtml(): string {
         .map((e) => `<option value="${esc(e.id)}" ${e.id === current.id ? "selected" : ""}>${esc(e.name)}</option>`)
         .join("")}</select>
       <button id="insert-encounter" type="button" ${insertingEncounter ? "disabled" : ""} title="Put these monsters on the map, hidden">Insert</button>
-      <button id="remove-encounter" class="icon" type="button" title="Remove from the list">✕</button>
+      <button id="remove-encounter" class="icon danger ${confirmRemove ? "confirm" : ""}" type="button" title="${confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${confirmRemove ? "Delete?" : ICON.trash}</button>
     </div>
     <div class="help enc-summary">${esc(summarize(current.creatures))}${current.from ? ` · ${esc(current.from)}` : ""}${
       needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""
@@ -333,39 +339,17 @@ async function migrateGroupKeys() {
   await save({ init, held, turn });
 }
 
-/** Older scenes held monsters in the panel only; hide those tokens instead, so the two agree. */
-async function migrateHeldMonsters() {
-  if (role !== "GM") return;
-  const monsterIds = (id: string) => id.startsWith("t:") || id.startsWith("m:");
-  if (!state.held.some(monsterIds)) return;
-  const tokens = entries()
-    .filter((e) => e.kind === "monster" && (state.held.includes(e.id) || state.held.includes(e.group)))
-    .flatMap((e) => e.tokens.map((t) => t.id));
-  if (tokens.length) {
-    await OBR.scene.items.updateItems(tokens, (drafts) => {
-      for (const d of drafts) d.visible = false;
-    });
-  }
-  await save({ held: state.held.filter((id) => !monsterIds(id)) });
+/** In or out of the fight (turn order only; the token on the map isn't touched). */
+async function toggleHeld(entry: Entry) {
+  const held = entry.held ? state.held.filter((id) => id !== entry.id && id !== entry.group) : [...state.held, entry.id];
+  await save({ held });
 }
 
-/** Monsters: show or hide the token for players. PCs: in or out of the fight. */
-async function toggleHeld(entry: Entry) {
-  if (entry.kind === "monster") {
-    const show = entry.held;
-    await OBR.scene.items.updateItems(
-      entry.tokens.map((t) => t.id),
-      (drafts) => {
-        for (const d of drafts) d.visible = show;
-      },
-    );
-    if (state.held.includes(entry.id) || state.held.includes(entry.group)) {
-      await save({ held: state.held.filter((id) => id !== entry.id && id !== entry.group) });
-    }
-    return;
-  }
-  const held = entry.held ? state.held.filter((id) => id !== entry.id) : [...state.held, entry.id];
-  await save({ held });
+/** A changed roll drops any hand-made position among ties. */
+function withoutTie(id: string): Record<string, number> {
+  const tiebreak = { ...(state.tiebreak ?? {}) };
+  delete tiebreak[id];
+  return tiebreak;
 }
 
 async function applyHpTo(entry: Entry, value: string) {
@@ -439,7 +423,15 @@ function partyOptions(): string {
   );
 }
 
-function rowHtml(e: Entry): string {
+function rowHtml(e: Entry, index: number, all: Entry[]): string {
+  const up = tiedWith(all, index, -1);
+  const down = tiedWith(all, index, 1);
+  const tie =
+    up || down
+      ? `<span class="tie">${up ? `<button class="icon move-up" type="button" title="Act before ${esc(all[index - 1].name)}">${ICON.up}</button>` : "<span></span>"}${
+          down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"
+        }</span>`
+      : `<span class="tie"></span>`;
   const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : "", e.down ? "down" : ""]
     .filter(Boolean)
     .join(" ");
@@ -453,17 +445,12 @@ function rowHtml(e: Entry): string {
   return `
     <li class="${cls}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="–" aria-label="Initiative for ${esc(e.name)}">
+      ${tie}
       <button class="name" type="button" title="Select on the map">${esc(displayName(e))}</button>
       ${hps}
       ${e.kind === "monster" ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : `<span class="icon-spacer"></span>`}
       <button class="icon hold" type="button" title="${
-        e.kind === "monster"
-          ? e.held
-            ? "Hidden from players, not in the fight yet: click to reveal"
-            : "Visible to players: click to hide (and skip)"
-          : e.held
-            ? "Not in combat yet: click to join"
-            : "In combat: click to hold back"
+        e.held ? "Not in the fight yet (skipped, hidden from players' list): click to join" : "In the fight: click to hold back"
       }">${e.held ? ICON.eyeOff : ICON.eye}</button>
     </li>`;
 }
@@ -560,6 +547,17 @@ function wireGm() {
   on("remove-encounter", () => {
     const e = currentEncounter();
     if (!e) return;
+    // Two clicks, so a stray click can't delete an encounter.
+    if (!confirmRemove) {
+      confirmRemove = true;
+      render();
+      setTimeout(() => {
+        confirmRemove = false;
+        render();
+      }, 3000);
+      return;
+    }
+    confirmRemove = false;
     encounterNotice = `Removed “${e.name}” from the list.`;
     encounterId = null;
     channel.post({ type: "remove-encounter", id: e.id });
@@ -621,7 +619,7 @@ function wireGm() {
       return;
     }
     confirmEnd = false;
-    void save({ round: 0, turn: null, init: {}, held: [] });
+    void save({ round: 0, turn: null, init: {}, held: [], tiebreak: {} });
   });
 
   const list = entries();
@@ -635,14 +633,22 @@ function wireGm() {
       if (value === "") delete init[entry.id];
       else if (Number.isFinite(Number(value))) init[entry.id] = Math.trunc(Number(value));
       else return;
-      if (init[entry.id] !== state.init[entry.id]) void save({ init });
+      if (init[entry.id] !== state.init[entry.id]) void save({ init, tiebreak: withoutTie(entry.id) });
     };
     input.addEventListener("change", commit);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") input.blur();
     });
     li.querySelector(".name")?.addEventListener("click", () => void selectTokens(entry));
-    li.querySelector(".reroll")?.addEventListener("click", () => void save({ init: { ...state.init, [entry.id]: rollD20() + entry.mod } }));
+    li.querySelector(".reroll")?.addEventListener("click", () =>
+      void save({ init: { ...state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) }),
+    );
+    const move = (dir: -1 | 1) => {
+      const tiebreak = moveInTie(list, state, entry.id, dir);
+      if (tiebreak) void save({ tiebreak });
+    };
+    li.querySelector(".move-up")?.addEventListener("click", () => move(-1));
+    li.querySelector(".move-down")?.addEventListener("click", () => move(1));
     li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
     li.querySelector(".chip")?.addEventListener("click", () => {
       editingHp = entry.id;
@@ -725,6 +731,5 @@ OBR.onReady(async () => {
   });
   if (await OBR.scene.isReady()) await load();
   await migrateGroupKeys();
-  await migrateHeldMonsters();
   await syncPartyMembers();
 });
