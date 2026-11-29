@@ -3663,6 +3663,17 @@
   var COMBAT_KEY = `${EXT_ID}/combat`;
   var ORDER_KEY = `${EXT_ID}/order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
+  function clean(value) {
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== void 0 && v !== null) out[k] = clean(v);
+      }
+      return out;
+    }
+    return value;
+  }
   function readCreature(metadata) {
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
@@ -3686,7 +3697,7 @@
   }
   function creatureFromEntry(entry) {
     const max = entry.hp ?? 1;
-    return { name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init };
+    return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
   var PARTIES_KEY = "obsidian-bestiary:parties";
@@ -3865,7 +3876,9 @@
           delete d.metadata[PC_KEY];
           const current2 = readCreature(d.metadata);
           const plate = current2 ? { label: current2.label, shown: current2.shown } : {};
-          d.metadata[TOKEN_KEY] = current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) };
+          d.metadata[TOKEN_KEY] = clean(
+            current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) }
+          );
         }
       });
       channel.post({ type: "show", name: result.entry.name });
@@ -3893,7 +3906,7 @@
     const pcOnly = creatures.length === 0;
     root.innerHTML = `
     <div class="hp">
-      ${single ? `<div class="sub">${esc(single.name)}${single.ac !== null ? ` \xB7 AC ${single.ac}` : ""}</div>` : `<div class="sub">${pcOnly && items.length === 1 ? "Player character" : `${items.length} tokens`}</div>`}
+      ${single ? `<div class="sub">${esc(single.name)}${single.ac != null ? ` \xB7 AC ${single.ac}` : ""}</div>` : `<div class="sub">${pcOnly && items.length === 1 ? "Player character" : `${items.length} tokens`}</div>`}
       <div class="rows">${rows}${more}</div>
       ${pcOnly ? "" : `<input id="hp" type="text" inputmode="numeric" placeholder="7 dmg \xB7 +5 heal \xB7 =20 set" autocomplete="off">`}
       <div class="msg" id="msg">${esc(message)}</div>
@@ -3924,7 +3937,7 @@
     await lib_default.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
         const c = readCreature(d.metadata);
-        if (c) d.metadata[TOKEN_KEY] = { ...c, ...applyHp(c, op) };
+        if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
       }
     });
     message = describeHpOp(op);

@@ -27,7 +27,7 @@ export interface TokenCreature {
   name: string;
   hp: number;
   maxHp: number;
-  ac: number | null;
+  ac?: number | null;
   init: number;
   /** Per-creature number in the scene ("Goblin 2"). */
   n?: number;
@@ -35,6 +35,42 @@ export interface TokenCreature {
   label?: string;
   /** The label last written by the extension, to notice when the GM renames the token. */
   shown?: string;
+}
+
+/**
+ * Owlbear's own code crashes on `undefined` or `null` inside metadata ("Cannot convert
+ * undefined or null to object") and then never answers, so strip them from everything we write.
+ */
+export function clean<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(clean) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined && v !== null) out[k] = clean(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * Safety valve for automatic writes: allow a token to be rewritten at most `max` times per
+ * `windowMs`. If something (an Owlbear quirk, another extension) keeps undoing our change,
+ * we stop instead of fighting it in a loop.
+ */
+export function makeWriteGuard(max = 3, windowMs = 5000) {
+  const writes = new Map<string, number[]>();
+  return (id: string): boolean => {
+    const now = Date.now();
+    const recent = (writes.get(id) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= max) {
+      writes.set(id, recent);
+      return false;
+    }
+    recent.push(now);
+    writes.set(id, recent);
+    return true;
+  };
 }
 
 export function readCreature(metadata: Record<string, unknown>): TokenCreature | null {
@@ -91,7 +127,7 @@ export function usedNumbers(items: Item[], creature: string, except: Set<string>
 
 export function creatureFromEntry(entry: BestiaryEntry): TokenCreature {
   const max = entry.hp ?? 1;
-  return { name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init };
+  return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
 }
 
 // ------------------------------------------------------------ local storage (per browser, per extension origin)

@@ -9,7 +9,7 @@ import type { TokenArt } from "../shared/protocol";
 import type { BestiarySearch } from "../shared/search";
 import { nextNumbers } from "../shared/turns";
 import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
-import { TOKEN_KEY, creatureFromEntry, readCreature, usedNumbers, type TokenCreature } from "./common";
+import { TOKEN_KEY, clean, creatureFromEntry, readCreature, usedNumbers, type TokenCreature } from "./common";
 
 export interface InsertOptions {
   search: BestiarySearch | null;
@@ -95,7 +95,7 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
           init: spec.mod ?? base.init,
           n: numbers[k],
         };
-        metadata = { [TOKEN_KEY]: creature };
+        metadata = { [TOKEN_KEY]: clean(creature) };
       }
       tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
     }

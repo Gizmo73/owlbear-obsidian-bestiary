@@ -536,6 +536,8 @@ check("player panel shows the order without HP", /Initiative/.test(playerText) &
 check("player gets no local labels or rings", (await page.evaluate(() => host.state.local.length)) === 0);
 await P().locator("body").screenshot({ path: join(tmp, "panel-player.png") });
 
+const badWrites = await page.evaluate(() => host.state.metadataErrors);
+check("no write ever sent undefined/null metadata (which crashes Owlbear)", badWrites.length === 0, badWrites.slice(0, 3).join("; "));
 const unhandled = await page.evaluate(() => host.state.log.filter((l) => l.startsWith("UNHANDLED")));
 if (unhandled.length) console.log("INFO  unhandled SDK calls:", [...new Set(unhandled)].join(", "));
 
