@@ -101,6 +101,10 @@ eq("public order: no HP, hidden-on-map tokens left out", S.publicOrder(ents, { .
   entries: [{ name: "Goblin 1", active: true }, { name: "Berald", active: false }, { name: "Dogg", active: false }],
 });
 eq("a monster hidden on the map is held; a visible one isn't", S.buildEntries([mon("g1", "Goblin", 1, 2, 10, false), mon("g2", "Goblin", 2, 2)], [], S.EMPTY_COMBAT).map((e) => e.held), [true, false]);
+eq("name plates: numbered only when there are several", [
+  S.nameplate("Goblin", "Goblin", 2, 3), S.nameplate("", "Goblin", 2, 3), S.nameplate("Snarl", "Goblin", 1, 2), S.nameplate("Goblin", "Goblin", 1, 1), S.nameplate("", "Goblin", 1, 1),
+], ["Goblin 2", "Goblin 2", "Snarl 1", "Goblin", ""]);
+eq("number stripped from a renamed plate", [S.withoutNumber("Boss 2"), S.withoutNumber("Goblin"), S.withoutNumber("Kuo-Toa 12")], ["Boss", "Goblin", "Kuo-Toa"]);
 eq("numbering fills gaps", [S.nextNumbers([1, 3], 2), S.nextNumbers([], 3)], [[2, 4], [1, 2, 3]]);
 eq("numeric sort: Goblin 2 before Goblin 10", S.buildEntries([mon("a", "Goblin", 10, 2), mon("b", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:b": 5 } }).map((e) => e.name), ["Goblin 2", "Goblin 10"]);
 eq("nothing rolled: no turn", S.step(S.buildEntries([mon("g1", "Goblin", 1, 2)], [], S.EMPTY_COMBAT), S.EMPTY_COMBAT, 1), { turn: null, round: 0 });

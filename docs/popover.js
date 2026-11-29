@@ -3856,7 +3856,16 @@
   function artFromItem(item) {
     return toArt({ ...item, type: "CHARACTER" });
   }
-  async function pickImages(search, multiple = true) {
+  async function pickImages(search, multiple = true, prompt) {
+    let note = null;
+    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
+    try {
+      return await pickImagesInner(search, multiple);
+    } finally {
+      if (note) await lib_default.notification.close(note).catch(() => void 0);
+    }
+  }
+  async function pickImagesInner(search, multiple) {
     const attempts = [
       () => lib_default.assets.downloadImages(multiple, search || void 0, "CHARACTER"),
       () => lib_default.assets.downloadImages(multiple),
@@ -4133,9 +4142,11 @@
       const c = readCreature(item.metadata);
       if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
     }
-    for (const { key } of rows) {
+    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
+    for (const [i, key] of toPick.entries()) {
       if (art[key] || result.pickerError !== void 0) continue;
-      const { picks, error } = await pickImages(key, false);
+      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
+      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
       if (error) result.pickerError = error;
       else if (picks[0]) {
         learned[key] = art[key] = toArt(picks[0]);
@@ -4386,7 +4397,11 @@
       const unmatched = [];
       let pickerError = "";
       if (need.length) {
-        const { picks, error } = await pickImages(need.length === 1 ? need[0] : "");
+        const { picks, error } = await pickImages(
+          need.length === 1 ? need[0] : "",
+          true,
+          need.length === 1 ? `Choose the token for ${need[0]}` : `Choose the tokens for ${need.join(", ")}`
+        );
         pickerError = error ?? "";
         const result = matchPicks(
           picks.map((p) => ({ name: p.name, label: plainText(p.text) })),

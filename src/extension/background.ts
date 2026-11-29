@@ -9,7 +9,7 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
 import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
-import { buildEntries, nextNumbers, publicOrder } from "../shared/turns";
+import { buildEntries, nameplate, nextNumbers, publicOrder, withoutNumber } from "../shared/turns";
 import { BridgeClient } from "./bridge";
 import { startLabels } from "./labels";
 import { showRings } from "./rings";
@@ -31,6 +31,7 @@ import {
   readPc,
   saveEncounters,
   saveIndex,
+  setLabel,
   saveParties,
   type BridgeStatus,
   type CachedIndex,
@@ -286,10 +287,45 @@ async function fixNumbers(items: Item[]): Promise<boolean> {
   return true;
 }
 
+/**
+ * Players see the number in the token's name plate ("Goblin 2") when there are several of a
+ * creature, so they can say which one they're attacking. The original label is kept in the
+ * link and comes back when the token is alone again or unlinked. If the GM renames a numbered
+ * token, the new name becomes its label (and still gets the number).
+ * Returns true if it changed anything.
+ */
+async function syncNameplates(items: Item[]): Promise<boolean> {
+  const siblings = new Map<string, number>();
+  for (const item of items) {
+    const c = readCreature(item.metadata);
+    if (c) siblings.set(c.name, (siblings.get(c.name) ?? 0) + 1);
+  }
+  const changes = new Map<string, { text: string; label: string }>();
+  for (const item of items) {
+    const c = readCreature(item.metadata);
+    if (!c || !isImage(item)) continue;
+    const current = item.text?.plainText ?? "";
+    const renamed = c.shown !== undefined && current !== c.shown;
+    const label = c.label === undefined ? current : renamed ? withoutNumber(current) : c.label;
+    const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
+    if (text !== current || c.label !== label || c.shown !== text) changes.set(item.id, { text, label });
+  }
+  if (!changes.size) return false;
+  await OBR.scene.items.updateItems([...changes.keys()], (drafts) => {
+    for (const d of drafts) {
+      const change = changes.get(d.id)!;
+      if (isImage(d) && d.text) setLabel(d.text, change.text);
+      d.metadata[TOKEN_KEY] = { ...readCreature(d.metadata)!, label: change.label, shown: change.text };
+    }
+  });
+  return true;
+}
+
 async function updateCombat() {
   if (!(await OBR.scene.isReady())) return;
   const items = await OBR.scene.items.getItems();
   if (await fixNumbers(items)) return;
+  if (await syncNameplates(items)) return;
   const metadata = await OBR.scene.getMetadata();
   const state = readCombat(metadata);
   const { monsters, pcs } = combatTokens(items);

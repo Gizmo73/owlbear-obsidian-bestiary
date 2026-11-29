@@ -23,7 +23,10 @@ Two parts work together:
   or `max 30`. It applies to every selected token, so AoE damage is one step. HP can go
   below 0, and healing stops at max.
 - **Numbered tokens**: several of the same creature become Goblin 1, Goblin 2, … (copy-pasted
-  tokens get the next free number). The GM-only HP text shows the number too: `#2 5/7`.
+  tokens get the next free number). Players see the number in the token's name plate
+  ("Goblin 2"), so they can say which one they're attacking; a lone creature keeps its own
+  label, and unlinking puts the original label back. Renaming a numbered token keeps the number
+  on the new name ("Boss 2"). Your GM-only HP text shows it as `#2 5/7`.
 - **GM-only HP text** above linked tokens (green / amber when bloodied / red at 0 or below).
 - **Creature pane follows your selection**: click a token in Owlbear and its statblock
   opens in Fantasy Statblocks' Creature pane in Obsidian. Spell `[[wikilinks]]` work as usual.
@@ -65,8 +68,9 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
 - In the panel, pick an encounter and press **Insert**: its monsters arrive **hidden**, one row
   per creature at the centre of your view, linked and numbered (Goblin 4, 5, … if some are already
   there). Reveal each token when it joins the fight; that's also when it joins the turn order.
-  The first time a creature is used, Owlbear's asset picker opens (searched by its name) to choose
-  its token; the image is saved in your vault after that. Creatures not in your bestiary are placed
+  The first time a creature is used, Owlbear's asset picker opens, searched by its name, with a
+  notification saying which creature it's for ("Choose the token for Hobgoblin (2 of 3)"); the
+  image is saved in your vault after that. Creatures not in your bestiary are placed
   as unlinked tokens. ✕ removes an encounter from the list; otherwise it stays for reuse.
 - **Add to Owlbear** button on statblocks (see Install): drops one hidden, linked token of that
   creature into the current scene, handy for reinforcements.

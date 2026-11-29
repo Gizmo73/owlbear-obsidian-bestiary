@@ -31,11 +31,21 @@ export interface TokenCreature {
   init: number;
   /** Per-creature number in the scene ("Goblin 2"). */
   n?: number;
+  /** The token's own label before a number was added (restored when unlinked). */
+  label?: string;
+  /** The label last written by the extension, to notice when the GM renames the token. */
+  shown?: string;
 }
 
 export function readCreature(metadata: Record<string, unknown>): TokenCreature | null {
   const c = metadata[TOKEN_KEY] as TokenCreature | undefined;
   return c && typeof c.name === "string" ? c : null;
+}
+
+/** Replace an image token's visible label (its name plate). */
+export function setLabel(text: { plainText: string; richText: unknown[] }, value: string) {
+  text.plainText = value;
+  text.richText = [{ type: "paragraph", children: [{ text: value }] }];
 }
 
 export function readPc(metadata: Record<string, unknown>): string | null {

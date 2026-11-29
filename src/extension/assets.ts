@@ -39,8 +39,23 @@ export function artFromItem(item: Image): TokenArt {
 /**
  * Open Owlbear's asset picker. Tries the full request first, then plainer ones in case this
  * Owlbear version rejects the search text or type hint. Returns the error text if all fail.
+ * `prompt` is shown as a notification while the picker is open, saying what it's for.
  */
-export async function pickImages(search: string, multiple = true): Promise<{ picks: ImageDownload[]; error?: string }> {
+export async function pickImages(
+  search: string,
+  multiple = true,
+  prompt?: string,
+): Promise<{ picks: ImageDownload[]; error?: string }> {
+  let note: string | null = null;
+  if (prompt) note = await OBR.notification.show(prompt, "INFO").catch(() => null);
+  try {
+    return await pickImagesInner(search, multiple);
+  } finally {
+    if (note) await OBR.notification.close(note).catch(() => undefined);
+  }
+}
+
+async function pickImagesInner(search: string, multiple: boolean): Promise<{ picks: ImageDownload[]; error?: string }> {
   const attempts: (() => Promise<ImageDownload[]>)[] = [
     () => OBR.assets.downloadImages(multiple, search || undefined, "CHARACTER"),
     () => OBR.assets.downloadImages(multiple),
