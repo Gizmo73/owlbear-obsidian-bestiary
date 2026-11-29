@@ -4,8 +4,9 @@
 // - Every monster token is its own entry ("Goblin 1", "Goblin 2"), but tokens of the
 //   same creature share one roll, so they act back to back.
 // - PCs come from the chosen party (plus any token linked to a PC); the GM types their rolls.
-// - Held entries ("not in combat yet") and downed monsters are skipped and hidden from players.
-//   A monster is held exactly when its token is hidden from players on the map.
+// - Held entries (the eye button: "not in combat yet") and downed monsters are skipped and
+//   hidden from players. Hiding a token on the map only keeps it out of the players' list.
+// - Entries on the same initiative can be put in any order by hand (`tiebreak`).
 // - Players only ever get names and whose turn it is: never HP.
 
 import { matchKey } from "./names";
@@ -20,11 +21,13 @@ export interface CombatState {
   members: string[];
   /** Entry id -> initiative total. */
   init: Record<string, number>;
-  /** PC entry ids that haven't joined the combat yet (monsters use token visibility instead). */
+  /** Entry ids that haven't joined the combat yet. */
   held: string[];
+  /** Hand-made order among entries on the same initiative: lower goes first. */
+  tiebreak?: Record<string, number>;
 }
 
-export const EMPTY_COMBAT: CombatState = { round: 0, turn: null, party: null, members: [], init: {}, held: [] };
+export const EMPTY_COMBAT: CombatState = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {} };
 
 export interface PublicOrder {
   round: number;
@@ -68,6 +71,8 @@ export interface Entry {
   held: boolean;
   /** Monster entry whose tokens are all at 0 HP or below. */
   down: boolean;
+  /** Position set by hand among entries on the same initiative. */
+  tie?: number;
   tokens: EntryToken[];
 }
 
@@ -120,6 +125,7 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     init: initOf(id, group),
     held: held.has(id) || held.has(group),
     down: false,
+    tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : undefined,
     tokens: [],
   });
 
@@ -130,8 +136,6 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     const id = tokenEntryId(t.id);
     const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)!), t.mod, group);
     entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
-    // Hidden on the map = not in the fight yet.
-    if (!t.visible) entry.held = true;
     entry.down = t.hp <= 0;
     byId.set(id, entry);
   }
@@ -150,14 +154,47 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
   return [...byId.values()].sort(compareEntries);
 }
 
-/** Highest initiative first; unrolled last; ties: monsters first, then higher modifier, then name. */
+/**
+ * Highest initiative first; unrolled last. Ties: the GM's hand-made order if set (entries
+ * placed by hand before ones that weren't), then monsters first, higher modifier, name.
+ */
 export function compareEntries(a: Entry, b: Entry): number {
   if (a.init === null || b.init === null) {
     if (a.init !== b.init) return a.init === null ? 1 : -1;
   } else if (a.init !== b.init) return b.init - a.init;
+  if (a.init !== null && (a.tie !== undefined || b.tie !== undefined)) {
+    if (a.tie === undefined) return 1;
+    if (b.tie === undefined) return -1;
+    if (a.tie !== b.tie) return a.tie - b.tie;
+  }
   if (a.kind !== b.kind) return a.kind === "monster" ? -1 : 1;
   if (a.mod !== b.mod) return b.mod - a.mod;
   return a.name.localeCompare(b.name, undefined, { numeric: true });
+}
+
+/**
+ * Move an entry up (-1) or down (+1) among those on the same initiative. Returns the new
+ * tiebreak map (every entry in that tie numbered in its new order), or null if it can't move.
+ */
+export function moveInTie(entries: Entry[], state: CombatState, id: string, dir: -1 | 1): Record<string, number> | null {
+  const me = entries.find((e) => e.id === id);
+  if (!me || me.init === null) return null;
+  const tied = entries.filter((e) => e.init === me.init);
+  const i = tied.findIndex((e) => e.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= tied.length) return null;
+  const order = tied.map((e) => e.id);
+  [order[i], order[j]] = [order[j], order[i]];
+  const tiebreak = { ...(state.tiebreak ?? {}) };
+  order.forEach((tid, k) => (tiebreak[tid] = k));
+  return tiebreak;
+}
+
+/** True when the neighbour above (-1) or below (+1) is on the same initiative. */
+export function tiedWith(entries: Entry[], index: number, dir: -1 | 1): boolean {
+  const me = entries[index];
+  const other = entries[index + dir];
+  return !!me && !!other && me.init !== null && me.init === other.init;
 }
 
 /** Entries that take turns: rolled, not held, not down. */

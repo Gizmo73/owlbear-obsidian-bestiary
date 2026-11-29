@@ -289,11 +289,26 @@ await setInit("p:berald", 20);
 await setInit("p:dogg", 13);
 r = await rows();
 check("sorted high to low, ties go to monsters", JSON.stringify(r.map((x) => x.id)) === '["p:berald","t:g1","t:g2","p:dogg","t:kuo"]', r.map((x) => x.id).join(","));
+const arrows = async (id) => ({ up: await P().locator(`li[data-id='${id}'] .move-up`).count(), down: await P().locator(`li[data-id='${id}'] .move-down`).count() });
+check("up/down arrows only on rows tied with a neighbour", JSON.stringify([await arrows("p:berald"), await arrows("t:g1"), await arrows("p:dogg"), await arrows("t:kuo")]) === JSON.stringify([{ up: 0, down: 0 }, { up: 0, down: 1 }, { up: 1, down: 0 }, { up: 0, down: 0 }]));
+await P().locator("li[data-id='p:dogg'] .move-up").click();
+await page.waitForTimeout(250);
+await P().locator("li[data-id='p:dogg'] .move-up").click();
+await page.waitForTimeout(300);
+r = await rows();
+check("Dogg moved up past both goblins on 13", JSON.stringify(r.map((x) => x.id)) === '["p:berald","p:dogg","t:g1","t:g2","t:kuo"]', r.map((x) => x.id).join(","));
+check("players' list follows the hand-made order", JSON.stringify((await sceneMeta("order")).entries.map((e) => e.name)) === '["Berald","Dogg","Goblin 1","Goblin 2","Kuo-Toa"]', JSON.stringify((await sceneMeta("order")).entries.map((e) => e.name)));
+await P().locator("li[data-id='p:dogg'] .move-down").click();
+await page.waitForTimeout(250);
+await P().locator("li[data-id='p:dogg'] .move-down").click();
+await page.waitForTimeout(300);
+r = await rows();
+check("...and back down again", JSON.stringify(r.map((x) => x.id)) === '["p:berald","t:g1","t:g2","p:dogg","t:kuo"]', r.map((x) => x.id).join(","));
 
 await P().locator("li[data-id='t:kuo'] .hold").click();
 await page.waitForTimeout(200);
 const kuoVisible = () => page.evaluate(() => host.state.items.find((i) => i.id === "kuo").visible);
-check("panel eye on a monster hides its token from players (and holds it)", (await kuoVisible()) === false && !(await sceneMeta("combat")).held.includes("t:kuo") && (await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
+check("panel eye holds Kuo-Toa back without touching its token", (await kuoVisible()) === true && (await sceneMeta("combat")).held.includes("t:kuo") && (await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
 
 await P().locator("#next").click(); // Start
 await page.waitForTimeout(500);
@@ -359,23 +374,21 @@ check("Next skips downed monsters", c.turn === "p:dogg" && c.round === 2, JSON.s
 // what players get
 let order = await sceneMeta("order");
 check("player order: names only, no held/downed, active marked", JSON.stringify(order) === JSON.stringify({ round: 2, entries: [{ name: "Berald", active: false }, { name: "Dogg", active: true }] }), JSON.stringify(order));
-await P().locator("li[data-id='t:kuo'] .hold").click(); // reveal Kuo-Toa from the panel
+await P().locator("li[data-id='t:kuo'] .hold").click(); // Kuo-Toa joins the fight
 await page.waitForTimeout(400);
 order = await sceneMeta("order");
-check("panel eye again reveals the token, and players see it in the list", (await kuoVisible()) === true && order.entries.some((e) => e.name === "Kuo-Toa") && !(await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
+check("panel eye again brings it into the turn order and the players' list", (await kuoVisible()) === true && order.entries.some((e) => e.name === "Kuo-Toa") && !(await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
 await page.evaluate(() => host.editItems((items) => { items.find((i) => i.id === "kuo").visible = false; })); // hidden with Owlbear's own hide
 await page.waitForTimeout(400);
 order = await sceneMeta("order");
-check("hiding the token on the map greys it in the panel and drops it from the players' list", !order.entries.some((e) => /Kuo/.test(e.name)) && (await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
-c = await sceneMeta("combat");
-const fromDogg = await page.evaluate(() => host.state.sceneMeta["com.gizmo73.obsidian-bestiary/combat"].turn);
-await P().locator("#next").click();
+check("hiding the token on the map only drops it from the players' list", !order.entries.some((e) => /Kuo/.test(e.name)) && !(await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
+await P().locator("#next").click(); // Dogg -> Kuo-Toa (goblins are down)
 await page.waitForTimeout(300);
-check("...and Next skips it", (await sceneMeta("combat")).turn !== "t:kuo", `${fromDogg} -> ${(await sceneMeta("combat")).turn}`);
+check("...and it still takes its turn", (await sceneMeta("combat")).turn === "t:kuo", (await sceneMeta("combat")).turn);
 await page.evaluate(() => host.editItems((items) => { items.find((i) => i.id === "kuo").visible = true; }));
 await page.waitForTimeout(400);
 order = await sceneMeta("order");
-check("unhiding on the map brings it back everywhere", order.entries.some((e) => e.name === "Kuo-Toa") && !(await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
+check("unhiding on the map shows it to players again", order.entries.some((e) => e.name === "Kuo-Toa"));
 
 // a copy-pasted goblin carries Goblin 1's number; it gets the next free one
 await page.evaluate(() => host.editItems((items) => {
@@ -507,15 +520,21 @@ check("one row per creature at the view centre", ys.length === 3 && new Set(newG
 check("token images saved to the vault per creature", JSON.stringify(Object.keys(creatureArt).sort()) === '["Goblin","Hobgoblin","Mystery Beast"]');
 const encNotice = await P().locator(".notice").last().innerText();
 check("panel reports what was added", /Added Goblin ×3, Hobgoblin \(hidden\)/.test(encNotice) && /Mystery Beast placed unlinked/.test(encNotice), encNotice);
-check("hidden newcomers sit greyed in the turn order", (await rows()).filter((x) => x.id.startsWith("t:") && newGoblins.some((g) => x.id === `t:${g.id}`)).every((x) => x.cls.includes("held")));
+const newcomerRows = (await rows()).filter((x) => newGoblins.some((g) => x.id === `t:${g.id}`));
+check("hidden newcomers are in your turn order (unrolled), not held", newcomerRows.length === 3 && newcomerRows.every((x) => !x.cls.includes("held") && x.init === ""));
+check("...and not in the players' list", !(await sceneMeta("order")).entries.some((e) => newcomerRows.some((x) => x.name === e.name)));
 await P().locator("#insert-encounter").click();
 await page.waitForTimeout(600);
 check("inserting again uses the saved images, no picker", (await page.evaluate(() => host.state.pickerCalls)).length === callsBefore + 3 && (await byImage("Goblin Token")).length === 6);
 await P().locator("body").screenshot({ path: join(tmp, "panel-encounters.png") });
+check("delete button is a bin icon, not an ✕", (await P().locator("#remove-encounter svg").count()) === 1 && !/✕/.test(await P().locator("#remove-encounter").innerText()));
+await P().locator("#remove-encounter").click();
+await page.waitForTimeout(300);
+check("first click only asks 'Delete?'", staged.length === 2 && /Delete\?/.test(await P().locator("#remove-encounter").innerText()));
 await P().locator("#remove-encounter").click();
 await page.waitForTimeout(400);
 const optsAfter = await P().locator("#encounter option").allTextContents();
-check("✕ removes it from the list (kept in the vault until then)", staged.length === 1 && JSON.stringify(optsAfter) === '["Orcs and Giant"]', JSON.stringify({ staged: staged.length, optsAfter }));
+check("second click removes it from the list", staged.length === 1 && JSON.stringify(optsAfter) === '["Orcs and Giant"]', JSON.stringify({ staged: staged.length, optsAfter }));
 
 // "Add to Owlbear" from a statblock in Obsidian
 const goblinCount = (await goblinsOnMap()).length;

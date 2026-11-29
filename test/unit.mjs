@@ -100,7 +100,21 @@ eq("public order: no HP, hidden-on-map tokens left out", S.publicOrder(ents, { .
   round: 1,
   entries: [{ name: "Goblin 1", active: true }, { name: "Berald", active: false }, { name: "Dogg", active: false }],
 });
-eq("a monster hidden on the map is held; a visible one isn't", S.buildEntries([mon("g1", "Goblin", 1, 2, 10, false), mon("g2", "Goblin", 2, 2)], [], S.EMPTY_COMBAT).map((e) => e.held), [true, false]);
+eq("hiding a token on the map doesn't hold it", S.buildEntries([mon("g1", "Goblin", 1, 2, 10, false), mon("g2", "Goblin", 2, 2)], [], S.EMPTY_COMBAT).map((e) => e.held), [false, false]);
+const tieState = { ...S.EMPTY_COMBAT, members: ["Dogg"], init: { "t:g1": 13, "t:g2": 13, "p:dogg": 13, "t:o1": 9 } };
+const tieScene = [mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)];
+let tied = S.buildEntries(tieScene, [], tieState);
+eq("ties default to monsters first", tied.map((e) => e.id), ["t:g1", "t:g2", "p:dogg", "t:o1"]);
+eq("arrows only where a neighbour shares the roll", tied.map((_, i) => [S.tiedWith(tied, i, -1), S.tiedWith(tied, i, 1)]), [[false, true], [true, true], [true, false], [false, false]]);
+let tb = S.moveInTie(tied, tieState, "p:dogg", -1);
+tied = S.buildEntries(tieScene, [], { ...tieState, tiebreak: tb });
+eq("move Dogg up one among the 13s", tied.map((e) => e.id), ["t:g1", "p:dogg", "t:g2", "t:o1"]);
+tb = S.moveInTie(tied, { ...tieState, tiebreak: tb }, "p:dogg", -1);
+tied = S.buildEntries(tieScene, [], { ...tieState, tiebreak: tb });
+eq("...and to the top of the tie", tied.map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:o1"]);
+eq("can't move past the end of a tie", [S.moveInTie(tied, { ...tieState, tiebreak: tb }, "p:dogg", -1), S.moveInTie(tied, { ...tieState, tiebreak: tb }, "t:o1", 1)], [null, null]);
+eq("a newcomer on the same roll lines up after the hand-placed ones", S.buildEntries([...tieScene, mon("g3", "Goblin", 3, 2)], [], { ...tieState, init: { ...tieState.init, "t:g3": 13 }, tiebreak: tb }).map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:g3", "t:o1"]);
+eq("Next follows the hand-made order", [1, 2].reduce((st) => ({ ...st, ...S.step(tied, st, 1) }), { ...tieState, tiebreak: tb, round: 1, turn: "p:dogg" }).turn, "t:g2");
 eq("name plates: numbered only when there are several", [
   S.nameplate("Goblin", "Goblin", 2, 3), S.nameplate("", "Goblin", 2, 3), S.nameplate("Snarl", "Goblin", 1, 2), S.nameplate("Goblin", "Goblin", 1, 1), S.nameplate("", "Goblin", 1, 1),
 ], ["Goblin 2", "Goblin 2", "Snarl 1", "Goblin", ""]);
