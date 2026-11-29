@@ -19,6 +19,8 @@ import {
   ORDER_KEY,
   TOKEN_KEY,
   asset,
+  clean,
+  makeWriteGuard,
   combatTokens,
   getPort,
   loadEncounters,
@@ -197,8 +199,14 @@ async function addCreature(name: string) {
   await OBR.notification.show(describeInsert(result, true), result.placed.length ? "SUCCESS" : "WARNING");
 }
 
+let lastShown = { name: "", at: 0 };
+
 async function showInObsidian(name: string) {
   if (!bridge?.connected) return;
+  // One render per creature per second at most, however many ways we got asked.
+  const now = Date.now();
+  if (lastShown.name === name && now - lastShown.at < 1000) return;
+  lastShown = { name, at: now };
   try {
     await bridge.request({ kind: "showCreature", name });
   } catch {
@@ -262,6 +270,9 @@ function queueCombatUpdate() {
  * get the next free one; the lower token in the stack keeps the original number.
  * Returns true if it changed anything (the change event will run us again).
  */
+const numberGuard = makeWriteGuard();
+const plateGuard = makeWriteGuard();
+
 async function fixNumbers(items: Item[]): Promise<boolean> {
   const byCreature = new Map<string, Item[]>();
   for (const item of items) {
@@ -278,11 +289,13 @@ async function fixNumbers(items: Item[]): Promise<boolean> {
       else needs.push(item);
     }
     const fresh = nextNumbers(seen, needs.length);
-    needs.forEach((item, i) => updates.set(item.id, fresh[i]));
+    needs.forEach((item, i) => {
+      if (numberGuard(item.id)) updates.set(item.id, fresh[i]);
+    });
   }
   if (!updates.size) return false;
   await OBR.scene.items.updateItems([...updates.keys()], (drafts) => {
-    for (const d of drafts) d.metadata[TOKEN_KEY] = { ...readCreature(d.metadata)!, n: updates.get(d.id) };
+    for (const d of drafts) d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata)!, n: updates.get(d.id) });
   });
   return true;
 }
@@ -308,14 +321,14 @@ async function syncNameplates(items: Item[]): Promise<boolean> {
     const renamed = c.shown !== undefined && current !== c.shown;
     const label = c.label === undefined ? current : renamed ? withoutNumber(current) : c.label;
     const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
-    if (text !== current || c.label !== label || c.shown !== text) changes.set(item.id, { text, label });
+    if ((text !== current || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
   }
   if (!changes.size) return false;
   await OBR.scene.items.updateItems([...changes.keys()], (drafts) => {
     for (const d of drafts) {
       const change = changes.get(d.id)!;
       if (isImage(d) && d.text) setLabel(d.text, change.text);
-      d.metadata[TOKEN_KEY] = { ...readCreature(d.metadata)!, label: change.label, shown: change.text };
+      d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata)!, label: change.label, shown: change.text });
     }
   });
   return true;
@@ -333,7 +346,7 @@ async function updateCombat() {
 
   const order = publicOrder(entries, state);
   if (JSON.stringify(order) !== JSON.stringify(readOrder(metadata))) {
-    await OBR.scene.setMetadata({ [ORDER_KEY]: order });
+    await OBR.scene.setMetadata({ [ORDER_KEY]: clean(order) });
   }
 
   const active = state.round > 0 ? entries.find((e) => e.id === state.turn) : undefined;

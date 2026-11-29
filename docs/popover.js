@@ -4020,6 +4020,17 @@
   var COMBAT_KEY = `${EXT_ID}/combat`;
   var ORDER_KEY = `${EXT_ID}/order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
+  function clean(value) {
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== void 0 && v !== null) out[k] = clean(v);
+      }
+      return out;
+    }
+    return value;
+  }
   function readCreature(metadata) {
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
@@ -4060,7 +4071,7 @@
   }
   function creatureFromEntry(entry) {
     const max = entry.hp ?? 1;
-    return { name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init };
+    return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
   var PORT_KEY = "obsidian-bestiary:port";
@@ -4183,7 +4194,7 @@
             init: spec.mod ?? base.init,
             n: numbers[k]
           };
-          metadata = { [TOKEN_KEY]: creature };
+          metadata = { [TOKEN_KEY]: clean(creature) };
         }
         tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
       }
@@ -4335,7 +4346,7 @@
   };
   async function save(next) {
     state = { ...state, ...next };
-    await lib_default.scene.setMetadata({ [COMBAT_KEY]: state });
+    await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean(state) });
     render();
   }
   var findParty = (name) => parties?.parties.find((p) => p.name === name);
@@ -4567,7 +4578,7 @@
     await lib_default.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
         const c = readCreature(d.metadata);
-        if (c) d.metadata[TOKEN_KEY] = { ...c, ...applyHp(c, op) };
+        if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
       }
     });
     hpError = "";

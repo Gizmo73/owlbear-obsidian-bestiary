@@ -11,6 +11,7 @@ import { BestiarySearch } from "../shared/search";
 import {
   PC_KEY,
   TOKEN_KEY,
+  clean,
   creatureFromEntry,
   loadIndex,
   loadParties,
@@ -198,10 +199,9 @@ async function assign(result: Result) {
         // Re-picking the same creature keeps HP; a different one starts fresh.
         // Keep the token's original label (and what we last showed) when switching creature.
         const plate = current ? { label: current.label, shown: current.shown } : {};
-        d.metadata[TOKEN_KEY] =
-          current?.name === creature.name
-            ? { ...current, n: numbers.get(d.id) }
-            : { ...creature, ...plate, n: numbers.get(d.id) };
+        d.metadata[TOKEN_KEY] = clean(
+          current?.name === creature.name ? { ...current, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) },
+        );
       }
     });
     channel.post({ type: "show", name: result.entry.name });
@@ -241,7 +241,7 @@ function renderHp() {
     <div class="hp">
       ${
         single
-          ? `<div class="sub">${esc(single.name)}${single.ac !== null ? ` · AC ${single.ac}` : ""}</div>`
+          ? `<div class="sub">${esc(single.name)}${single.ac != null ? ` · AC ${single.ac}` : ""}</div>`
           : `<div class="sub">${pcOnly && items.length === 1 ? "Player character" : `${items.length} tokens`}</div>`
       }
       <div class="rows">${rows}${more}</div>
@@ -275,7 +275,7 @@ async function applyInput(value: string) {
   await OBR.scene.items.updateItems(ids, (drafts) => {
     for (const d of drafts) {
       const c = readCreature(d.metadata);
-      if (c) d.metadata[TOKEN_KEY] = { ...c, ...applyHp(c, op) };
+      if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
     }
   });
   message = describeHpOp(op);

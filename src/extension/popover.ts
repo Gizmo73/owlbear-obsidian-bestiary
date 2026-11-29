@@ -26,6 +26,7 @@ import {
   COMBAT_KEY,
   PC_KEY,
   TOKEN_KEY,
+  clean,
   combatTokens,
   getLastParty,
   getPort,
@@ -103,7 +104,8 @@ const entries = (): Entry[] => {
 
 async function save(next: Partial<CombatState>) {
   state = { ...state, ...next };
-  await OBR.scene.setMetadata({ [COMBAT_KEY]: state });
+  // Unset fields (turn/party = null) are left out; reading fills them back in.
+  await OBR.scene.setMetadata({ [COMBAT_KEY]: clean(state) });
   render();
 }
 
@@ -376,7 +378,7 @@ async function applyHpTo(entry: Entry, value: string) {
   await OBR.scene.items.updateItems(ids, (drafts) => {
     for (const d of drafts) {
       const c = readCreature(d.metadata);
-      if (c) d.metadata[TOKEN_KEY] = { ...c, ...applyHp(c, op) };
+      if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
     }
   });
   hpError = "";

@@ -4222,6 +4222,31 @@
   var ORDER_KEY = `${EXT_ID}/order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
   var asset = (file) => new URL(file, location.href).href;
+  function clean(value) {
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== void 0 && v !== null) out[k] = clean(v);
+      }
+      return out;
+    }
+    return value;
+  }
+  function makeWriteGuard(max = 3, windowMs = 5e3) {
+    const writes = /* @__PURE__ */ new Map();
+    return (id) => {
+      const now = Date.now();
+      const recent = (writes.get(id) ?? []).filter((t) => now - t < windowMs);
+      if (recent.length >= max) {
+        writes.set(id, recent);
+        return false;
+      }
+      recent.push(now);
+      writes.set(id, recent);
+      return true;
+    };
+  }
   function readCreature(metadata) {
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
@@ -4266,7 +4291,7 @@
   }
   function creatureFromEntry(entry) {
     const max = entry.hp ?? 1;
-    return { name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init };
+    return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
   var PORT_KEY = "obsidian-bestiary:port";
@@ -4587,7 +4612,7 @@
             init: spec.mod ?? base.init,
             n: numbers[k]
           };
-          metadata = { [TOKEN_KEY]: creature };
+          metadata = { [TOKEN_KEY]: clean(creature) };
         }
         tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
       }
@@ -4743,8 +4768,12 @@
     });
     await lib_default.notification.show(describeInsert(result, true), result.placed.length ? "SUCCESS" : "WARNING");
   }
+  var lastShown = { name: "", at: 0 };
   async function showInObsidian(name) {
     if (!bridge?.connected) return;
+    const now = Date.now();
+    if (lastShown.name === name && now - lastShown.at < 1e3) return;
+    lastShown = { name, at: now };
     try {
       await bridge.request({ kind: "showCreature", name });
     } catch {
@@ -4786,6 +4815,8 @@
       void updateCombat().catch((err) => console.warn("[obsidian-bestiary] turn order update failed", err));
     }, 80);
   }
+  var numberGuard = makeWriteGuard();
+  var plateGuard = makeWriteGuard();
   async function fixNumbers(items) {
     const byCreature = /* @__PURE__ */ new Map();
     for (const item of items) {
@@ -4802,11 +4833,13 @@
         else needs.push(item);
       }
       const fresh = nextNumbers(seen, needs.length);
-      needs.forEach((item, i) => updates.set(item.id, fresh[i]));
+      needs.forEach((item, i) => {
+        if (numberGuard(item.id)) updates.set(item.id, fresh[i]);
+      });
     }
     if (!updates.size) return false;
     await lib_default.scene.items.updateItems([...updates.keys()], (drafts) => {
-      for (const d of drafts) d.metadata[TOKEN_KEY] = { ...readCreature(d.metadata), n: updates.get(d.id) };
+      for (const d of drafts) d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata), n: updates.get(d.id) });
     });
     return true;
   }
@@ -4824,14 +4857,14 @@
       const renamed = c.shown !== void 0 && current2 !== c.shown;
       const label = c.label === void 0 ? current2 : renamed ? withoutNumber(current2) : c.label;
       const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
-      if (text !== current2 || c.label !== label || c.shown !== text) changes.set(item.id, { text, label });
+      if ((text !== current2 || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
     }
     if (!changes.size) return false;
     await lib_default.scene.items.updateItems([...changes.keys()], (drafts) => {
       for (const d of drafts) {
         const change = changes.get(d.id);
         if (isImage(d) && d.text) setLabel(d.text, change.text);
-        d.metadata[TOKEN_KEY] = { ...readCreature(d.metadata), label: change.label, shown: change.text };
+        d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata), label: change.label, shown: change.text });
       }
     });
     return true;
@@ -4847,7 +4880,7 @@
     const entries = buildEntries(monsters, pcs, state);
     const order = publicOrder(entries, state);
     if (JSON.stringify(order) !== JSON.stringify(readOrder(metadata))) {
-      await lib_default.scene.setMetadata({ [ORDER_KEY]: order });
+      await lib_default.scene.setMetadata({ [ORDER_KEY]: clean(order) });
     }
     const active = state.round > 0 ? entries.find((e) => e.id === state.turn) : void 0;
     await showRings(active ? active.tokens.map((t) => t.id) : []);
