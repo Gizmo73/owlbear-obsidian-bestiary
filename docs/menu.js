@@ -3667,6 +3667,10 @@
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
   }
+  function setLabel(text, value) {
+    text.plainText = value;
+    text.richText = [{ type: "paragraph", children: [{ text: value }] }];
+  }
   function readPc(metadata) {
     const pc = metadata[PC_KEY];
     return pc && typeof pc.name === "string" ? pc.name : null;
@@ -3860,7 +3864,8 @@
         for (const d of drafts) {
           delete d.metadata[PC_KEY];
           const current2 = readCreature(d.metadata);
-          d.metadata[TOKEN_KEY] = current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, n: numbers.get(d.id) };
+          const plate = current2 ? { label: current2.label, shown: current2.shown } : {};
+          d.metadata[TOKEN_KEY] = current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) };
         }
       });
       channel.post({ type: "show", name: result.entry.name });
@@ -3929,6 +3934,8 @@
   async function unlink() {
     await lib_default.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
+        const c = readCreature(d.metadata);
+        if (c?.label !== void 0 && isImage(d) && d.text) setLabel(d.text, c.label);
         delete d.metadata[TOKEN_KEY];
         delete d.metadata[PC_KEY];
       }

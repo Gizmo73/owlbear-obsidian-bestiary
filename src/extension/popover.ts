@@ -180,7 +180,11 @@ async function insertParty(repick: boolean) {
     const unmatched: TokenArt[] = [];
     let pickerError = "";
     if (need.length) {
-      const { picks, error } = await pickImages(need.length === 1 ? need[0] : "");
+      const { picks, error } = await pickImages(
+        need.length === 1 ? need[0] : "",
+        true,
+        need.length === 1 ? `Choose the token for ${need[0]}` : `Choose the tokens for ${need.join(", ")}`,
+      );
       pickerError = error ?? "";
       const result = matchPicks(
         picks.map((p) => ({ name: p.name, label: plainText(p.text) })),

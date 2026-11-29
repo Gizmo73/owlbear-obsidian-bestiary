@@ -50,9 +50,11 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
   }
 
   // Anything still without an image: ask once per creature, searched by its name.
-  for (const { key } of rows) {
+  const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
+  for (const [i, key] of toPick.entries()) {
     if (art[key] || result.pickerError !== undefined) continue;
-    const { picks, error } = await pickImages(key, false);
+    const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
+    const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
     if (error) result.pickerError = error;
     else if (picks[0]) {
       learned[key] = art[key] = toArt(picks[0]);

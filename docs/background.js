@@ -4010,6 +4010,12 @@
   function monsterName(creature, n, siblings) {
     return siblings > 1 && n ? `${creature} ${n}` : creature;
   }
+  function nameplate(base, creature, n, siblings) {
+    return siblings > 1 && n ? `${base.trim() || creature} ${n}` : base;
+  }
+  function withoutNumber(label) {
+    return label.replace(/\s+\d+$/, "");
+  }
   function nextNumbers(used, count) {
     const taken = new Set(used);
     const out = [];
@@ -4219,6 +4225,10 @@
   function readCreature(metadata) {
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
+  }
+  function setLabel(text, value) {
+    text.plainText = value;
+    text.richText = [{ type: "paragraph", children: [{ text: value }] }];
   }
   function readPc(metadata) {
     const pc = metadata[PC_KEY];
@@ -4480,7 +4490,16 @@
   function artFromItem(item) {
     return toArt({ ...item, type: "CHARACTER" });
   }
-  async function pickImages(search2, multiple = true) {
+  async function pickImages(search2, multiple = true, prompt) {
+    let note = null;
+    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
+    try {
+      return await pickImagesInner(search2, multiple);
+    } finally {
+      if (note) await lib_default.notification.close(note).catch(() => void 0);
+    }
+  }
+  async function pickImagesInner(search2, multiple) {
     const attempts = [
       () => lib_default.assets.downloadImages(multiple, search2 || void 0, "CHARACTER"),
       () => lib_default.assets.downloadImages(multiple),
@@ -4527,9 +4546,11 @@
       const c = readCreature(item.metadata);
       if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
     }
-    for (const { key } of rows) {
+    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
+    for (const [i, key] of toPick.entries()) {
       if (art[key] || result.pickerError !== void 0) continue;
-      const { picks, error } = await pickImages(key, false);
+      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
+      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
       if (error) result.pickerError = error;
       else if (picks[0]) {
         learned[key] = art[key] = toArt(picks[0]);
@@ -4789,10 +4810,37 @@
     });
     return true;
   }
+  async function syncNameplates(items) {
+    const siblings = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const c = readCreature(item.metadata);
+      if (c) siblings.set(c.name, (siblings.get(c.name) ?? 0) + 1);
+    }
+    const changes = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const c = readCreature(item.metadata);
+      if (!c || !isImage(item)) continue;
+      const current2 = item.text?.plainText ?? "";
+      const renamed = c.shown !== void 0 && current2 !== c.shown;
+      const label = c.label === void 0 ? current2 : renamed ? withoutNumber(current2) : c.label;
+      const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
+      if (text !== current2 || c.label !== label || c.shown !== text) changes.set(item.id, { text, label });
+    }
+    if (!changes.size) return false;
+    await lib_default.scene.items.updateItems([...changes.keys()], (drafts) => {
+      for (const d of drafts) {
+        const change = changes.get(d.id);
+        if (isImage(d) && d.text) setLabel(d.text, change.text);
+        d.metadata[TOKEN_KEY] = { ...readCreature(d.metadata), label: change.label, shown: change.text };
+      }
+    });
+    return true;
+  }
   async function updateCombat() {
     if (!await lib_default.scene.isReady()) return;
     const items = await lib_default.scene.items.getItems();
     if (await fixNumbers(items)) return;
+    if (await syncNameplates(items)) return;
     const metadata = await lib_default.scene.getMetadata();
     const state = readCombat(metadata);
     const { monsters, pcs } = combatTokens(items);

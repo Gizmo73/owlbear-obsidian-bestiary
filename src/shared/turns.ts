@@ -81,6 +81,20 @@ export function monsterName(creature: string, n: number | undefined, siblings: n
   return siblings > 1 && n ? `${creature} ${n}` : creature;
 }
 
+/**
+ * The name plate players see on a monster token: "Goblin 2" when there are several of the
+ * creature, otherwise the token's own label. `base` is the label before numbering; with no
+ * label of its own, a numbered token is called by its creature name.
+ */
+export function nameplate(base: string, creature: string, n: number | undefined, siblings: number): string {
+  return siblings > 1 && n ? `${base.trim() || creature} ${n}` : base;
+}
+
+/** "Goblin 2" -> "Goblin": the label a number was added to. */
+export function withoutNumber(label: string): string {
+  return label.replace(/\s+\d+$/, "");
+}
+
 /** Smallest unused positive numbers, e.g. used [1, 3] and count 2 -> [2, 4]. */
 export function nextNumbers(used: Iterable<number>, count: number): number[] {
   const taken = new Set(used);

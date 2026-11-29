@@ -17,6 +17,7 @@ import {
   openChannel,
   readCreature,
   readPc,
+  setLabel,
   usedNumbers,
   type CachedIndex,
   type ChannelMessage,
@@ -195,8 +196,12 @@ async function assign(result: Result) {
         delete d.metadata[PC_KEY];
         const current = readCreature(d.metadata);
         // Re-picking the same creature keeps HP; a different one starts fresh.
+        // Keep the token's original label (and what we last showed) when switching creature.
+        const plate = current ? { label: current.label, shown: current.shown } : {};
         d.metadata[TOKEN_KEY] =
-          current?.name === creature.name ? { ...current, n: numbers.get(d.id) } : { ...creature, n: numbers.get(d.id) };
+          current?.name === creature.name
+            ? { ...current, n: numbers.get(d.id) }
+            : { ...creature, ...plate, n: numbers.get(d.id) };
       }
     });
     channel.post({ type: "show", name: result.entry.name });
@@ -281,6 +286,9 @@ async function applyInput(value: string) {
 async function unlink() {
   await OBR.scene.items.updateItems(ids, (drafts) => {
     for (const d of drafts) {
+      // Give the token its own label back (without the "2").
+      const c = readCreature(d.metadata);
+      if (c?.label !== undefined && isImage(d) && d.text) setLabel(d.text, c.label);
       delete d.metadata[TOKEN_KEY];
       delete d.metadata[PC_KEY];
     }

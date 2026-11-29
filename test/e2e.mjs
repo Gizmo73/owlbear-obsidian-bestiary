@@ -178,6 +178,9 @@ await m().waitForSelector("#hp");
 const meta = await page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.metadata["com.gizmo73.obsidian-bestiary/creature"]));
 check("both goblins linked with their own HP, numbered 1 and 2", meta.length === 2 && meta.every((c) => c?.name === "Goblin" && c.hp === 7 && c.maxHp === 7 && c.ac === 15 && c.init === 2) && meta.map((c) => c.n).join() === "1,2", JSON.stringify(meta[0]));
 check("assigning opens the creature in Obsidian", shown.at(-1) === "Goblin");
+const plate = (id) => page.evaluate((i) => host.state.items.find((x) => x.id === i)?.text?.plainText, id);
+await page.waitForTimeout(300);
+check("players' name plates get the number: Goblin 1, Goblin 2", (await plate("g1")) === "Goblin 1" && (await plate("g2")) === "Goblin 2", `${await plate("g1")} / ${await plate("g2")}`);
 
 // 5. HP maths from the menu, applied to the whole selection
 const hpOf = () => page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.metadata["com.gizmo73.obsidian-bestiary/creature"]?.hp));
@@ -223,6 +226,7 @@ check("change statblock resets HP to the new creature", JSON.stringify(await hpO
 await m().locator("#unlink").click();
 await page.waitForTimeout(400);
 check("unlink removes link and labels", JSON.stringify(await hpOf()) === "[null,null]" && (await page.evaluate(() => host.state.local.length)) === 0);
+check("unlinking gives the tokens their own (empty) labels back", (await plate("g1")) === "" && (await plate("g2")) === "", `${await plate("g1")} / ${await plate("g2")}`);
 
 // 7. bestiary edits in Obsidian reach Owlbear
 entries = [
@@ -380,6 +384,11 @@ await page.evaluate(() => host.editItems((items) => {
 }));
 await page.waitForTimeout(500);
 check("copy-pasted token renumbered as Goblin 3", (await page.evaluate(() => host.state.items.find((i) => i.id === "g3").metadata["com.gizmo73.obsidian-bestiary/creature"].n)) === 3 && (await rows()).some((x) => x.name === "Goblin 3"));
+check("...and its name plate says Goblin 3", (await plate("g3")) === "Goblin 3" && (await plate("g1")) === "Goblin 1", await plate("g3"));
+check("a lone creature keeps its plain label", (await plate("kuo")) === "");
+await page.evaluate(() => host.editItems((items) => { items.find((i) => i.id === "g2").text.plainText = "Boss"; }));
+await page.waitForTimeout(400);
+check("renaming a numbered token keeps the number on the new name", (await plate("g2")) === "Boss 2", await plate("g2"));
 
 // make a party in Owlbear (saved by the plugin)
 await P().locator("#new-party").click();
@@ -484,6 +493,8 @@ const callsBefore = (await page.evaluate(() => host.state.pickerCalls)).length;
 await P().locator("#insert-encounter").click();
 await page.waitForTimeout(900);
 const calls = (await page.evaluate(() => host.state.pickerCalls)).slice(callsBefore);
+const promptLog = await page.evaluate(() => host.state.log.filter((l) => l === "PICKER" || l.startsWith("NOTE Choose")).slice(-6));
+check("each picker is announced with the creature it's for", JSON.stringify(promptLog) === JSON.stringify(["NOTE Choose the token for Goblin (1 of 3)", "PICKER", "NOTE Choose the token for Hobgoblin (2 of 3)", "PICKER", "NOTE Choose the token for Mystery Beast (3 of 3)", "PICKER"]), JSON.stringify(promptLog));
 check("first insert: one picker per creature, searched by name, single pick", JSON.stringify(calls.map((c) => [c.defaultSearch, c.multiple])) === '[["Goblin",false],["Hobgoblin",false],["Mystery Beast",false]]', JSON.stringify(calls));
 const newGoblins = (await goblinsOnMap()).filter((g) => g.image?.url?.endsWith("/Goblin Token.png"));
 check("monsters arrive hidden, linked and numbered after those already there", newGoblins.length === 3 && newGoblins.every((g) => g.visible === false) && JSON.stringify(newGoblins.map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n).sort((a, b) => a - b)) === JSON.stringify([1, 2, 3].map((k) => Math.max(...before) + k)), JSON.stringify({ before, now: newGoblins.map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n) }));

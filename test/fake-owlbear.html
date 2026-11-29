@@ -78,6 +78,7 @@
     OBR_SCENE_METADATA_SUBSCRIBE: (d, src) => { subs.meta.add(src); },
     OBR_ASSETS_DOWNLOAD_IMAGES: (d) => {
       state.pickerCalls.push(d);
+      state.log.push("PICKER");
       if (state.pickerError) throw state.pickerError;
       const images = state.pickQueue.length ? state.pickQueue.shift() : state.nextPicks;
       state.nextPicks = [];
@@ -94,7 +95,8 @@
       queueMicrotask(() => emit(subs.items, "OBR_SCENE_ITEMS_EVENT_CHANGE", { items: state.items }));
       return {};
     },
-    OBR_NOTIFICATION_SHOW: (d) => { state.notifications.push(d); return { id: `n${state.notifications.length}` }; },
+    OBR_NOTIFICATION_SHOW: (d) => { state.notifications.push(d); state.log.push(`NOTE ${d.message}`); return { id: `n${state.notifications.length}` }; },
+    OBR_NOTIFICATION_CLOSE: () => ({}),
     OBR_ACTION_SET_WIDTH: () => ({}),
     OBR_ACTION_SET_HEIGHT: () => ({}),
     OBR_SCENE_IS_READY: () => ({ ready: true }),
