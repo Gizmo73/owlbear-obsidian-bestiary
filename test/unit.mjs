@@ -58,10 +58,13 @@ eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "1
   name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1", size: 1, maxHp: null,
 });
 eq("sizes in squares across", ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Large beast", "", undefined, "Colossal"].map(S.sizeSquares), [1, 1, 1, 2, 3, 4, 2, 1, 1, 1]);
-eq("max HP from hit dice: modifier worked out from the average, or written out", [
-  S.maxHpFrom("13d8", 110), S.maxHpFrom("2d6", 7), S.maxHpFrom("8d10 + 40", 84), S.maxHpFrom("4d8 - 4", 14), S.maxHpFrom("", 10), S.maxHpFrom(undefined, 10), S.maxHpFrom("1d6", null),
-], [13 * 8 + (110 - Math.floor((13 * 9) / 2)), 12, 120, 28, null, null, 6]);
-eq("a creature's entry carries size and max HP", S.toEntry({ name: "Ogre", hp: 59, ac: 11, cr: 2, size: "Large", hit_dice: "7d10" }), { name: "Ogre", hp: 59, ac: 11, init: 0, cr: "2", size: 2, maxHp: 59 - Math.floor((7 * 11) / 2) + 70 });
+eq("max HP: dice at their highest plus CON modifier per die (13d8, CON 14 -> 104 + 26)", [
+  S.maxHpFrom("13d8", 110, 14), S.maxHpFrom("2d6", 7, 10), S.maxHpFrom("8d10", 84, 8), S.maxHpFrom("13d8 + 99", 110, 14), S.maxHpFrom("", 10, 14), S.maxHpFrom(undefined, 10, 14),
+], [130, 12, 72, 130, null, null]);
+eq("without a CON score: the modifier written in the dice, else the one the average HP implies", [
+  S.maxHpFrom("8d10 + 40", 84), S.maxHpFrom("4d8 - 4", 14), S.maxHpFrom("2d6", 7), S.maxHpFrom("13d8", 110), S.maxHpFrom("1d6", null),
+], [120, 28, 12, 13 * 8 + (110 - Math.floor((13 * 9) / 2)), 6]);
+eq("a creature's entry carries size and max HP", S.toEntry({ name: "Ogre", hp: 59, ac: 11, cr: 2, size: "Large", hit_dice: "7d10", stats: [19, 8, 16, 5, 7, 7] }), { name: "Ogre", hp: 59, ac: 11, init: -1, cr: "2", size: 2, maxHp: 70 + 3 * 7 });
 const art = (width, scale) => ({ image: { width }, grid: { dpi: 300 }, scale: { x: scale, y: scale } });
 eq("fitToSquares: Large scales an unscaled token to 2×2, leaves an already 2×2 one alone, never touches 1-square sizes", [
   S.fitToSquares(art(300, 1), 2).scale, S.fitToSquares(art(300, 2), 2).scale, S.fitToSquares(art(600, 1), 2).scale, S.fitToSquares(art(300, 1), 1).scale, S.fitToSquares(art(300, 1), 3).scale,

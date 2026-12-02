@@ -24,16 +24,19 @@ export function sizeSquares(size: unknown): number {
 }
 
 /**
- * Maximum HP from "13d8" (modifier worked out from the average HP) or "13d8 + 26".
+ * Maximum HP: every hit die at its highest, plus the Constitution modifier once per die
+ * (13d8 with CON +2 -> 104 + 26). Without a CON score, a modifier written in the hit dice
+ * ("13d8 + 26") is used, and failing that the one implied by the average HP.
  * Null when there are no usable hit dice.
  */
-export function maxHpFrom(hitDice: unknown, hp: number | null): number | null {
+export function maxHpFrom(hitDice: unknown, hp: number | null, con: number | null = null): number | null {
   if (typeof hitDice !== "string") return null;
   const m = /(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?/i.exec(hitDice);
   if (!m) return null;
   const [dice, sides] = [Number(m[1]), Number(m[2])];
   const explicit = m[3] ? (m[3] === "-" ? -1 : 1) * Number(m[4]) : null;
-  const modifier = explicit ?? (hp === null ? 0 : hp - Math.floor((dice * (sides + 1)) / 2));
+  const modifier =
+    con !== null ? Math.floor((con - 10) / 2) * dice : (explicit ?? (hp === null ? 0 : hp - Math.floor((dice * (sides + 1)) / 2)));
   return Math.max(1, dice * sides + modifier);
 }
 
@@ -72,7 +75,7 @@ export function toEntry(creature: Record<string, unknown>): BestiaryEntry | null
     init,
     cr,
     size: sizeSquares(creature.size),
-    maxHp: maxHpFrom(creature.hit_dice, leadingInt(creature.hp)),
+    maxHp: maxHpFrom(creature.hit_dice, leadingInt(creature.hp), leadingInt(stats[2])),
   };
 }
 

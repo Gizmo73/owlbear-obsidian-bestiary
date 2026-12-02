@@ -82,7 +82,7 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   Even-sized tokens sit on grid corners and odd-sized ones in the middle of a square. Tiny, Small and
   Medium keep whatever scale the image has.
 - **Max HP** checkbox (panel): new creatures start on their highest possible HP (all hit dice at their
-  maximum, from the statblock's hit dice) instead of the average. It applies to encounter inserts,
+  maximum, plus the Constitution modifier once per die: 13d8 with CON +2 is 104 + 26) instead of the average. It applies to encounter inserts,
   *Add to Owlbear* and linking tokens from the right-click menu; creatures without hit dice keep their
   average. A `Goblin, 10`-style HP in an encounter block still wins. Sizes and Max HP need the
   updated Owlbear Bestiary Bridge plugin.
