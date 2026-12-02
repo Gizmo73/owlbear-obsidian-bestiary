@@ -425,6 +425,9 @@
   function monsterName(creature, n, siblings) {
     return siblings > 1 && n ? `${creature} ${n}` : creature;
   }
+  function withoutNumber(label2) {
+    return label2.replace(/\s+\d+$/, "");
+  }
   function nextNumbers(used, count) {
     const taken = new Set(used);
     const out = [];
@@ -4070,14 +4073,19 @@
   }
   var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
-  var standInName = (plate) => /^#\d+$/.test(plate.trim()) ? void 0 : plate.trim() || void 0;
+  function plateName(plate, creature) {
+    const p = plate.trim();
+    const base = withoutNumber(p).trim();
+    if (!base || /^#\d*$/.test(base) || matchKey(base) === matchKey(creature)) return void 0;
+    return p;
+  }
   function combatTokens(items) {
     const monsters = [];
     const pcs = [];
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? standInName(labelOf(item)) : void 0 });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: plateName(labelOf(item), c.name) });
         continue;
       }
       const pc = readPc(item.metadata);
@@ -5003,7 +5011,7 @@
     const combatant = ui.theatre.active && monster && !e.repeat ? combatantOf(e) : void 0;
     const hps = !monster ? `<span class="tag">${e.kind === "event" ? "Lair" : "PC"}</span>` : ui.editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
     const statblock = monster && !e.repeat ? creatureNameOf(e) : null;
-    const standIn = statblock && !ui.theatre.active && e.name !== statblock && !e.name.startsWith(statblock) ? ` \xB7 statblock: ${esc(statblock)}` : "";
+    const standIn = statblock && !ui.theatre.active && e.name !== statblock && !e.name.startsWith(`${statblock} `) ? ` \xB7 statblock: ${esc(statblock)}` : "";
     const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : `Select on the map${standIn}`;
     const own = !e.repeat;
     const binConfirm = ui.confirmBin === e.id;

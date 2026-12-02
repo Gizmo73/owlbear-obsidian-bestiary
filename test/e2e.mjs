@@ -267,6 +267,17 @@ await m().locator("#q").fill("hob");
 await m().locator("#q").press("Enter");
 await m().waitForSelector("#hp");
 check("a permanent assignment clears the mark", JSON.stringify(await reskinOf()) === "[false,false]");
+{
+  // Default is the statblock; a renamed plate (not the creature's own name, not "#N") wins, on any token.
+  const setPlates = (a, b) => page.evaluate(([a, b]) => host.editItems((items) => { const g = items.filter((x) => x.id.startsWith("g")); g[0].text.plainText = a; g[1].text.plainText = b; }), [a, b]);
+  const listed = () => frame("popover").locator("ol.order li.monster .name").allInnerTexts();
+  await setPlates("Mira", "Hobgoblin 2");
+  await page.waitForTimeout(700);
+  const names = await listed();
+  check("a renamed token is listed by its plate, a token named for its statblock by the statblock", names.includes("Mira") && names.some((n) => /^Hobgoblin \d$/.test(n)), `${names}`);
+  await setPlates("", "");
+  await page.waitForTimeout(700);
+}
 await m().locator("#unlink").click();
 await page.waitForTimeout(400);
 check("unlink removes link and labels", JSON.stringify(await hpOf()) === "[null,null]" && (await page.evaluate(() => host.state.local.length)) === 0);

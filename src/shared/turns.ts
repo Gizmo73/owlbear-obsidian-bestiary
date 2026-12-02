@@ -55,7 +55,7 @@ export interface MonsterToken {
   visible: boolean;
   /** The token's name plate as players see it ("Goblin 2", or "" if it has none). */
   shown?: string;
-  /** A stand-in token (temporary statblock): the GM list uses its name plate, not the statblock's name. */
+  /** The GM's own name for the token, if its name plate was changed: the GM list uses it instead of the statblock's name. */
   plate?: string;
 }
 
