@@ -3,7 +3,8 @@
 import { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { BestiaryEntry } from "../shared/bestiary";
 import { DEFAULT_PORT, type EncountersPayload, type PartiesPayload, type TokenArt } from "../shared/protocol";
-import { EMPTY_COMBAT, type CombatState, type MonsterToken, type PcToken, type PublicOrder } from "../shared/turns";
+import { matchKey } from "../shared/names";
+import { EMPTY_COMBAT, type CombatState, type MonsterToken, type PcToken, type PublicOrder, withoutNumber } from "../shared/turns";
 
 export const EXT_ID = "com.gizmo73.obsidian-bestiary";
 /** Token metadata: the linked creature and its HP. */
@@ -112,13 +113,24 @@ export const esc = (s: string) =>
 export const labelOf = (item: Item): string => (isImage(item) ? (item.text?.plainText ?? "") : "");
 
 /** Linked monster tokens and PC tokens in the scene, in the shape the turn logic wants. */
+/**
+ * The GM's own name for a token, read from its name plate, or undefined to go by the statblock.
+ * A bare "#2", or a plate that's just the creature's name ("Goblin 2"), isn't a rename.
+ */
+export function plateName(plate: string, creature: string): string | undefined {
+  const p = plate.trim();
+  const base = withoutNumber(p).trim();
+  if (!base || /^#\d*$/.test(base) || matchKey(base) === matchKey(creature)) return undefined;
+  return p;
+}
+
 export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: PcToken[] } {
   const monsters: MonsterToken[] = [];
   const pcs: PcToken[] = [];
   for (const item of items) {
     const c = readCreature(item.metadata);
     if (c) {
-      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
+      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: plateName(labelOf(item), c.name) });
       continue;
     }
     const pc = readPc(item.metadata);

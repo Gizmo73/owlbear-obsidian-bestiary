@@ -251,12 +251,33 @@ await m().locator("#q").fill("goblin boss");
 await m().locator("#q").press("Enter");
 await m().waitForSelector("#hp");
 check("a temporary assignment marks the tokens as stand-ins", JSON.stringify(await reskinOf()) === "[true,true]");
+await page.waitForTimeout(500);
+{
+  await page.evaluate(() => host.editItems((items) => { for (const i of items.filter((x) => x.id.startsWith("g"))) i.text.plainText = "Guard"; })); // the GM names the generic tokens
+  await page.waitForTimeout(700);
+  const plates = await page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.text?.plainText ?? ""));
+  const names = await frame("popover").locator("ol.order li.monster .name").allInnerTexts();
+  check("a stand-in token is listed by its name plate, not the statblock's name", plates.length === 2 && plates.every((t) => t && names.includes(t)) && !names.some((n) => /Goblin Boss/.test(n)), `${plates} / ${names}`);
+  await page.evaluate(() => host.editItems((items) => { for (const i of items.filter((x) => x.id.startsWith("g"))) i.text.plainText = ""; })); // back to unlabelled for the checks below
+  await page.waitForTimeout(700);
+}
 await m().locator("#change").click();
 check("Change starts unticked again", !(await m().locator("#temp").isChecked()));
 await m().locator("#q").fill("hob");
 await m().locator("#q").press("Enter");
 await m().waitForSelector("#hp");
 check("a permanent assignment clears the mark", JSON.stringify(await reskinOf()) === "[false,false]");
+{
+  // Default is the statblock; a renamed plate (not the creature's own name, not "#N") wins, on any token.
+  const setPlates = (a, b) => page.evaluate(([a, b]) => host.editItems((items) => { const g = items.filter((x) => x.id.startsWith("g")); g[0].text.plainText = a; g[1].text.plainText = b; }), [a, b]);
+  const listed = () => frame("popover").locator("ol.order li.monster .name").allInnerTexts();
+  await setPlates("Mira", "Hobgoblin 2");
+  await page.waitForTimeout(700);
+  const names = await listed();
+  check("a renamed token is listed by its plate, a token named for its statblock by the statblock", names.includes("Mira") && names.some((n) => /^Hobgoblin \d$/.test(n)), `${names}`);
+  await setPlates("", "");
+  await page.waitForTimeout(700);
+}
 await m().locator("#unlink").click();
 await page.waitForTimeout(400);
 check("unlink removes link and labels", JSON.stringify(await hpOf()) === "[null,null]" && (await page.evaluate(() => host.state.local.length)) === 0);

@@ -149,6 +149,7 @@ eq("revealed tokens leave the held list; gone or hidden ones keep waiting (undo 
 eq("a revealed token is no longer downed", S.releaseRevealed({ held: ["t:a", "t:b"], pending: ["t:a", "t:b"], downed: ["t:a", "t:b"] }, new Map([["t:a", true], ["t:b", false]])), { held: ["t:b"], pending: ["t:b"], downed: ["t:b"] });
 eq("nothing pending, or nothing changed: no write", [S.releaseRevealed({ held: ["t:a"] }, new Map()), S.releaseRevealed({ held: ["t:a"], pending: ["t:a"] }, new Map([["t:a", false]]))], [null, null]);
 // ------------------------------------------------------------ theatre of the mind
+eq("a token the GM renamed is listed by its name plate; others by the statblock", S.buildEntries([{ id: "a", creature: "Bandit Captain", n: 1, mod: 2, hp: 5, maxHp: 5, visible: true, plate: "Guard 2" }, { id: "b", creature: "Goblin", n: 1, mod: 2, hp: 5, maxHp: 5, visible: true }], [], S.EMPTY_COMBAT).map((e) => e.name).sort(), ["Goblin", "Guard 2"]);
 {
   const mon2 = (id, creature, n, mod, hp = 7) => ({ id, creature, n, mod, hp, maxHp: 7, visible: true, shown: "" });
   const tok = [mon2("b", "Dragon", 1, 5, 200), mon2("g1", "Goblin", 1, 2), mon2("g2", "Goblin", 2, 2)];

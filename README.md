@@ -30,7 +30,9 @@ Two parts work together:
   tokens get the next free number). Players see the number in the token's name plate
   ("Goblin 2"), so they can say which one they're attacking; a lone creature keeps its own
   label, and unlinking puts the original label back. Renaming a numbered token keeps the number
-  on the new name ("Boss 2"). Your GM-only HP text shows it as `#2 5/7`.
+  on the new name ("Boss 2"). In your turn order a token goes by its statblock ("Goblin 1")
+  unless you rename its plate to something else ("Mira"), so an NPC goblin stays distinct from the
+  goblin enemies. Your GM-only HP text shows it as `#2 5/7`.
 - **GM-only HP text** above linked tokens (green / amber when bloodied / red at 0 or below).
 - **Creature pane follows your selection**: click a token in Owlbear and its statblock
   opens in Fantasy Statblocks' Creature pane in Obsidian. Spell `[[wikilinks]]` work as usual.

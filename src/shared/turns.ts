@@ -55,6 +55,8 @@ export interface MonsterToken {
   visible: boolean;
   /** The token's name plate as players see it ("Goblin 2", or "" if it has none). */
   shown?: string;
+  /** The GM's own name for the token, if its name plate was changed: the GM list uses it instead of the statblock's name. */
+  plate?: string;
 }
 
 export interface PcToken {
@@ -154,7 +156,7 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
   for (const t of monsters) {
     const group = monsterId(t.creature);
     const id = tokenEntryId(t.id);
-    const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)!), t.mod, group);
+    const entry = make(id, "monster", t.plate?.trim() || monsterName(t.creature, t.n, siblings.get(group)!), t.mod, group);
     entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
     entry.shown = t.shown;
     byId.set(id, entry);

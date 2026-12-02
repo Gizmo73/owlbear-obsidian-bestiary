@@ -4050,7 +4050,7 @@
     for (const t of monsters) {
       const group = monsterId(t.creature);
       const id = tokenEntryId(t.id);
-      const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
+      const entry = make(id, "monster", t.plate?.trim() || monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
       entry.shown = t.shown;
       byId.set(id, entry);
@@ -4325,13 +4325,19 @@
     return metadata[ORDER_KEY] ?? null;
   }
   var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
+  function plateName(plate, creature) {
+    const p = plate.trim();
+    const base = withoutNumber(p).trim();
+    if (!base || /^#\d*$/.test(base) || matchKey(base) === matchKey(creature)) return void 0;
+    return p;
+  }
   function combatTokens(items) {
     const monsters = [];
     const pcs = [];
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: plateName(labelOf(item), c.name) });
         continue;
       }
       const pc = readPc(item.metadata);

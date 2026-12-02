@@ -5,6 +5,7 @@ import { hpBand } from "../../shared/hp";
 import { type Entry, tiedWith } from "../../shared/turns";
 import { esc, getPort, getUseMaxHp } from "../common";
 import { ICON } from "./icons";
+import { creatureNameOf } from "./combat";
 import { combatantOf, entries, findParty, selectedMembers, ui } from "./store";
 import { addCreatureHtml, encounterHtml } from "./encounters";
 import { section } from "./section";
@@ -61,7 +62,9 @@ export function rowHtml(e: Entry, index: number, all: Entry[]): string {
     : ui.editingHp === e.id
       ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 · +5 · =20" aria-label="Damage or heal ${esc(e.name)}">`
       : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
-  const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` · players see “${esc(combatant.display)}”` : ""}` : "Select on the map";
+  const statblock = monster && !e.repeat ? creatureNameOf(e) : null;
+  const standIn = statblock && !ui.theatre.active && e.name !== statblock && !e.name.startsWith(`${statblock} `) ? ` · statblock: ${esc(statblock)}` : "";
+  const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` · players see “${esc(combatant.display)}”` : ""}` : `Select on the map${standIn}`;
   // A second turn is driven from its first: no buttons of its own except the HP chip.
   const own = !e.repeat;
   const binConfirm = ui.confirmBin === e.id;
