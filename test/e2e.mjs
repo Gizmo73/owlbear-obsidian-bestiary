@@ -70,6 +70,9 @@ const partiesPayload = () => ({
   pcs: ["Berald", "Dogg", "Malakyr", ...ownParties.flatMap((p) => p.members)],
 });
 
+let failSaveParty = false;
+let failHellos = 0;
+let hellos = 0;
 const server = H.startBridgeServer({
   port: H.DEFAULT_PORT,
   allowedOrigins: H.EXTENSION_ORIGINS,
@@ -77,15 +80,25 @@ const server = H.startBridgeServer({
   onLog: () => undefined,
   onMessage: async (msg, reply) => {
     const ok = (result) => reply({ id: msg.id, ok: true, result });
-    if (msg.kind === "hello")
+    if (msg.kind === "hello") {
+      hellos++;
+      if (failHellos > 0) {
+        failHellos--;
+        reply({ id: msg.id, ok: false, error: "busy" });
+        return;
+      }
       ok({ protocol: H.PROTOCOL_VERSION, vault: "TestVault", bestiaryVersion: version, creatureCount: entries.length, statblocksPlugin: true });
-    else if (msg.kind === "getBestiary") ok({ version, vault: "TestVault", creatures: entries });
+    } else if (msg.kind === "getBestiary") ok({ version, vault: "TestVault", creatures: entries });
     else if (msg.kind === "showCreature") {
       const exact = byKey().get(H.matchKey(msg.name)) ?? null;
       if (exact) shown.push(exact);
       ok({ shown: exact });
     } else if (msg.kind === "getParties") ok(partiesPayload());
     else if (msg.kind === "saveParty") {
+      if (failSaveParty) {
+        reply({ id: msg.id, ok: false, error: "disk full" });
+        return;
+      }
       ownParties = [...ownParties.filter((p) => p.name !== msg.name), { name: msg.name, members: msg.members }];
       ok(partiesPayload());
     } else if (msg.kind === "saveTokenArt") {
@@ -255,17 +268,34 @@ const ringsOn = () => page.evaluate(() => host.state.local.filter((l) => l.metad
 const link = async (tokenIds, query) => {
   await page.evaluate((ids) => host.select(ids), tokenIds);
   await page.evaluate(() => host.open("menu", "menu.html", 240, 230));
+  await m().waitForSelector("#q, #change");
+  if (await m().locator("#change").count()) await m().locator("#change").click(); // already linked: pick another
   await m().waitForSelector("#q");
   await m().locator("#q").fill(query);
   await m().locator("#q").press("Enter");
   await m().waitForSelector(".hp");
   page.evaluate(() => host.close("menu"));
 };
+const pcOf = (id) => page.evaluate((i) => host.state.items.find((x) => x.id === i)?.metadata["com.gizmo73.obsidian-bestiary/pc"]?.name ?? null, id);
 await page.evaluate(() => host.addToken("pc1", "Berald token", 450, 600));
 await link(["g1", "g2"], "goblin");
 await link(["kuo"], "kuo toa");
 await link(["pc1"], "Ber");
 check("PC token linked through the menu search", (await page.evaluate(() => host.state.items.find((i) => i.id === "pc1").metadata["com.gizmo73.obsidian-bestiary/pc"]?.name)) === "Berald");
+
+// A numbered creature token switched to a PC gets its own label back.
+await page.evaluate(() => {
+  host.addToken("sw1", "Wolf A", 100, 900, "Rex");
+  host.addToken("sw2", "Wolf B", 250, 900, "Rex");
+});
+await link(["sw1", "sw2"], "hobgoblin");
+await page.waitForTimeout(400);
+check("two labelled tokens of one creature are numbered: Rex 1, Rex 2", (await plate("sw1")) === "Rex 1" && (await plate("sw2")) === "Rex 2", `${await plate("sw1")} / ${await plate("sw2")}`);
+await link(["sw1"], "Dogg");
+await page.waitForTimeout(400);
+check("switching one to a PC restores its own label; the other, now alone, loses its number", (await plate("sw1")) === "Rex" && (await plate("sw2")) === "Rex" && (await pcOf("sw1")) === "Dogg", `${await plate("sw1")} / ${await plate("sw2")}`);
+await page.evaluate(() => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => !i.id.startsWith("sw")))));
+await page.waitForTimeout(300);
 
 await P().waitForSelector("#party option[value='LiS']", { state: "attached" });
 await P().locator("#party").selectOption("LiS");
@@ -413,6 +443,23 @@ await page.waitForTimeout(500);
 check("new party saved through the plugin and applied", JSON.stringify(ownParties) === '[{"name":"Skirmish","members":["Malakyr","Zed"]}]' && (await sceneMeta("combat")).party === "Skirmish");
 check("panel lists it with the other parties, with Edit", (await P().locator("#party option").allTextContents()).includes("Skirmish") && (await P().locator("#edit-party").count()) === 1);
 
+// an update from Obsidian must not wipe a half-typed party form
+await P().locator("#new-party").click();
+await P().locator("#party-name").fill("Half typed");
+server.broadcast({ push: "partiesChanged" });
+await page.waitForTimeout(500);
+await P().locator("#party-name").blur();
+await page.waitForTimeout(200);
+check("a partiesChanged push leaves an open party form alone", (await P().locator("#party-form").count()) === 1 && (await P().locator("#party-name").inputValue()) === "Half typed", `${await P().locator("#party-form").count()}`);
+// a failed save keeps the form open and doesn't touch the scene's party
+failSaveParty = true;
+await P().locator("#party-form button[type=submit]").click();
+await page.waitForTimeout(500);
+check("a failed party save shows the error, keeps the form, and leaves the scene's party alone", (await P().locator("#party-form .error").innerText()) === "disk full" && (await sceneMeta("combat")).party === "Skirmish", `${await P().locator("#party-form").count()} ${await P().locator("body").innerText().then((t) => t.slice(0, 200).replace(/\s+/g, " "))}`);
+failSaveParty = false;
+await P().locator("#party-cancel").click();
+await page.waitForTimeout(200);
+
 // insert the party: Malakyr's token is already on the map (named, unlinked); Zed's image is picked
 const asset = (name) => ({
   name,
@@ -426,7 +473,6 @@ const asset = (name) => ({
   locked: false,
   type: "CHARACTER",
 });
-const pcOf = (id) => page.evaluate((i) => host.state.items.find((x) => x.id === i)?.metadata["com.gizmo73.obsidian-bestiary/pc"]?.name ?? null, id);
 const byImage = (name) => page.evaluate((n) => host.state.items.filter((i) => i.image?.url?.endsWith(`/${n}.png`)), name);
 await page.evaluate((picks) => { host.state.nextPicks = picks; }, [asset("Zed"), asset("Owl Familiar")]);
 await P().locator("#insert-party").click();
@@ -544,6 +590,18 @@ const all = await goblinsOnMap();
 const added = all.filter((g) => !newGoblins.some((n) => n.id === g.id)).at(-1);
 check("Add to Owlbear: one hidden, linked, numbered goblin from the saved image", all.length === goblinCount + 1 && added.visible === false && added.image?.url?.endsWith("/Goblin Token.png") && added.metadata["com.gizmo73.obsidian-bestiary/creature"].n === Math.max(...all.map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n)));
 check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page.evaluate(() => host.state.notifications.at(-1)?.message)) ?? ""));
+
+// ------------------------------------------------------------ a failed handshake retries by itself
+{
+  const before = hellos;
+  failHellos = 1;
+  await P().locator("details.conn-details summary").click();
+  await P().locator("#reconnect").click();
+  await page.waitForTimeout(500);
+  check("a failed hello shows offline", (await P().locator(".conn.fail").count()) === 1);
+  await P().waitForSelector(".conn.ok", { timeout: 8000 }).catch(() => undefined);
+  check("...then retries on its own and reconnects", (await P().locator(".conn.ok").count()) === 1 && hellos - before === 2, `${hellos - before} hellos`);
+}
 
 // ------------------------------------------------------------ 10. players
 await page.evaluate(() => { host.state.role = "PLAYER"; host.state.local = []; });

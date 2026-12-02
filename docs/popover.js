@@ -4330,6 +4330,7 @@
   var items = [];
   var order = null;
   var formOpen = null;
+  var formDraft = null;
   var savingParty = null;
   var confirmEnd = false;
   var lastPartyApplied = false;
@@ -4367,6 +4368,7 @@
         savingParty = null;
         if (!msg.error) {
           formOpen = null;
+          formDraft = null;
           setLastParty(saved.name);
           lastPartyApplied = false;
           void save({ party: saved.name, members: saved.members });
@@ -4606,8 +4608,18 @@
       return;
     }
     renderQueued = false;
+    captureForm();
     root.innerHTML = role === "GM" ? gmHtml() : playerHtml();
     if (role === "GM") wireGm();
+  }
+  function captureForm() {
+    const form = document.getElementById("party-form");
+    if (!form) return;
+    formDraft = {
+      name: document.getElementById("party-name").value,
+      checked: [...form.querySelectorAll(".member input:checked")].map((i) => i.value),
+      extra: document.getElementById("party-extra").value
+    };
   }
   document.addEventListener("focusout", () => setTimeout(() => renderQueued && render(), 0));
   function playerHtml() {
@@ -4685,15 +4697,15 @@
   }
   function partyFormHtml() {
     const editing = formOpen?.editing ? findParty(formOpen.editing) : void 0;
-    const members = new Set(editing?.members ?? []);
+    const members = new Set(formDraft?.checked ?? editing?.members ?? []);
     const known = [.../* @__PURE__ */ new Set([...parties?.pcs ?? [], ...members])].sort((a, b) => a.localeCompare(b));
     return `
     <form id="party-form" class="party-form">
-      <input id="party-name" type="text" placeholder="Party name" value="${esc(editing?.name ?? "")}" ${editing ? "readonly" : ""}>
+      <input id="party-name" type="text" placeholder="Party name" value="${esc(formDraft?.name ?? editing?.name ?? "")}" ${editing ? "readonly" : ""}>
       <div class="members">${known.length ? known.map(
       (n) => `<label class="member"><input type="checkbox" value="${esc(n)}" ${members.has(n) ? "checked" : ""}> ${esc(n)}</label>`
     ).join("") : `<span class="help">No PCs known yet: add names below.</span>`}</div>
-      <input id="party-extra" type="text" placeholder="More names, comma separated">
+      <input id="party-extra" type="text" placeholder="More names, comma separated" value="${esc(formDraft?.extra ?? "")}">
       ${partyError ? `<div class="error">${esc(partyError)}</div>` : ""}
       <div class="bar">
         <button type="submit" class="primary">Save</button>
@@ -4732,21 +4744,25 @@
     on("repick", () => void insertParty(true));
     on("new-party", () => {
       formOpen = { editing: null };
+      formDraft = null;
       partyError = "";
       render();
     });
     on("edit-party", () => {
       formOpen = { editing: state.party };
+      formDraft = null;
       partyError = "";
       render();
     });
     on("party-cancel", () => {
       formOpen = null;
+      formDraft = null;
       render();
     });
     on("party-delete", () => {
       if (formOpen?.editing) channel.post({ type: "delete-party", name: formOpen.editing });
       formOpen = null;
+      formDraft = null;
       void choose("");
     });
     document.getElementById("party-form")?.addEventListener("submit", (e) => {

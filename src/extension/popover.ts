@@ -57,6 +57,8 @@ let state: CombatState = { ...EMPTY_COMBAT };
 let items: Item[] = [];
 let order: PublicOrder | null = null;
 let formOpen: { editing: string | null } | null = null;
+/** What's typed in the party form, kept across re-renders (which rebuild the panel). */
+let formDraft: { name: string; checked: string[]; extra: string } | null = null;
 /** The party the form just asked the plugin to save; applied to the scene once it says OK. */
 let savingParty: { name: string; members: string[] } | null = null;
 let confirmEnd = false;
@@ -101,6 +103,7 @@ const channel = openChannel((msg: ChannelMessage) => {
       savingParty = null;
       if (!msg.error) {
         formOpen = null;
+        formDraft = null;
         setLastParty(saved.name);
         lastPartyApplied = false;
         void save({ party: saved.name, members: saved.members });
@@ -389,8 +392,19 @@ function render() {
     return;
   }
   renderQueued = false;
+  captureForm();
   root.innerHTML = role === "GM" ? gmHtml() : playerHtml();
   if (role === "GM") wireGm();
+}
+
+function captureForm() {
+  const form = document.getElementById("party-form");
+  if (!form) return;
+  formDraft = {
+    name: (document.getElementById("party-name") as HTMLInputElement).value,
+    checked: [...form.querySelectorAll<HTMLInputElement>(".member input:checked")].map((i) => i.value),
+    extra: (document.getElementById("party-extra") as HTMLInputElement).value,
+  };
 }
 
 document.addEventListener("focusout", () => setTimeout(() => renderQueued && render(), 0));
@@ -512,11 +526,11 @@ function gmHtml(): string {
 
 function partyFormHtml(): string {
   const editing = formOpen?.editing ? findParty(formOpen.editing) : undefined;
-  const members = new Set(editing?.members ?? []);
+  const members = new Set(formDraft?.checked ?? editing?.members ?? []);
   const known = [...new Set([...(parties?.pcs ?? []), ...members])].sort((a, b) => a.localeCompare(b));
   return `
     <form id="party-form" class="party-form">
-      <input id="party-name" type="text" placeholder="Party name" value="${esc(editing?.name ?? "")}" ${editing ? "readonly" : ""}>
+      <input id="party-name" type="text" placeholder="Party name" value="${esc(formDraft?.name ?? editing?.name ?? "")}" ${editing ? "readonly" : ""}>
       <div class="members">${
         known.length
           ? known
@@ -527,7 +541,7 @@ function partyFormHtml(): string {
               .join("")
           : `<span class="help">No PCs known yet: add names below.</span>`
       }</div>
-      <input id="party-extra" type="text" placeholder="More names, comma separated">
+      <input id="party-extra" type="text" placeholder="More names, comma separated" value="${esc(formDraft?.extra ?? "")}">
       ${partyError ? `<div class="error">${esc(partyError)}</div>` : ""}
       <div class="bar">
         <button type="submit" class="primary">Save</button>
@@ -571,21 +585,25 @@ function wireGm() {
   on("repick", () => void insertParty(true));
   on("new-party", () => {
     formOpen = { editing: null };
+    formDraft = null;
     partyError = "";
     render();
   });
   on("edit-party", () => {
     formOpen = { editing: state.party };
+    formDraft = null;
     partyError = "";
     render();
   });
   on("party-cancel", () => {
     formOpen = null;
+    formDraft = null;
     render();
   });
   on("party-delete", () => {
     if (formOpen?.editing) channel.post({ type: "delete-party", name: formOpen.editing });
     formOpen = null;
+    formDraft = null;
     void choose("");
   });
   document.getElementById("party-form")?.addEventListener("submit", (e) => {
