@@ -3928,7 +3928,6 @@
       // Monsters fall back to their group's roll (how 0.2.0 stored it).
       init: initOf(id, group),
       held: held.has(id) || held.has(group),
-      down: false,
       tie: typeof state2.tiebreak?.[id] === "number" ? state2.tiebreak[id] : void 0,
       tokens: []
     });
@@ -3940,7 +3939,6 @@
       const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
       entry.shown = t.shown;
-      entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
     for (const t of pcTokens) {
@@ -3983,7 +3981,7 @@
     return !!me && !!other && me.init !== null && me.init === other.init;
   }
   function acting(entries2) {
-    return entries2.filter((e) => e.init !== null && !e.held && !e.down);
+    return entries2.filter((e) => e.init !== null && !e.held);
   }
   function step(entries2, state2, dir) {
     const order2 = acting(entries2);
@@ -4912,7 +4910,7 @@
     const up = tiedWith(all, index, -1);
     const down = tiedWith(all, index, 1);
     const tie = up || down ? `<span class="tie">${up ? `<button class="icon move-up" type="button" title="Act before ${esc(all[index - 1].name)}">${ICON.up}</button>` : "<span></span>"}${down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"}</span>` : `<span class="tie"></span>`;
-    const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : "", e.down ? "down" : ""].filter(Boolean).join(" ");
+    const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : ""].filter(Boolean).join(" ");
     const t = e.tokens[0];
     const hps = e.kind !== "monster" ? `<span class="tag">PC</span>` : editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
     const combatant = theatre.active && e.kind === "monster" ? combatantOf(e) : void 0;

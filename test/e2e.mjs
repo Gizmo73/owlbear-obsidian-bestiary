@@ -426,14 +426,19 @@ check("panel: bad input explains the syntax", /Try 7, \+5, =20/.test(await P().l
 await P().locator("li[data-id='t:g1'] .hp-input").press("Escape");
 await panelHp("t:g1", "=0");
 await panelHp("t:g2", "9");
-check("downed goblins greyed in the GM list", (await rows()).filter((x) => x.id.startsWith("t:g")).every((x) => x.cls.includes("down")));
+check("0 HP alone doesn't grey a goblin out", (await rows()).filter((x) => x.id.startsWith("t:g")).every((x) => !x.cls.includes("held")));
+await P().locator("li[data-id='t:g1'] .skull").click(); // only the skull takes a goblin out
+await page.waitForTimeout(300);
+await P().locator("li[data-id='t:g2'] .skull").click();
+await page.waitForTimeout(300);
+check("skulled goblins greyed in the GM list", (await rows()).filter((x) => x.id.startsWith("t:g")).every((x) => x.cls.includes("held")));
 await P().locator("body").screenshot({ path: join(tmp, "panel-gm-hp.png") });
 await P().locator("#next").click(); // Dogg -> wraps to Berald (round 2)
 await page.waitForTimeout(300);
 await P().locator("#next").click(); // Berald -> skips goblins -> Dogg
 await page.waitForTimeout(300);
 c = await sceneMeta("combat");
-check("Next skips downed monsters", c.turn === "p:dogg" && c.round === 2, JSON.stringify({ turn: c.turn, round: c.round }));
+check("Next skips skulled monsters", c.turn === "p:dogg" && c.round === 2, JSON.stringify({ turn: c.turn, round: c.round }));
 
 // what players get
 let order = await sceneMeta("order");
@@ -690,7 +695,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
 // ------------------------------------------------------------ skull and bin on the map
 {
   const monsterRows = () => P().locator("ol.order li.monster");
-  const target = P().locator("ol.order li.monster:not(.held):not(.down)").last();
+  const target = P().locator("ol.order li.monster:not(.held)").last();
   const rowId = await target.getAttribute("data-id");
   const tokenId = rowId.replace(/^t:/, "");
   const token = () => page.evaluate((id) => { const i = host.state.items.find((x) => x.id === id); return i ? { visible: i.visible } : null; }, tokenId);
@@ -752,8 +757,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await P().locator(".hp-input").fill("=0");
   await P().locator(".hp-input").press("Enter");
   await page.waitForTimeout(300);
-  check("a downed creature is greyed out", (await rows().nth(1).getAttribute("class"))?.includes("down") === true);
-  check("...and left out of the players' list", (await roomOrder())?.entries.length === 2, JSON.stringify(await roomOrder()));
+  check("0 HP doesn't grey a creature out or drop it from the players' list", !(await rows().nth(1).getAttribute("class"))?.includes("held") && (await roomOrder())?.entries.length === 3, JSON.stringify(await roomOrder()));
   check("the creature's statblock opens from the HP chip", shown.at(-1) === "Goblin", String(shown.at(-1)));
 
   await rows().nth(0).locator(".skull").click();

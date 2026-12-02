@@ -103,8 +103,8 @@ ents = S.buildEntries(scene, pcTokens("Berald", "Dogg"), { ...base, held: ["t:o1
 eq("held token skipped", S.step(ents, { ...base, held: ["t:o1"], round: 1, turn: "t:g2" }, 1), { turn: "p:berald", round: 1 });
 eq("current token held mid-turn: Next moves on from its slot", S.step(ents, { ...base, held: ["t:o1"], round: 1, turn: "t:o1" }, 1), { turn: "p:berald", round: 1 });
 ents = S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], pcTokens("Berald", "Dogg"), base);
-eq("each token goes down on its own", ents.filter((e) => e.kind === "monster").map((e) => `${e.name}:${e.down}`), ["Goblin 1:true", "Goblin 2:false", "Orc:false"]);
-eq("downed token skipped", S.step(ents, { ...base, round: 3, turn: "p:dogg" }, 1), { turn: "t:g2", round: 4 });
+eq("0 HP alone never skips a turn", S.step(ents, { ...base, round: 3, turn: "p:dogg" }, 1), { turn: "t:g1", round: 4 });
+eq("a skulled (held) one is skipped", S.step(S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], pcTokens("Berald", "Dogg"), { ...base, held: ["t:g1"] }), { ...base, held: ["t:g1"], round: 3, turn: "p:dogg" }, 1), { turn: "t:g2", round: 4 });
 eq("0.2.0 per-creature rolls and holds still apply", (() => {
   const e = S.buildEntries([mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "m:goblin": 9 }, held: ["m:goblin"] });
   return e.map((x) => `${x.init}/${x.held}`);

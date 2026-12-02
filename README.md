@@ -60,15 +60,15 @@ Two parts work together:
   Rounds are counted. Clicking a row's name selects its token too.
 - The eye button holds a creature or PC back (not in the fight yet): it's skipped and left out of
   the players' list. It doesn't touch the token on the map. Hiding a token on the map only keeps
-  it out of the players' list; it still takes its turn. Monsters at 0 HP or below are greyed out
-  and skipped.
+  it out of the players' list; it still takes its turn. HP never takes anyone out of the fight by itself:
+  a monster at 0 HP or below keeps its turn until you press its skull.
 - The skull button marks a monster as downed: it's greyed out, taken out of the turn order and the
   players' list, and its token is hidden on the map, so you can reuse the same token later (reveal the
   token, or press its eye, to bring it back into the fight). The bin button removes it from combat
   entirely and deletes its token (two clicks; if Owlbear won't delete it, it's still out of the order).
   Both work in theatre mode too, where there are no tokens.
 - **Players** see the same panel as a plain list: names and whose turn it is, never HP.
-  Held, downed and hidden-on-the-map monsters are left out.
+  Held, skulled and hidden-on-the-map monsters are left out.
 
 - **Theatre of the mind**: tick *Theatre of the mind* in the panel to run a fight with no tokens (a map
   doesn't even have to be loaded). The list is built from statblocks and characters instead: search your

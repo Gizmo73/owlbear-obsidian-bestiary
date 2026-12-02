@@ -4038,7 +4038,6 @@
       // Monsters fall back to their group's roll (how 0.2.0 stored it).
       init: initOf(id, group),
       held: held.has(id) || held.has(group),
-      down: false,
       tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : void 0,
       tokens: []
     });
@@ -4050,7 +4049,6 @@
       const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
       entry.shown = t.shown;
-      entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
     for (const t of pcTokens) {
@@ -4075,7 +4073,7 @@
     return a.name.localeCompare(b.name, void 0, { numeric: true });
   }
   function acting(entries) {
-    return entries.filter((e) => e.init !== null && !e.held && !e.down);
+    return entries.filter((e) => e.init !== null && !e.held);
   }
   function publicOrder(entries, state) {
     return {

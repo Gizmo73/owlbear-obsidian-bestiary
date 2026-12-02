@@ -641,7 +641,7 @@ function rowHtml(e: Entry, index: number, all: Entry[]): string {
           down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"
         }</span>`
       : `<span class="tie"></span>`;
-  const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : "", e.down ? "down" : ""]
+  const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : ""]
     .filter(Boolean)
     .join(" ");
   const t = e.tokens[0];

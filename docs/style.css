@@ -68,8 +68,7 @@ ol.order .tie { display: flex; flex-direction: column; gap: 1px; }
 ol.order .tie button.icon { padding: 0; height: 11px; }
 ol.order .tie > span { height: 11px; }
 ol.order li.active { background: var(--hover); box-shadow: inset 3px 0 0 #ffd54a; }
-ol.order li.held, ol.order li.down { opacity: 0.45; }
-ol.order li.down .name { text-decoration: line-through; }
+ol.order li.held { opacity: 0.45; }
 ol.order input.init { padding: 3px 4px; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
 ol.order input.init::-webkit-inner-spin-button, ol.order input.init::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 ol.order .name { border: 0; padding: 2px 0; text-align: left; background: transparent; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

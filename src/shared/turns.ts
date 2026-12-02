@@ -73,8 +73,6 @@ export interface Entry {
   mod: number;
   init: number | null;
   held: boolean;
-  /** Monster entry whose tokens are all at 0 HP or below. */
-  down: boolean;
   /** Position set by hand among entries on the same initiative. */
   tie?: number;
   /** Monsters: what players see on the token's name plate, never the bestiary name. */
@@ -130,7 +128,6 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     // Monsters fall back to their group's roll (how 0.2.0 stored it).
     init: initOf(id, group),
     held: held.has(id) || held.has(group),
-    down: false,
     tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : undefined,
     tokens: [],
   });
@@ -143,7 +140,6 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)!), t.mod, group);
     entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
     entry.shown = t.shown;
-    entry.down = t.hp <= 0;
     byId.set(id, entry);
   }
 
@@ -201,9 +197,9 @@ export function tiedWith(entries: Entry[], index: number, dir: -1 | 1): boolean 
   return !!me && !!other && me.init !== null && me.init === other.init;
 }
 
-/** Entries that take turns: rolled, not held, not down. */
+/** Entries that take turns: rolled, not held. */
 export function acting(entries: Entry[]): Entry[] {
-  return entries.filter((e) => e.init !== null && !e.held && !e.down);
+  return entries.filter((e) => e.init !== null && !e.held);
 }
 
 /**
