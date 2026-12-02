@@ -4325,13 +4325,14 @@
     return metadata[ORDER_KEY] ?? null;
   }
   var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
+  var standInName = (plate) => /^#\d+$/.test(plate.trim()) ? void 0 : plate.trim() || void 0;
   function combatTokens(items) {
     const monsters = [];
     const pcs = [];
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? labelOf(item) : void 0 });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? standInName(labelOf(item)) : void 0 });
         continue;
       }
       const pc = readPc(item.metadata);

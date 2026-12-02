@@ -112,13 +112,16 @@ export const esc = (s: string) =>
 export const labelOf = (item: Item): string => (isImage(item) ? (item.text?.plainText ?? "") : "");
 
 /** Linked monster tokens and PC tokens in the scene, in the shape the turn logic wants. */
+/** A stand-in token's own name from its plate; a bare "#2" (no label) says nothing, so the statblock's name is used. */
+const standInName = (plate: string) => (/^#\d+$/.test(plate.trim()) ? undefined : plate.trim() || undefined);
+
 export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: PcToken[] } {
   const monsters: MonsterToken[] = [];
   const pcs: PcToken[] = [];
   for (const item of items) {
     const c = readCreature(item.metadata);
     if (c) {
-      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? labelOf(item) : undefined });
+      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? standInName(labelOf(item)) : undefined });
       continue;
     }
     const pc = readPc(item.metadata);

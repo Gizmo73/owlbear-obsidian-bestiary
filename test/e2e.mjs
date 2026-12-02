@@ -253,9 +253,13 @@ await m().waitForSelector("#hp");
 check("a temporary assignment marks the tokens as stand-ins", JSON.stringify(await reskinOf()) === "[true,true]");
 await page.waitForTimeout(500);
 {
+  await page.evaluate(() => host.editItems((items) => { for (const i of items.filter((x) => x.id.startsWith("g"))) i.text.plainText = "Guard"; })); // the GM names the generic tokens
+  await page.waitForTimeout(700);
   const plates = await page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.text?.plainText ?? ""));
   const names = await frame("popover").locator("ol.order li.monster .name").allInnerTexts();
   check("a stand-in token is listed by its name plate, not the statblock's name", plates.length === 2 && plates.every((t) => t && names.includes(t)) && !names.some((n) => /Goblin Boss/.test(n)), `${plates} / ${names}`);
+  await page.evaluate(() => host.editItems((items) => { for (const i of items.filter((x) => x.id.startsWith("g"))) i.text.plainText = ""; })); // back to unlabelled for the checks below
+  await page.waitForTimeout(700);
 }
 await m().locator("#change").click();
 check("Change starts unticked again", !(await m().locator("#temp").isChecked()));
