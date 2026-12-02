@@ -9,12 +9,13 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
 import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
-import { buildEntries, nameplate, nextNumbers, publicOrder, withoutNumber } from "../shared/turns";
+import { buildEntries, nameplate, nextNumbers, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
 import { BridgeClient } from "./bridge";
 import { startLabels } from "./labels";
 import { showRings } from "./rings";
 import { describeInsert, insertCreatures } from "./insert";
 import {
+  COMBAT_KEY,
   MENU_ID,
   ORDER_KEY,
   TOKEN_KEY,
@@ -341,6 +342,12 @@ async function updateCombat() {
   const metadata = await OBR.scene.getMetadata();
   const state = readCombat(metadata);
   const { monsters, pcs } = combatTokens(items);
+  // Monsters inserted hidden are held; revealing the token brings them into the fight.
+  const released = releaseRevealed(state, new Map(monsters.map((t) => [tokenEntryId(t.id), t.visible])));
+  if (released) {
+    await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
+    return;
+  }
   const entries = buildEntries(monsters, pcs, state);
 
   const order = publicOrder(entries, state);

@@ -16,6 +16,7 @@ import {
   buildEntries,
   rollD20,
   moveInTie,
+  rerollMonsters as rerollMonstersInit,
   rollMissing as rollMissingInit,
   step,
   tiedWith,
@@ -280,7 +281,8 @@ async function insertEncounter() {
       hidden: true,
     });
     encounterNotice = describeInsert(result, true);
-    if (result.placed.length) encounterNotice += " Reveal the tokens when players should see them.";
+    if (result.placed.length) encounterNotice += " They're held out of the turn order until you reveal them.";
+    state = readCombat(await OBR.scene.getMetadata()); // insert just held the new tokens
     if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
   } catch (err) {
     encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
@@ -333,6 +335,11 @@ async function rollMissing() {
   await save({ init: rollMissingInit(entries(), state.init, rollD20) });
 }
 
+/** Roll again for every monster; the PCs' typed rolls stay. */
+async function rerollMonsters() {
+  await save(rerollMonstersInit(entries(), state, rollD20));
+}
+
 /** 0.2.0 kept one roll / hold per creature ("m:goblin"); move them onto each token. */
 async function migrateGroupKeys() {
   if (role !== "GM") return;
@@ -353,7 +360,8 @@ async function migrateGroupKeys() {
 /** In or out of the fight (turn order only; the token on the map isn't touched). */
 async function toggleHeld(entry: Entry) {
   const held = entry.held ? state.held.filter((id) => id !== entry.id && id !== entry.group) : [...state.held, entry.id];
-  await save({ held });
+  // Joining by hand ends the "held until revealed" wait.
+  await save(entry.held ? { held, pending: (state.pending ?? []).filter((id) => id !== entry.id) } : { held });
 }
 
 /** A changed roll drops any hand-made position among ties. */
@@ -477,6 +485,11 @@ function gmHtml(): string {
   const s = status;
   return `
     <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${state.round}</span>` : ""}</header>
+    ${
+      s?.state === "offline"
+        ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>`
+        : ""
+    }
     <div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
@@ -496,6 +509,7 @@ function gmHtml(): string {
     <div class="section">Initiative</div>
     <div class="bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
+      ${list.some((e) => e.kind === "monster" && e.init !== null) ? `<button id="reroll-all" type="button" title="Roll again for every monster (PC rolls stay)">Reroll</button>` : ""}
       ${started ? `<button id="prev" type="button" title="Previous turn">◀</button>` : ""}
       <button id="next" class="primary" type="button">${started ? "Next ▶" : "Start"}</button>
       ${started || Object.keys(state.init).length ? `<button id="end" type="button">${confirmEnd ? "End combat?" : "End"}</button>` : ""}
@@ -625,6 +639,7 @@ function wireGm() {
   });
 
   on("roll", () => void rollMissing());
+  on("reroll-all", () => void rerollMonsters());
   on("next", () => void move(1));
   on("prev", () => void move(-1));
   on("end", () => {
@@ -638,7 +653,9 @@ function wireGm() {
       return;
     }
     confirmEnd = false;
-    void save({ round: 0, turn: null, init: {}, held: [], tiebreak: {} });
+    // Monsters waiting hidden for a reveal stay held.
+    const waiting = new Set(state.pending ?? []);
+    void save({ round: 0, turn: null, init: {}, held: state.held.filter((id) => waiting.has(id)), tiebreak: {} });
   });
 
   const list = entries();
@@ -702,6 +719,7 @@ function wireGm() {
   });
 
   on("reconnect", () => channel.post({ type: "reconnect" }));
+  on("banner-reconnect", () => channel.post({ type: "reconnect" }));
   on("refresh", () => channel.post({ type: "refresh-bestiary" }));
   on("save-port", () => {
     const port = Number((document.getElementById("port") as HTMLInputElement).value);

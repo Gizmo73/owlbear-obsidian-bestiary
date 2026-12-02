@@ -7,9 +7,9 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { CreatureSpec } from "../shared/encounter";
 import type { TokenArt } from "../shared/protocol";
 import type { BestiarySearch } from "../shared/search";
-import { nextNumbers } from "../shared/turns";
+import { nextNumbers, tokenEntryId } from "../shared/turns";
 import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
-import { TOKEN_KEY, clean, creatureFromEntry, readCreature, usedNumbers, type TokenCreature } from "./common";
+import { COMBAT_KEY, TOKEN_KEY, clean, creatureFromEntry, readCombat, readCreature, usedNumbers, type TokenCreature } from "./common";
 
 export interface InsertOptions {
   search: BestiarySearch | null;
@@ -75,6 +75,7 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
   let y = centre.y - total / 2;
 
   const tokens: Item[] = [];
+  const linkedIds: string[] = [];
   for (const [i, { spec, entry, key }] of placeable.entries()) {
     const spacing = rowHeights[i];
     const rowY = y + spacing / 2;
@@ -97,12 +98,22 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
         };
         metadata = { [TOKEN_KEY]: clean(creature) };
       }
-      tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
+      const token = buildToken(art[key], position, metadata, !opts.hidden);
+      if (entry) linkedIds.push(token.id);
+      tokens.push(token);
     }
     result.placed.push({ name: key, count: spec.count, linked: !!entry });
   }
   await OBR.scene.items.addItems(tokens);
   result.ids = tokens.map((t) => t.id);
+  // Hidden arrivals aren't in the fight yet: hold them until the GM reveals the tokens.
+  if (opts.hidden && linkedIds.length) {
+    const combat = readCombat(await OBR.scene.getMetadata());
+    const ids = linkedIds.map(tokenEntryId);
+    await OBR.scene.setMetadata({
+      [COMBAT_KEY]: clean({ ...combat, held: [...new Set([...combat.held, ...ids])], pending: [...new Set([...(combat.pending ?? []), ...ids])] }),
+    });
+  }
   return result;
 }
 

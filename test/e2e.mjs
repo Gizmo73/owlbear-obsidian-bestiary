@@ -309,6 +309,17 @@ await P().locator("#roll").click();
 await page.waitForTimeout(300);
 let init = (await sceneMeta("combat")).init;
 check("Roll: goblins share one roll (d20 + Dex), Kuo-Toa its own", init["t:g1"] === 13 && init["t:g2"] === 13 && init["t:kuo"] === 11 && init["p:berald"] === undefined, JSON.stringify(init));
+// Reroll: every monster gets a fresh roll (still shared per creature); put it back afterwards.
+await P().evaluate(() => { Math.random = () => 0.95; }); // d20 -> 20
+await P().locator("#reroll-all").click();
+await page.waitForTimeout(300);
+init = (await sceneMeta("combat")).init;
+check("Reroll: monsters roll again, goblins still share one roll", init["t:g1"] === 22 && init["t:g2"] === 22 && init["t:kuo"] === 20, JSON.stringify(init));
+await P().evaluate(() => { Math.random = () => 0.5; });
+await P().locator("#reroll-all").click();
+await page.waitForTimeout(300);
+init = (await sceneMeta("combat")).init;
+check("...and again, back to the earlier numbers", init["t:g1"] === 13 && init["t:kuo"] === 11, JSON.stringify(init));
 const setInit = async (id, value) => {
   const input = P().locator(`li[data-id='${id}'] input.init`);
   await input.fill(String(value));
@@ -567,8 +578,12 @@ check("token images saved to the vault per creature", JSON.stringify(Object.keys
 const encNotice = await P().locator(".notice").last().innerText();
 check("panel reports what was added", /Added Goblin ×3, Hobgoblin \(hidden\)/.test(encNotice) && /Mystery Beast placed unlinked/.test(encNotice), encNotice);
 const newcomerRows = (await rows()).filter((x) => newGoblins.some((g) => x.id === `t:${g.id}`));
-check("hidden newcomers are in your turn order (unrolled), not held", newcomerRows.length === 3 && newcomerRows.every((x) => !x.cls.includes("held") && x.init === ""));
+check("hidden newcomers are in your turn order (unrolled) but held back", newcomerRows.length === 3 && newcomerRows.every((x) => x.cls.includes("held") && x.init === ""));
 check("...and not in the players' list", !(await sceneMeta("order")).entries.some((e) => newcomerRows.some((x) => x.name === e.name)));
+await page.evaluate((id) => host.editItems((items) => { items.find((i) => i.id === id).visible = true; }), newGoblins[0].id);
+await page.waitForTimeout(500);
+const afterReveal = (await rows()).filter((x) => newGoblins.some((g) => x.id === `t:${g.id}`));
+check("revealing a token brings just that monster into the fight", !afterReveal.find((x) => x.id === `t:${newGoblins[0].id}`).cls.includes("held") && afterReveal.filter((x) => x.cls.includes("held")).length === 2, afterReveal.map((x) => x.cls).join(" | "));
 await P().locator("#insert-encounter").click();
 await page.waitForTimeout(600);
 check("inserting again uses the saved images, no picker", (await page.evaluate(() => host.state.pickerCalls)).length === callsBefore + 3 && (await byImage("Goblin Token")).length === 6);
@@ -598,9 +613,9 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await P().locator("details.conn-details summary").click();
   await P().locator("#reconnect").click();
   await page.waitForTimeout(500);
-  check("a failed hello shows offline", (await P().locator(".conn.fail").count()) === 1);
+  check("a failed hello shows offline, with a banner saying what to do", (await P().locator(".conn.fail").count()) === 1 && /Is Obsidian open/.test((await P().locator(".banner").innerText().catch(() => "")) ?? ""));
   await P().waitForSelector(".conn.ok", { timeout: 8000 }).catch(() => undefined);
-  check("...then retries on its own and reconnects", (await P().locator(".conn.ok").count()) === 1 && hellos - before === 2, `${hellos - before} hellos`);
+  check("...then retries on its own and reconnects", (await P().locator(".conn.ok").count()) === 1 && hellos - before === 2 && (await P().locator(".banner").count()) === 0, `${hellos - before} hellos`);
 }
 
 // ------------------------------------------------------------ 10. players

@@ -43,7 +43,7 @@ Two parts work together:
   once is another way to set it up.
 - Every token has its own row and turn, but *Roll* gives each creature type one shared roll
   (d20 + Dex), so Goblin 1, 2 and 3 act back to back. A goblin added mid-fight joins their roll.
-  Type the PCs' rolls; any number can be edited. Ties go to monsters, but rows on the same
+  *Reroll* rolls again for every monster and keeps the PCs' rolls. Type the PCs' rolls; any number can be edited. Ties go to monsters, but rows on the same
   initiative get small up/down arrows to put them in any order (players' list follows).
 - Click a monster's HP in the panel to damage or heal it: `7`, `+5`, `=20` or `max 30`.
 - *Start* / *Next* / *Previous*: the active token gets a gold ring (only you see it), is
@@ -68,8 +68,9 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   "Note › Heading". The command *Send encounter under cursor to Owlbear* does the same from the editor.
 - In the panel, pick an encounter and press **Insert**: its monsters arrive **hidden**, one row
   per creature at the centre of your view, linked and numbered (Goblin 4, 5, … if some are already
-  there). They're in your turn order (unrolled until you press *Roll*) but players don't see them
-  until you reveal the tokens; use the eye to hold any back.
+  there). They're **held** (skipped, and not in the players' list) until you reveal
+  the token on the map, which brings just that monster into the fight; you can also click the eye
+  to bring one in early. *End* keeps monsters that are still waiting hidden held.
   The first time a creature is used, Owlbear's asset picker opens, searched by its name, with a
   notification saying which creature it's for ("Choose the token for Hobgoblin (2 of 3)"); the
   image is saved in your vault after that. Creatures not in your bestiary are placed
@@ -103,7 +104,8 @@ web viewer (tested with Obsidian 1.13.7).
    and delete the old Initiative Tracker action buttons. The plugin's settings have a Copy button
    for this line.
 
-The toolbar icon opens the turn-order panel; connection details are at the bottom of it.
+The toolbar icon opens the turn-order panel. If Obsidian isn't reachable, a banner at the top says so
+(with a Reconnect button); full connection details and the port are at the bottom of the panel.
 
 ## Development
 

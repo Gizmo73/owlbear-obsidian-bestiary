@@ -25,9 +25,11 @@ export interface CombatState {
   held: string[];
   /** Hand-made order among entries on the same initiative: lower goes first. */
   tiebreak?: Record<string, number>;
+  /** Held entries placed hidden on the map (an encounter); they join the fight when revealed. */
+  pending?: string[];
 }
 
-export const EMPTY_COMBAT: CombatState = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {} };
+export const EMPTY_COMBAT: CombatState = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
 
 export interface PublicOrder {
   round: number;
@@ -270,4 +272,36 @@ export function publicOrder(entries: Entry[], state: CombatState): PublicOrder {
 
 export function rollD20(random: () => number = Math.random): number {
   return 1 + Math.floor(random() * 20);
+}
+
+/**
+ * Roll again for every monster (one d20 per creature, shared by its tokens). PCs' rolls stay.
+ * Returns the new init map and tiebreak map.
+ */
+export function rerollMonsters(
+  entries: Entry[],
+  state: Pick<CombatState, "init" | "tiebreak">,
+  d20: () => number,
+): { init: Record<string, number>; tiebreak: Record<string, number> } {
+  const monsterIds = new Set(entries.filter((e) => e.kind === "monster").flatMap((e) => [e.id, e.group]));
+  const keep = (rec: Record<string, number>) => Object.fromEntries(Object.entries(rec).filter(([id]) => !monsterIds.has(id)));
+  const cleared = entries.map((e) => (e.kind === "monster" ? { ...e, init: null } : e));
+  return { init: rollMissing(cleared, keep(state.init), d20), tiebreak: keep(state.tiebreak ?? {}) };
+}
+
+/**
+ * Entries that were placed held-and-hidden join the fight once their token is visible.
+ * `visible` maps entry id -> token visible on the map; an id with no token is forgotten.
+ * Returns the new held/pending lists, or null if nothing changed.
+ */
+export function releaseRevealed(
+  state: Pick<CombatState, "held" | "pending">,
+  visible: Map<string, boolean>,
+): { held: string[]; pending: string[] } | null {
+  const pending = state.pending ?? [];
+  if (!pending.length) return null;
+  const revealed = new Set(pending.filter((id) => visible.get(id) === true));
+  const stillPending = pending.filter((id) => visible.get(id) === false);
+  if (!revealed.size && stillPending.length === pending.length) return null;
+  return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending };
 }

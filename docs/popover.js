@@ -3899,7 +3899,7 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {} };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
@@ -4027,6 +4027,12 @@
   }
   function rollD20(random = Math.random) {
     return 1 + Math.floor(random() * 20);
+  }
+  function rerollMonsters(entries2, state2, d20) {
+    const monsterIds = new Set(entries2.filter((e) => e.kind === "monster").flatMap((e) => [e.id, e.group]));
+    const keep = (rec) => Object.fromEntries(Object.entries(rec).filter(([id]) => !monsterIds.has(id)));
+    const cleared = entries2.map((e) => e.kind === "monster" ? { ...e, init: null } : e);
+    return { init: rollMissing(cleared, keep(state2.init), d20), tiebreak: keep(state2.tiebreak ?? {}) };
   }
 
   // src/shared/protocol.ts
@@ -4197,6 +4203,7 @@
     const total = rowHeights.reduce((a, b) => a + b, 0);
     let y = centre.y - total / 2;
     const tokens = [];
+    const linkedIds = [];
     for (const [i, { spec, entry, key }] of placeable.entries()) {
       const spacing = rowHeights[i];
       const rowY = y + spacing / 2;
@@ -4219,12 +4226,21 @@
           };
           metadata = { [TOKEN_KEY]: clean(creature) };
         }
-        tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
+        const token = buildToken(art[key], position, metadata, !opts.hidden);
+        if (entry) linkedIds.push(token.id);
+        tokens.push(token);
       }
       result.placed.push({ name: key, count: spec.count, linked: !!entry });
     }
     await lib_default.scene.items.addItems(tokens);
     result.ids = tokens.map((t) => t.id);
+    if (opts.hidden && linkedIds.length) {
+      const combat = readCombat(await lib_default.scene.getMetadata());
+      const ids = linkedIds.map(tokenEntryId);
+      await lib_default.scene.setMetadata({
+        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
+      });
+    }
     return result;
   }
   function describeInsert(r, hidden) {
@@ -4516,7 +4532,8 @@
         hidden: true
       });
       encounterNotice = describeInsert(result, true);
-      if (result.placed.length) encounterNotice += " Reveal the tokens when players should see them.";
+      if (result.placed.length) encounterNotice += " They're held out of the turn order until you reveal them.";
+      state = readCombat(await lib_default.scene.getMetadata());
       if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
     } catch (err) {
       encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
@@ -4560,6 +4577,9 @@
   async function rollMissing2() {
     await save({ init: rollMissing(entries(), state.init, rollD20) });
   }
+  async function rerollMonsters2() {
+    await save(rerollMonsters(entries(), state, rollD20));
+  }
   async function migrateGroupKeys() {
     if (role !== "GM") return;
     const legacy = (id) => id.startsWith("m:");
@@ -4577,7 +4597,7 @@
   }
   async function toggleHeld(entry) {
     const held = entry.held ? state.held.filter((id) => id !== entry.id && id !== entry.group) : [...state.held, entry.id];
-    await save({ held });
+    await save(entry.held ? { held, pending: (state.pending ?? []).filter((id) => id !== entry.id) } : { held });
   }
   function withoutTie(id) {
     const tiebreak = { ...state.tiebreak ?? {} };
@@ -4663,6 +4683,7 @@
     const s = status;
     return `
     <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${state.round}</span>` : ""}</header>
+    ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
     <div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
@@ -4678,6 +4699,7 @@
     <div class="section">Initiative</div>
     <div class="bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
+      ${list.some((e) => e.kind === "monster" && e.init !== null) ? `<button id="reroll-all" type="button" title="Roll again for every monster (PC rolls stay)">Reroll</button>` : ""}
       ${started ? `<button id="prev" type="button" title="Previous turn">\u25C0</button>` : ""}
       <button id="next" class="primary" type="button">${started ? "Next \u25B6" : "Start"}</button>
       ${started || Object.keys(state.init).length ? `<button id="end" type="button">${confirmEnd ? "End combat?" : "End"}</button>` : ""}
@@ -4780,6 +4802,7 @@
       channel.post({ type: "save-party", name, members });
     });
     on("roll", () => void rollMissing2());
+    on("reroll-all", () => void rerollMonsters2());
     on("next", () => void move(1));
     on("prev", () => void move(-1));
     on("end", () => {
@@ -4793,7 +4816,8 @@
         return;
       }
       confirmEnd = false;
-      void save({ round: 0, turn: null, init: {}, held: [], tiebreak: {} });
+      const waiting = new Set(state.pending ?? []);
+      void save({ round: 0, turn: null, init: {}, held: state.held.filter((id) => waiting.has(id)), tiebreak: {} });
     });
     const list = entries();
     root.querySelectorAll("ol.order li").forEach((li) => {
@@ -4856,6 +4880,7 @@
       }
     });
     on("reconnect", () => channel.post({ type: "reconnect" }));
+    on("banner-reconnect", () => channel.post({ type: "reconnect" }));
     on("refresh", () => channel.post({ type: "refresh-bestiary" }));
     on("save-port", () => {
       const port = Number(document.getElementById("port").value);

@@ -141,7 +141,8 @@ export class BridgeClient {
     if (this.stopped) return;
     this.failures++;
     this.handlers.onDisconnected(reason);
-    const delay = Math.min(15000, 2000 * this.failures);
+    // Local connections are cheap to retry, so keep the wait short when Obsidian starts after Owlbear.
+    const delay = Math.min(5000, 1000 * this.failures);
     this.retryTimer = setTimeout(() => this.connect(), delay);
   }
 }

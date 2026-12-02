@@ -122,6 +122,16 @@ eq("name plates: numbered only when there are several", [
   S.nameplate("Goblin", 2, 3), S.nameplate("", 2, 3), S.nameplate("Snarl", 1, 2), S.nameplate("Goblin", 1, 1), S.nameplate("", 1, 1),
 ], ["Goblin 2", "#2", "Snarl 1", "Goblin", ""]);
 eq("number stripped from a renamed plate", [S.withoutNumber("Boss 2"), S.withoutNumber("Goblin"), S.withoutNumber("Kuo-Toa 12")], ["Boss", "Goblin", "Kuo-Toa"]);
+{
+  const sc = [mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)];
+  const st = { ...S.EMPTY_COMBAT, members: ["Berald"], init: { "t:g1": 5, "t:g2": 5, "t:o1": 7, "p:berald": 18 }, tiebreak: { "t:g1": 1, "p:berald": 0 } };
+  const re = S.rerollMonsters(S.buildEntries(sc, [], st), st, () => 20);
+  eq("reroll: every monster gets a new shared roll, the PC's roll and order stay", [Object.entries(re.init).sort(), re.tiebreak], [[["p:berald", 18], ["t:g1", 22], ["t:g2", 22], ["t:o1", 21]], { "p:berald": 0 }]);
+}
+eq("revealed tokens leave the held list; gone tokens are forgotten; hidden ones keep waiting", S.releaseRevealed(
+  { held: ["t:a", "t:b", "t:c", "t:x"], pending: ["t:a", "t:b", "t:c"] }, new Map([["t:a", true], ["t:b", false], ["t:x", false]]),
+), { held: ["t:b", "t:c", "t:x"], pending: ["t:b"] });
+eq("nothing pending, or nothing changed: no write", [S.releaseRevealed({ held: ["t:a"] }, new Map()), S.releaseRevealed({ held: ["t:a"], pending: ["t:a"] }, new Map([["t:a", false]]))], [null, null]);
 eq("numbering fills gaps", [S.nextNumbers([1, 3], 2), S.nextNumbers([], 3)], [[2, 4], [1, 2, 3]]);
 eq("numeric sort: Goblin 2 before Goblin 10", S.buildEntries([mon("a", "Goblin", 10, 2), mon("b", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:b": 5 } }).map((e) => e.name), ["Goblin 2", "Goblin 10"]);
 eq("nothing rolled: no turn", S.step(S.buildEntries([mon("g1", "Goblin", 1, 2)], [], S.EMPTY_COMBAT), S.EMPTY_COMBAT, 1), { turn: null, round: 0 });

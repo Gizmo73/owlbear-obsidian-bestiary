@@ -4003,7 +4003,7 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {} };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
@@ -4086,6 +4086,14 @@
       round: state.round,
       entries: acting(entries).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state.turn }))
     };
+  }
+  function releaseRevealed(state, visible) {
+    const pending = state.pending ?? [];
+    if (!pending.length) return null;
+    const revealed = new Set(pending.filter((id) => visible.get(id) === true));
+    const stillPending = pending.filter((id) => visible.get(id) === false);
+    if (!revealed.size && stillPending.length === pending.length) return null;
+    return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending };
   }
 
   // src/shared/protocol.ts
@@ -4206,7 +4214,7 @@
       if (this.stopped) return;
       this.failures++;
       this.handlers.onDisconnected(reason);
-      const delay = Math.min(15e3, 2e3 * this.failures);
+      const delay = Math.min(5e3, 1e3 * this.failures);
       this.retryTimer = setTimeout(() => this.connect(), delay);
     }
   };
@@ -4599,6 +4607,7 @@
     const total = rowHeights.reduce((a, b) => a + b, 0);
     let y = centre.y - total / 2;
     const tokens = [];
+    const linkedIds = [];
     for (const [i, { spec, entry, key }] of placeable.entries()) {
       const spacing = rowHeights[i];
       const rowY = y + spacing / 2;
@@ -4621,12 +4630,21 @@
           };
           metadata = { [TOKEN_KEY]: clean(creature) };
         }
-        tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
+        const token = buildToken(art[key], position, metadata, !opts.hidden);
+        if (entry) linkedIds.push(token.id);
+        tokens.push(token);
       }
       result.placed.push({ name: key, count: spec.count, linked: !!entry });
     }
     await lib_default.scene.items.addItems(tokens);
     result.ids = tokens.map((t) => t.id);
+    if (opts.hidden && linkedIds.length) {
+      const combat = readCombat(await lib_default.scene.getMetadata());
+      const ids = linkedIds.map(tokenEntryId);
+      await lib_default.scene.setMetadata({
+        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
+      });
+    }
     return result;
   }
   function describeInsert(r, hidden) {
@@ -4882,6 +4900,11 @@
     const metadata = await lib_default.scene.getMetadata();
     const state = readCombat(metadata);
     const { monsters, pcs } = combatTokens(items);
+    const released = releaseRevealed(state, new Map(monsters.map((t) => [tokenEntryId(t.id), t.visible])));
+    if (released) {
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
+      return;
+    }
     const entries = buildEntries(monsters, pcs, state);
     const order = publicOrder(entries, state);
     if (JSON.stringify(order) !== JSON.stringify(readOrder(metadata))) {
