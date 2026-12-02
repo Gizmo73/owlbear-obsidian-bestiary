@@ -417,7 +417,7 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [], downed: [] };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
@@ -433,6 +433,7 @@
   function buildEntries(monsters, pcTokens, state) {
     const byId = /* @__PURE__ */ new Map();
     const held = new Set(state.held);
+    const downed = new Set(state.downed ?? []);
     const initOf = (...ids) => {
       for (const id of ids) if (typeof state.init[id] === "number") return state.init[id];
       return null;
@@ -446,6 +447,7 @@
       // Monsters fall back to their group's roll (how 0.2.0 stored it).
       init: initOf(id, group),
       held: held.has(id) || held.has(group),
+      downed: downed.has(id),
       tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : void 0,
       tokens: []
     });
@@ -554,23 +556,32 @@
   }
 
   // src/shared/theatre.ts
-  var EMPTY_THEATRE = { active: false, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
+  var EMPTY_THEATRE = { active: false, rev: 0, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
   function readTheatre(raw) {
     const t = raw && typeof raw === "object" ? raw : {};
     return {
       active: t.active === true,
+      rev: typeof t.rev === "number" ? t.rev : 0,
       seq: typeof t.seq === "number" ? t.seq : 0,
       combatants: Array.isArray(t.combatants) ? t.combatants : [],
       pcs: Array.isArray(t.pcs) ? t.pcs : [],
       combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
     };
   }
+  function numbered(taken, base, from) {
+    for (let k = from; ; k++) {
+      const name = `${base} ${k}`;
+      if (!taken.has(name.toLowerCase())) return name;
+    }
+  }
   function addCombatants(t, creature, count) {
     const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
     const numbers = nextNumbers(used, count);
+    const taken = new Set(t.combatants.map((c) => c.display.toLowerCase()));
     const added = numbers.map((n, i) => {
-      const seq = t.seq + i + 1;
-      const c = { id: `c${seq}`, creature: creature.name, n, display: `Creature ${seq}`, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+      const display = numbered(taken, "Creature", 1);
+      taken.add(display.toLowerCase());
+      const c = { id: `c${t.seq + i + 1}`, creature: creature.name, n, display, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
       if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
       return c;
     });
@@ -597,6 +608,8 @@
     combat.init = without(combat.init);
     combat.tiebreak = without(combat.tiebreak);
     combat.held = combat.held.filter((id) => id !== entryId);
+    combat.pending = (combat.pending ?? []).filter((id) => id !== entryId);
+    combat.downed = (combat.downed ?? []).filter((id) => id !== entryId);
     return {
       ...t,
       combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),
@@ -605,7 +618,13 @@
     };
   }
   function updateCombatant(t, entryId, change) {
-    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...change } : c) };
+    const next = { ...change };
+    if (next.display !== void 0) {
+      const taken = new Set(t.combatants.filter((c) => tokenEntryId(c.id) !== entryId).map((c) => c.display.toLowerCase()));
+      const wanted = next.display.trim();
+      next.display = taken.has(wanted.toLowerCase()) ? numbered(taken, wanted, 2) : wanted;
+    }
+    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...next } : c) };
   }
   function clearTheatre(t) {
     return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
@@ -4112,6 +4131,19 @@
     } catch {
     }
   }
+  function getSectionOpen(id) {
+    try {
+      return localStorage.getItem(`obsidian-bestiary:open:${id}`) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function setSectionOpen(id, open) {
+    try {
+      localStorage.setItem(`obsidian-bestiary:open:${id}`, open ? "1" : "0");
+    } catch {
+    }
+  }
   var MAX_HP_KEY = "obsidian-bestiary:max-hp";
   function getUseMaxHp() {
     try {
@@ -4120,9 +4152,9 @@
       return false;
     }
   }
-  function setUseMaxHp(on) {
+  function setUseMaxHp(on2) {
     try {
-      localStorage.setItem(MAX_HP_KEY, on ? "1" : "0");
+      localStorage.setItem(MAX_HP_KEY, on2 ? "1" : "0");
     } catch {
     }
   }
@@ -4203,6 +4235,8 @@
     editingName: null,
     confirmClear: false,
     confirmBin: null,
+    /** Entry whose bring-back choice (full HP or keep HP) is open. */
+    confirmRevive: null,
     items: [],
     order: null,
     formOpen: null,
@@ -4464,6 +4498,7 @@
     render();
   }
   async function writeTheatre() {
+    ui.theatre = { ...ui.theatre, rev: ui.theatre.rev + 1 };
     const published = publicOrder(entries(), ui.theatre.combat);
     await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean({ active: ui.theatre.active, ...published }) });
   }
@@ -4473,9 +4508,9 @@
     await writeTheatre();
     render();
   }
-  async function setTheatre(on) {
-    ui.theatre = { ...ui.theatre, active: on };
-    ui.state = on ? ui.theatre.combat : ui.sceneState;
+  async function setTheatre(on2) {
+    ui.theatre = { ...ui.theatre, active: on2 };
+    ui.state = on2 ? ui.theatre.combat : ui.sceneState;
     ui.lastPartyApplied = false;
     await writeTheatre();
     render();
@@ -4525,19 +4560,43 @@
   async function toggleHeld(entry) {
     const held = entry.held ? ui.state.held.filter((id) => id !== entry.id && id !== entry.group) : [...ui.state.held, entry.id];
     if (entry.held && !ui.theatre.active && (ui.state.pending ?? []).includes(entry.id)) await setVisible(entry, true);
-    await save(entry.held ? { held, pending: (ui.state.pending ?? []).filter((id) => id !== entry.id) } : { held });
+    await save(
+      entry.held ? { held, pending: (ui.state.pending ?? []).filter((id) => id !== entry.id), downed: (ui.state.downed ?? []).filter((id) => id !== entry.id) } : { held }
+    );
   }
   async function setVisible(entry, visible) {
     const ids = entry.tokens.map((t) => t.id);
     if (ids.length) await lib_default.scene.items.updateItems(ids, (drafts) => void drafts.forEach((d) => d.visible = visible));
   }
   async function markDowned(entry) {
+    const add = (ids) => [.../* @__PURE__ */ new Set([...ids ?? [], entry.id])];
     if (ui.theatre.active) {
-      await save({ held: [.../* @__PURE__ */ new Set([...ui.state.held, entry.id])] });
+      await save({ held: add(ui.state.held), downed: add(ui.state.downed) });
       return;
     }
     await setVisible(entry, false);
-    await save({ held: [.../* @__PURE__ */ new Set([...ui.state.held, entry.id])], pending: [.../* @__PURE__ */ new Set([...ui.state.pending ?? [], entry.id])] });
+    await save({ held: add(ui.state.held), pending: add(ui.state.pending), downed: add(ui.state.downed) });
+  }
+  async function bringBack(entry, fullHp) {
+    const rest = (ids) => (ids ?? []).filter((id) => id !== entry.id && id !== entry.group);
+    if (ui.theatre.active) {
+      const c = combatantOf(entry);
+      if (fullHp && c) ui.theatre = updateCombatant(ui.theatre, entry.id, { hp: c.maxHp });
+    } else {
+      if (fullHp) {
+        await lib_default.scene.items.updateItems(
+          entry.tokens.map((t) => t.id),
+          (drafts) => {
+            for (const d of drafts) {
+              const c = readCreature(d.metadata);
+              if (c) d.metadata[TOKEN_KEY] = clean({ ...c, hp: c.maxHp });
+            }
+          }
+        );
+      }
+      await setVisible(entry, true);
+    }
+    await save({ held: rest(ui.state.held), pending: rest(ui.state.pending), downed: rest(ui.state.downed) });
   }
   async function removeFromCombat(entry, all) {
     if (ui.theatre.active) {
@@ -4545,13 +4604,12 @@
       return;
     }
     const next = removeEntry({ ...EMPTY_THEATRE, combat: ui.state }, entry.id, all).combat;
-    const waiting = (ui.state.pending ?? []).filter((id) => id !== entry.id);
     try {
       await lib_default.scene.items.deleteItems(entry.tokens.map((t) => t.id));
     } catch {
       ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
     }
-    await save({ ...next, pending: waiting });
+    await save(next);
   }
   function withoutTie(id) {
     const tiebreak = { ...ui.state.tiebreak ?? {} };
@@ -4590,6 +4648,7 @@
     trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
     skull: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.4 3 5.6V20h10v-3.4c1.8-1.2 3-3 3-5.6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><path d="M10 20v-2.5M14 20v-2.5"/></svg>`,
     pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
+    revive: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 5.6a5.2 5.2 0 0 0-7.4 0L12 7l-1.4-1.4a5.2 5.2 0 0 0-7.4 7.4L12 21.8l8.8-8.8a5.2 5.2 0 0 0 0-7.4z"/></svg>`,
     dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
   };
 
@@ -4741,28 +4800,30 @@
     return parts.length ? `${parts.join("; ")}.` : "Nothing to add.";
   }
 
+  // src/extension/panel/section.ts
+  function section(id, title, hint, body) {
+    return `<details class="sec" data-sec="${id}" ${getSectionOpen(id) ? "open" : ""}>
+    <summary><span class="sec-title">${esc(title)}</span>${hint ? `<span class="sec-hint">${esc(hint)}</span>` : ""}</summary>
+    <div class="sec-body">${body}</div>
+  </details>`;
+  }
+
   // src/extension/panel/encounters.ts
-  var theatreSearch = null;
-  function searchBestiary(query) {
+  var cached = null;
+  function bestiarySearch() {
     const index = loadIndex();
-    if (!index) return [];
-    if (theatreSearch?.version !== index.version) theatreSearch = { version: index.version, search: new BestiarySearch(index.creatures) };
-    return theatreSearch.search.search(query, 6);
+    if (!index) return null;
+    if (cached?.version !== index.version) cached = { version: index.version, search: new BestiarySearch(index.creatures) };
+    return cached.search;
   }
-  function addToTheatre(entry, count) {
-    const known = loadIndex()?.creatures.find((c) => c.name === entry.name);
-    if (!known) return;
-    ui.encounterNotice = "";
-    ui.partyNotice = `Added ${count > 1 ? `${known.name} \xD7${count}` : known.name}.`;
-    void changeTheatre(addCombatants(ui.theatre, creatureFromEntry(known), count));
-  }
-  function insertEncounterToTheatre(encounter) {
-    const index = loadIndex();
-    const search = index ? new BestiarySearch(index.creatures) : null;
+  var searchBestiary = (query) => bestiarySearch()?.search(query, 6) ?? [];
+  var label = (name, count) => count > 1 ? `${name} \xD7${count}` : name;
+  function addToTheatre(specs) {
+    const search = bestiarySearch();
     let next = ui.theatre;
     const added = [];
     const unknown = [];
-    for (const spec of encounter.creatures) {
+    for (const spec of specs) {
       const entry = search?.find(spec.name);
       if (!entry) {
         unknown.push(spec.name);
@@ -4771,10 +4832,40 @@
       const base = creatureFromEntry(entry);
       const maxHp = spec.hp ?? base.maxHp;
       next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-      added.push(spec.count > 1 ? `${entry.name} \xD7${spec.count}` : entry.name);
+      added.push(label(entry.name, spec.count));
     }
     ui.encounterNotice = (added.length ? `Added ${added.join(", ")}.` : "Nothing added.") + (unknown.length ? ` Not in your bestiary: ${unknown.join(", ")}.` : "");
     void changeTheatre(next);
+  }
+  async function addToMap(specs) {
+    ui.insertingEncounter = true;
+    ui.encounterNotice = "";
+    render();
+    try {
+      const result = await insertCreatures(specs, {
+        search: bestiarySearch(),
+        art: ui.encounters?.art ?? {},
+        saveArt: (art) => channel.post({ type: "save-creature-art", art }),
+        hidden: true
+      });
+      ui.encounterNotice = describeInsert(result, true);
+      if (result.placed.length) ui.encounterNotice += " They're held out of the turn order until you reveal them.";
+      ui.sceneState = readCombat(await lib_default.scene.getMetadata());
+      ui.state = ui.sceneState;
+    } catch (err) {
+      ui.encounterNotice = `Couldn't add them: ${describeError(err)}`;
+    } finally {
+      ui.insertingEncounter = false;
+      render();
+    }
+  }
+  async function addCreature(name, count) {
+    if (ui.insertingEncounter) return;
+    const known = bestiarySearch()?.find(name);
+    if (!known) return;
+    const specs = [{ name: known.name, count }];
+    if (ui.theatre.active) addToTheatre(specs);
+    else await addToMap(specs);
   }
   function currentEncounter() {
     const list = ui.encounters?.encounters ?? [];
@@ -4783,54 +4874,46 @@
   async function insertEncounter() {
     const encounter = currentEncounter();
     if (!encounter || ui.insertingEncounter) return;
-    if (ui.theatre.active) {
-      insertEncounterToTheatre(encounter);
-      if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
-      return;
-    }
-    ui.insertingEncounter = true;
-    ui.encounterNotice = "";
-    render();
-    try {
-      const index = loadIndex();
-      const result = await insertCreatures(encounter.creatures, {
-        search: index ? new BestiarySearch(index.creatures) : null,
-        art: ui.encounters?.art ?? {},
-        saveArt: (art) => channel.post({ type: "save-creature-art", art }),
-        hidden: true
-      });
-      ui.encounterNotice = describeInsert(result, true);
-      if (result.placed.length) ui.encounterNotice += " They're held out of the turn order until you reveal them.";
-      ui.state = readCombat(await lib_default.scene.getMetadata());
-      if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
-    } catch (err) {
-      ui.encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
-    } finally {
-      ui.insertingEncounter = false;
-      render();
-    }
+    if (ui.theatre.active) addToTheatre(encounter.creatures);
+    else await addToMap(encounter.creatures);
+    if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
+  }
+  function addCreatureHtml() {
+    const body = loadIndex() ? `<div class="bar">
+      <input id="add-search" type="text" list="add-matches" placeholder="Search your bestiary" autocomplete="off" aria-label="Creature to add">
+      <datalist id="add-matches"></datalist>
+      <input id="add-count" type="number" min="1" max="50" value="1" aria-label="How many">
+      <button id="add-go" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${ui.theatre.active ? "Add to the list" : "Put on the map, hidden, linked and held out of the turn order"}">Add</button>
+    </div>` : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`;
+    return section("add", "Add creature", ui.theatre.active ? "to the list" : "to the map", body);
   }
   function encounterHtml() {
+    const mode = ui.theatre.active;
     if (ui.status?.state === "connected" && (ui.status.protocol ?? 1) < 4) {
-      return `<div class="section">Encounters</div>
-      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`;
+      return section("encounters", "Encounters", "", `<p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`);
     }
     const list = ui.encounters?.encounters ?? [];
     if (!list.length) {
-      return `<div class="section">Encounters</div>
-      <p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
-      ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}`;
+      return section(
+        "encounters",
+        "Encounters",
+        "none sent",
+        `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>`
+      );
     }
     const current2 = currentEncounter();
-    const needArt = current2.creatures.filter((c) => !ui.encounters?.art[c.name]).map((c) => c.name);
-    return `<div class="section">Encounters</div>
-    <div class="bar">
+    const needArt = mode ? [] : current2.creatures.filter((c) => !ui.encounters?.art[c.name]).map((c) => c.name);
+    return section(
+      "encounters",
+      "Encounters",
+      `${list.length} sent`,
+      `<div class="bar">
       <select id="encounter" aria-label="Encounter">${list.map((e) => `<option value="${esc(e.id)}" ${e.id === current2.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
-      <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="Put these monsters on the map, hidden">Insert</button>
+      <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${mode ? "Add these creatures to the list" : "Put these monsters on the map, hidden"}">${mode ? "Add" : "Insert"}</button>
       <button id="remove-encounter" class="icon danger ${ui.confirmRemove ? "confirm" : ""}" type="button" title="${ui.confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${ui.confirmRemove ? "Delete?" : ICON.trash}</button>
     </div>
-    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>
-    ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}`;
+    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>`
+    );
   }
 
   // src/extension/panel/views.ts
@@ -4863,7 +4946,8 @@
     const nameCell = ui.editingName === e.id ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">` : `<button class="name" type="button" title="${ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
     const monster = e.kind === "monster";
     const binConfirm = ui.confirmBin === e.id;
-    const theatreButtons = `${monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`}${monster || ui.theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${ui.theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
+    const skullCell = monster && e.downed ? ui.confirmRevive === e.id ? `<span class="revive-pop"><button class="revive-full" type="button" title="Back in the fight and the token shown, at full HP">Full HP</button><button class="revive-keep" type="button" title="Back in the fight and the token shown, HP as it was">Keep HP</button></span>` : `<button class="icon revive" type="button" title="Bring back into the fight">${ICON.revive}</button>` : monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (bring it back later)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`;
+    const theatreButtons = `${skullCell}${monster || ui.theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${ui.theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
     return `
     <li class="${cls}${ui.theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
@@ -4875,32 +4959,53 @@
       ${theatreButtons}
     </li>`;
   }
-  function gmHtml() {
-    const list = entries();
-    const started = ui.state.round > 0;
+  function tabsHtml() {
+    const tab = (id, text, on2, tip) => `<button id="${id}" class="tab ${on2 ? "on" : ""}" role="tab" aria-selected="${on2}" type="button" title="${tip}">${text}</button>`;
+    return `<div class="tabs" role="tablist">${tab("tab-map", "Map", !ui.theatre.active, "Tokens on the map are the fight")}${tab(
+      "tab-theatre",
+      "Theatre",
+      ui.theatre.active,
+      "A list of statblocks and characters: no map or tokens needed"
+    )}</div>`;
+  }
+  function partyHtml() {
     const party = findParty(ui.state.party);
-    const s = ui.status;
-    return `
-    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
-    ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
-    <label class="opt" title="Run the fight as a list of statblocks and characters: no map or tokens needed"><input id="theatre-mode" type="checkbox" ${ui.theatre.active ? "checked" : ""}> Theatre of the mind</label>
-    <div class="bar">
+    const theatre = ui.theatre.active;
+    const body = `<div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
       ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
     </div>
     ${ui.formOpen ? partyFormHtml() : ""}
-    ${ui.state.members.length ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of Insert party">${ui.state.members.map(
+    ${ui.state.members.length ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of ${theatre ? "Add party" : "Insert party"}">${ui.state.members.map(
       (m) => `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`
     ).join("")}</div>
     <div class="bar">
-      <button id="insert-party" type="button" title="${ui.theatre.active ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${ui.theatre.active ? "Add party" : "Insert party"}</button>
-      ${ui.theatre.active ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
-    </div>` : ""}
+      <button id="insert-party" type="button" title="${theatre ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${theatre ? "Add party" : "Insert party"}</button>
+      ${theatre ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
+    </div>` : ""}`;
+    return section("party", "Party", party ? party.name : "none chosen", body);
+  }
+  function optionsHtml() {
+    const s = ui.status;
+    const body = `<label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>`;
+    return section("options", "Options", getUseMaxHp() ? "Max HP on" : "", body);
+  }
+  function gmHtml() {
+    const list = entries();
+    const started = ui.state.round > 0;
+    const theatre = ui.theatre.active;
+    const s = ui.status;
+    return `
+    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
+    ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
+    ${tabsHtml()}
+    ${partyHtml()}
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
-    ${ui.theatre.active ? theatreAddHtml() : ""}
+    ${addCreatureHtml()}
     ${encounterHtml()}
-    <label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>
+    ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
+    ${optionsHtml()}
     <div class="section">Initiative</div>
     <div class="bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
@@ -4910,11 +5015,11 @@
       ${started || Object.keys(ui.state.init).length ? `<button id="end" type="button">${ui.confirmEnd ? "End combat?" : "End"}</button>` : ""}
     </div>
     ${ui.hpError ? `<div class="error">${esc(ui.hpError)}</div>` : ""}
-    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : ui.theatre.active ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
-    ${ui.theatre.active && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
+    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : theatre ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
+    ${theatre && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
     <details class="conn-details" ${ui.connOpen ? "open" : ""}>
       <summary>Connection</summary>
-      <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use ui.parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
+      <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
       <div class="bar">
         <button id="reconnect" type="button">Reconnect</button>
         <button id="refresh" type="button" ${s?.state === "connected" ? "" : "disabled"}>Refresh bestiary</button>
@@ -4922,16 +5027,6 @@
       <label>Port <input id="port" type="number" min="1024" max="65535" value="${getPort()}"></label>
       <button id="save-port" type="button">Save port</button>
     </details>`;
-  }
-  function theatreAddHtml() {
-    const hasIndex = !!loadIndex();
-    return `<div class="section">Add creatures</div>
-    ${hasIndex ? `<div class="bar">
-      <input id="theatre-search" type="text" list="theatre-matches" placeholder="Search your bestiary" autocomplete="off" aria-label="Creature to add">
-      <datalist id="theatre-matches"></datalist>
-      <input id="theatre-count" type="number" min="1" max="50" value="1" aria-label="How many">
-      <button id="theatre-add" type="button">Add</button>
-    </div>` : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`}`;
   }
   function partyFormHtml() {
     const editing = ui.formOpen?.editing ? findParty(ui.formOpen.editing) : void 0;
@@ -4954,8 +5049,40 @@
   }
 
   // src/extension/panel/wire.ts
+  var on = (id, fn) => document.getElementById(id)?.addEventListener("click", fn);
+  function twoClicks(isArmed, setArmed, ms, go) {
+    if (isArmed()) {
+      setArmed(false);
+      go();
+      return;
+    }
+    setArmed(true);
+    render();
+    setTimeout(() => {
+      if (isArmed()) {
+        setArmed(false);
+        render();
+      }
+    }, ms);
+  }
   function wireGm() {
-    const on = (id, fn) => document.getElementById(id)?.addEventListener("click", fn);
+    wireTabsAndSections();
+    wireParty();
+    wireAdd();
+    wireEncounters();
+    wireInitiative();
+    root.querySelectorAll("ol.order li").forEach(wireRow);
+    wireConnection();
+  }
+  function wireTabsAndSections() {
+    on("tab-map", () => ui.theatre.active && void setTheatre(false));
+    on("tab-theatre", () => !ui.theatre.active && void setTheatre(true));
+    document.querySelectorAll("details.sec").forEach(
+      (d) => d.addEventListener("toggle", () => setSectionOpen(d.dataset.sec ?? "", d.open))
+    );
+    document.getElementById("max-hp")?.addEventListener("change", (e) => setUseMaxHp(e.target.checked));
+  }
+  function wireParty() {
     document.getElementById("party")?.addEventListener("change", (e) => void choose(e.target.value));
     document.querySelectorAll("input.pick-member").forEach(
       (box) => box.addEventListener("change", () => {
@@ -4965,65 +5092,7 @@
         for (const id of ["insert-party", "repick"]) document.getElementById(id)?.toggleAttribute("disabled", !ticked.size);
       })
     );
-    document.getElementById("theatre-mode")?.addEventListener("change", (e) => void setTheatre(e.target.checked));
-    on("clear-theatre", () => {
-      if (!ui.confirmClear) {
-        ui.confirmClear = true;
-        render();
-        setTimeout(() => {
-          ui.confirmClear = false;
-          render();
-        }, 3e3);
-        return;
-      }
-      ui.confirmClear = false;
-      ui.partyNotice = "";
-      void changeTheatre(clearTheatre(ui.theatre));
-    });
-    const search = document.getElementById("theatre-search");
-    if (search) {
-      const fill = () => {
-        const list2 = document.getElementById("theatre-matches");
-        if (list2) list2.innerHTML = searchBestiary(search.value).map((c) => `<option value="${esc(c.name)}"></option>`).join("");
-      };
-      const add = () => {
-        const known = loadIndex()?.creatures.find((c) => c.name.toLowerCase() === search.value.trim().toLowerCase()) ?? searchBestiary(search.value)[0];
-        const count = Math.max(1, Math.min(50, Math.trunc(Number(document.getElementById("theatre-count").value)) || 1));
-        if (known) {
-          search.value = "";
-          addToTheatre(known, count);
-        }
-      };
-      search.addEventListener("input", fill);
-      search.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") add();
-      });
-      on("theatre-add", add);
-    }
     on("insert-party", () => void insertParty(false));
-    on("insert-encounter", () => void insertEncounter());
-    on("remove-encounter", () => {
-      const e = currentEncounter();
-      if (!e) return;
-      if (!ui.confirmRemove) {
-        ui.confirmRemove = true;
-        render();
-        setTimeout(() => {
-          ui.confirmRemove = false;
-          render();
-        }, 3e3);
-        return;
-      }
-      ui.confirmRemove = false;
-      ui.encounterNotice = `Removed \u201C${e.name}\u201D from the list.`;
-      ui.encounterId = null;
-      channel.post({ type: "remove-encounter", id: e.id });
-    });
-    document.getElementById("encounter")?.addEventListener("change", (e) => {
-      ui.encounterId = e.target.value;
-      ui.encounterNotice = "";
-      render();
-    });
     on("repick", () => void insertParty(true));
     on("new-party", () => {
       ui.formOpen = { editing: null };
@@ -5062,128 +5131,198 @@
       ui.savingParty = { name, members };
       channel.post({ type: "save-party", name, members });
     });
-    document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => ui.connOpen = e.target.open);
-    document.getElementById("max-hp")?.addEventListener("change", (e) => setUseMaxHp(e.target.checked));
+  }
+  function wireAdd() {
+    const search = document.getElementById("add-search");
+    if (!search) return;
+    const fill = () => {
+      const list = document.getElementById("add-matches");
+      if (list) list.innerHTML = searchBestiary(search.value).map((c) => `<option value="${esc(c.name)}"></option>`).join("");
+    };
+    const add = () => {
+      const known = bestiarySearch()?.find(search.value) ?? searchBestiary(search.value)[0];
+      const count = Math.max(1, Math.min(50, Math.trunc(Number(document.getElementById("add-count").value)) || 1));
+      if (!known) return;
+      search.value = "";
+      void addCreature(known.name, count);
+    };
+    search.addEventListener("input", fill);
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") add();
+    });
+    on("add-go", add);
+  }
+  function wireEncounters() {
+    on("insert-encounter", () => void insertEncounter());
+    on("remove-encounter", () => {
+      const e = currentEncounter();
+      if (!e) return;
+      twoClicks(
+        () => ui.confirmRemove,
+        (v) => ui.confirmRemove = v,
+        3e3,
+        () => {
+          ui.encounterNotice = `Removed \u201C${e.name}\u201D from the list.`;
+          ui.encounterId = null;
+          channel.post({ type: "remove-encounter", id: e.id });
+        }
+      );
+    });
+    document.getElementById("encounter")?.addEventListener("change", (e) => {
+      ui.encounterId = e.target.value;
+      ui.encounterNotice = "";
+      render();
+    });
+  }
+  function wireInitiative() {
     on("roll", () => void rollMissing2());
     on("reroll-all", () => void rerollMonsters2());
     on("next", () => void move(1));
     on("prev", () => void move(-1));
-    on("end", () => {
-      if (!ui.confirmEnd) {
-        ui.confirmEnd = true;
-        render();
-        setTimeout(() => {
-          ui.confirmEnd = false;
-          render();
-        }, 4e3);
-        return;
-      }
-      ui.confirmEnd = false;
-      const waiting = new Set(ui.state.pending ?? []);
-      void save({ round: 0, turn: null, init: {}, held: ui.state.held.filter((id) => waiting.has(id)), tiebreak: {} });
-    });
-    const list = entries();
-    root.querySelectorAll("ol.order li").forEach((li) => {
-      const entry = list.find((e) => e.id === li.dataset.id);
-      if (!entry) return;
-      const input = li.querySelector("input.init");
-      const commit = () => {
-        const init = { ...ui.state.init };
-        const value = input.value.trim();
-        if (value === "") delete init[entry.id];
-        else if (Number.isFinite(Number(value))) init[entry.id] = Math.trunc(Number(value));
-        else return;
-        if (init[entry.id] !== ui.state.init[entry.id]) void save({ init, tiebreak: withoutTie(entry.id) });
-      };
-      input.addEventListener("change", commit);
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") input.blur();
-      });
-      li.querySelector(".name")?.addEventListener("click", () => void selectTokens(entry));
-      li.querySelector(".reroll")?.addEventListener(
-        "click",
-        () => void save({ init: { ...ui.state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) })
-      );
-      const moveTie = (dir) => {
-        const tiebreak = moveInTie(list, ui.state, entry.id, dir);
-        if (tiebreak) void save({ tiebreak });
-      };
-      li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
-      li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
-      li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
-      li.querySelector(".skull")?.addEventListener("click", () => void markDowned(entry));
-      li.querySelector(".remove")?.addEventListener("click", () => {
-        if (ui.theatre.active || ui.confirmBin === entry.id) {
-          ui.confirmBin = null;
-          void removeFromCombat(entry, list);
-          return;
+    on(
+      "end",
+      () => twoClicks(
+        () => ui.confirmEnd,
+        (v) => ui.confirmEnd = v,
+        4e3,
+        () => {
+          const waiting = new Set(ui.state.pending ?? []);
+          void save({
+            round: 0,
+            turn: null,
+            init: {},
+            held: ui.state.held.filter((id) => waiting.has(id)),
+            downed: (ui.state.downed ?? []).filter((id) => waiting.has(id)),
+            tiebreak: {}
+          });
         }
-        ui.confirmBin = entry.id;
-        render();
-        setTimeout(() => {
-          if (ui.confirmBin === entry.id) {
-            ui.confirmBin = null;
-            render();
-          }
-        }, 3e3);
-      });
-      li.querySelector(".rename")?.addEventListener("click", () => {
-        ui.editingName = entry.id;
-        render();
-        root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .name-input`)?.select();
-      });
-      const nameInput = li.querySelector(".name-input");
-      if (nameInput) {
-        nameInput.focus();
-        let done = false;
-        const finish = (keep) => {
-          if (done) return;
-          done = true;
-          ui.editingName = null;
-          const display = nameInput.value.trim();
-          nameInput.blur();
-          if (keep && display) void changeTheatre(updateCombatant(ui.theatre, entry.id, { display }));
-          else render();
-        };
-        nameInput.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") finish(true);
-          if (e.key === "Escape") finish(false);
-        });
-        nameInput.addEventListener("blur", () => finish(true));
-      }
-      li.querySelector(".chip")?.addEventListener("click", () => {
-        const creature = creatureNameOf(entry);
-        if (creature) channel.post({ type: "show", name: creature });
-        ui.editingHp = entry.id;
-        ui.hpError = "";
-        render();
-        root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .hp-input`)?.focus();
-      });
-      const hpInput = li.querySelector(".hp-input");
-      if (hpInput) {
-        const close = () => {
-          ui.editingHp = null;
-          hpInput.blur();
-          render();
-        };
-        hpInput.addEventListener("keydown", async (e) => {
-          if (e.key === "Escape") close();
-          if (e.key !== "Enter") return;
-          if (await applyHpTo(entry, hpInput.value)) close();
-          else {
-            hpInput.select();
-            root.querySelector(".error")?.remove();
-            root.querySelector("ol.order")?.insertAdjacentHTML("beforebegin", `<div class="error">${esc(ui.hpError)}</div>`);
-          }
-        });
-        hpInput.addEventListener("blur", () => {
-          if (ui.editingHp === entry.id) {
-            ui.editingHp = null;
-            setTimeout(render, 0);
-          }
-        });
+      )
+    );
+    on(
+      "clear-theatre",
+      () => twoClicks(
+        () => ui.confirmClear,
+        (v) => ui.confirmClear = v,
+        3e3,
+        () => {
+          ui.partyNotice = "";
+          void changeTheatre(clearTheatre(ui.theatre));
+        }
+      )
+    );
+  }
+  function wireRow(li) {
+    const list = entries();
+    const entry = list.find((e) => e.id === li.dataset.id);
+    if (!entry) return;
+    wireInit(li, entry);
+    li.querySelector(".name")?.addEventListener("click", () => void selectTokens(entry));
+    li.querySelector(".reroll")?.addEventListener(
+      "click",
+      () => void save({ init: { ...ui.state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) })
+    );
+    const moveTie = (dir) => {
+      const tiebreak = moveInTie(list, ui.state, entry.id, dir);
+      if (tiebreak) void save({ tiebreak });
+    };
+    li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
+    li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
+    li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
+    li.querySelector(".skull")?.addEventListener("click", () => void markDowned(entry));
+    li.querySelector(".revive")?.addEventListener("click", () => twoClicks(() => ui.confirmRevive === entry.id, (v) => ui.confirmRevive = v ? entry.id : null, 5e3, () => void 0));
+    const back = (fullHp) => {
+      ui.confirmRevive = null;
+      void bringBack(entry, fullHp);
+    };
+    li.querySelector(".revive-full")?.addEventListener("click", () => back(true));
+    li.querySelector(".revive-keep")?.addEventListener("click", () => back(false));
+    li.querySelector(".remove")?.addEventListener("click", () => {
+      if (ui.theatre.active) void removeFromCombat(entry, list);
+      else
+        twoClicks(
+          () => ui.confirmBin === entry.id,
+          (v) => ui.confirmBin = v ? entry.id : null,
+          3e3,
+          () => void removeFromCombat(entry, list)
+        );
+    });
+    wireName(li, entry);
+    wireHp(li, entry);
+  }
+  function wireInit(li, entry) {
+    const input = li.querySelector("input.init");
+    input.addEventListener("change", () => {
+      const init = { ...ui.state.init };
+      const value = input.value.trim();
+      if (value === "") delete init[entry.id];
+      else if (Number.isFinite(Number(value))) init[entry.id] = Math.trunc(Number(value));
+      else return;
+      if (init[entry.id] !== ui.state.init[entry.id]) void save({ init, tiebreak: withoutTie(entry.id) });
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") input.blur();
+    });
+  }
+  function wireName(li, entry) {
+    li.querySelector(".rename")?.addEventListener("click", () => {
+      ui.editingName = entry.id;
+      render();
+      root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .name-input`)?.select();
+    });
+    const nameInput = li.querySelector(".name-input");
+    if (!nameInput) return;
+    nameInput.focus();
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      ui.editingName = null;
+      const display = nameInput.value.trim();
+      nameInput.blur();
+      if (keep && display) void changeTheatre(updateCombatant(ui.theatre, entry.id, { display }));
+      else render();
+    };
+    nameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    });
+    nameInput.addEventListener("blur", () => finish(true));
+  }
+  function wireHp(li, entry) {
+    li.querySelector(".chip")?.addEventListener("click", () => {
+      const creature = creatureNameOf(entry);
+      if (creature) channel.post({ type: "show", name: creature });
+      ui.editingHp = entry.id;
+      ui.hpError = "";
+      render();
+      root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .hp-input`)?.focus();
+    });
+    const hpInput = li.querySelector(".hp-input");
+    if (!hpInput) return;
+    const close = () => {
+      ui.editingHp = null;
+      hpInput.blur();
+      render();
+    };
+    hpInput.addEventListener("keydown", async (e) => {
+      if (e.key === "Escape") close();
+      if (e.key !== "Enter") return;
+      if (await applyHpTo(entry, hpInput.value)) close();
+      else {
+        hpInput.select();
+        root.querySelector(".error")?.remove();
+        root.querySelector("ol.order")?.insertAdjacentHTML("beforebegin", `<div class="error">${esc(ui.hpError)}</div>`);
       }
     });
+    hpInput.addEventListener("blur", () => {
+      if (ui.editingHp === entry.id) {
+        ui.editingHp = null;
+        setTimeout(render, 0);
+      }
+    });
+  }
+  function wireConnection() {
+    document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => ui.connOpen = e.target.open);
     on("reconnect", () => channel.post({ type: "reconnect" }));
     on("banner-reconnect", () => channel.post({ type: "reconnect" }));
     on("refresh", () => channel.post({ type: "refresh-bestiary" }));
@@ -5243,7 +5382,7 @@
   var renderQueued = false;
   function draw() {
     const active = document.activeElement;
-    const keep = active?.id === "theatre-search" ? active.value : null;
+    const keep = active?.id === "add-search" ? active.value : null;
     if (keep === null && active && root.contains(active) && active.tagName === "INPUT" && active.type !== "checkbox") {
       renderQueued = true;
       return;
@@ -5253,7 +5392,7 @@
     root.innerHTML = ui.role === "GM" ? gmHtml() : playerHtml();
     if (ui.role === "GM") wireGm();
     if (keep !== null) {
-      const box = document.getElementById("theatre-search");
+      const box = document.getElementById("add-search");
       if (box) {
         box.value = keep;
         box.focus();
@@ -5280,9 +5419,9 @@
     const applyRoom = (metadata) => {
       const next = readTheatre(metadata[THEATRE_KEY]);
       ui.theatreOrder = metadata[THEATRE_ORDER_KEY] ?? null;
-      if (ui.role === "GM") {
+      if (ui.role === "GM" && next.rev >= ui.theatre.rev) {
         ui.theatre = next;
-        if (ui.theatre.active) ui.state = ui.theatre.combat;
+        ui.state = next.active ? next.combat : ui.sceneState;
       }
       render();
     };

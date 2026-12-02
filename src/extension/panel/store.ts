@@ -21,6 +21,8 @@ export const ui = {
   editingName: null as string | null,
   confirmClear: false,
   confirmBin: null as string | null,
+  /** Entry whose bring-back choice (full HP or keep HP) is open. */
+  confirmRevive: null as string | null,
   items: [] as Item[],
   order: null as PublicOrder | null,
   formOpen: null as { editing: string | null } | null,

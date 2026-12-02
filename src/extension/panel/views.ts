@@ -3,10 +3,11 @@
 import { type Party } from "../../shared/protocol";
 import { hpBand } from "../../shared/hp";
 import { type Entry, tiedWith } from "../../shared/turns";
-import { esc, getPort, getUseMaxHp, loadIndex } from "../common";
+import { esc, getPort, getUseMaxHp } from "../common";
 import { ICON } from "./icons";
 import { combatantOf, entries, findParty, selectedMembers, ui } from "./store";
-import { encounterHtml } from "./encounters";
+import { addCreatureHtml, encounterHtml } from "./encounters";
+import { section } from "./section";
 
 export function playerHtml(): string {
   const shown = ui.theatreOrder?.active ? ui.theatreOrder : ui.order;
@@ -64,11 +65,16 @@ export function rowHtml(e: Entry, index: number, all: Entry[]): string {
       : `<button class="name" type="button" title="${ui.theatre.active ? `Open the statblock${combatant ? ` · players see “${esc(combatant.display)}”` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
   const monster = e.kind === "monster";
   const binConfirm = ui.confirmBin === e.id;
-  const theatreButtons = `${
-    monster && !e.held
-      ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>`
-      : `<span class="icon-spacer"></span>`
-  }${
+  // Skull takes a monster out of the fight; once downed, this cell brings it back (full HP or as it was).
+  const skullCell =
+    monster && e.downed
+      ? ui.confirmRevive === e.id
+        ? `<span class="revive-pop"><button class="revive-full" type="button" title="Back in the fight and the token shown, at full HP">Full HP</button><button class="revive-keep" type="button" title="Back in the fight and the token shown, HP as it was">Keep HP</button></span>`
+        : `<button class="icon revive" type="button" title="Bring back into the fight">${ICON.revive}</button>`
+      : monster && !e.held
+        ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (bring it back later)"}">${ICON.skull}</button>`
+        : `<span class="icon-spacer"></span>`;
+  const theatreButtons = `${skullCell}${
     monster || ui.theatre.active
       ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${
           ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"
@@ -89,10 +95,56 @@ export function rowHtml(e: Entry, index: number, all: Entry[]): string {
     </li>`;
 }
 
+/** The Map / Theatre switch: which kind of fight the panel is running. */
+function tabsHtml(): string {
+  const tab = (id: string, text: string, on: boolean, tip: string) =>
+    `<button id="${id}" class="tab ${on ? "on" : ""}" role="tab" aria-selected="${on}" type="button" title="${tip}">${text}</button>`;
+  return `<div class="tabs" role="tablist">${tab("tab-map", "Map", !ui.theatre.active, "Tokens on the map are the fight")}${tab(
+    "tab-theatre",
+    "Theatre",
+    ui.theatre.active,
+    "A list of statblocks and characters: no map or tokens needed",
+  )}</div>`;
+}
+
+function partyHtml(): string {
+  const party = findParty(ui.state.party);
+  const theatre = ui.theatre.active;
+  const body = `<div class="bar">
+      <select id="party" aria-label="Party">${partyOptions()}</select>
+      <button id="new-party" type="button" title="New party">New</button>
+      ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
+    </div>
+    ${ui.formOpen ? partyFormHtml() : ""}
+    ${
+      ui.state.members.length
+        ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of ${theatre ? "Add party" : "Insert party"}">${ui.state.members
+            .map(
+              (m) =>
+                `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`,
+            )
+            .join("")}</div>
+    <div class="bar">
+      <button id="insert-party" type="button" title="${theatre ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${theatre ? "Add party" : "Insert party"}</button>
+      ${theatre ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
+    </div>`
+        : ""
+    }`;
+  return section("party", "Party", party ? party.name : "none chosen", body);
+}
+
+function optionsHtml(): string {
+  const s = ui.status;
+  const body = `<label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${
+    getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""
+  }</label>`;
+  return section("options", "Options", getUseMaxHp() ? "Max HP on" : "", body);
+}
+
 export function gmHtml(): string {
   const list = entries();
   const started = ui.state.round > 0;
-  const party = findParty(ui.state.party);
+  const theatre = ui.theatre.active;
   const s = ui.status;
   return `
     <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
@@ -101,33 +153,13 @@ export function gmHtml(): string {
         ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>`
         : ""
     }
-    <label class="opt" title="Run the fight as a list of statblocks and characters: no map or tokens needed"><input id="theatre-mode" type="checkbox" ${ui.theatre.active ? "checked" : ""}> Theatre of the mind</label>
-    <div class="bar">
-      <select id="party" aria-label="Party">${partyOptions()}</select>
-      <button id="new-party" type="button" title="New party">New</button>
-      ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
-    </div>
-    ${ui.formOpen ? partyFormHtml() : ""}
-    ${
-      ui.state.members.length
-        ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of Insert party">${ui.state.members
-            .map(
-              (m) =>
-                `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`,
-            )
-            .join("")}</div>
-    <div class="bar">
-      <button id="insert-party" type="button" title="${ui.theatre.active ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${ui.theatre.active ? "Add party" : "Insert party"}</button>
-      ${ui.theatre.active ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
-    </div>`
-        : ""
-    }
+    ${tabsHtml()}
+    ${partyHtml()}
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
-    ${ui.theatre.active ? theatreAddHtml() : ""}
+    ${addCreatureHtml()}
     ${encounterHtml()}
-    <label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${
-      getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""
-    }</label>
+    ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
+    ${optionsHtml()}
     <div class="section">Initiative</div>
     <div class="bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
@@ -140,16 +172,16 @@ export function gmHtml(): string {
     ${
       list.length
         ? `<ol class="order">${list.map(rowHtml).join("")}</ol>`
-        : ui.theatre.active
+        : theatre
           ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>`
           : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`
     }
-    ${ui.theatre.active && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
+    ${theatre && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
     <details class="conn-details" ${ui.connOpen ? "open" : ""}>
       <summary>Connection</summary>
       <p class="help">${
         s?.state === "connected"
-          ? `Connected to “${esc(s.vault ?? "")}” · ${s.creatures ?? 0} creatures${s.syncedAt ? ` · synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use ui.parties." : ""}`
+          ? `Connected to “${esc(s.vault ?? "")}” · ${s.creatures ?? 0} creatures${s.syncedAt ? ` · synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}`
           : s?.state === "offline"
             ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?`
             : "Connecting…"
@@ -161,22 +193,6 @@ export function gmHtml(): string {
       <label>Port <input id="port" type="number" min="1024" max="65535" value="${getPort()}"></label>
       <button id="save-port" type="button">Save port</button>
     </details>`;
-}
-
-/** Search box and count for adding creatures straight from the bestiary. */
-export function theatreAddHtml(): string {
-  const hasIndex = !!loadIndex();
-  return `<div class="section">Add creatures</div>
-    ${
-      hasIndex
-        ? `<div class="bar">
-      <input id="theatre-search" type="text" list="theatre-matches" placeholder="Search your bestiary" autocomplete="off" aria-label="Creature to add">
-      <datalist id="theatre-matches"></datalist>
-      <input id="theatre-count" type="number" min="1" max="50" value="1" aria-label="How many">
-      <button id="theatre-add" type="button">Add</button>
-    </div>`
-        : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`
-    }`;
 }
 
 export function partyFormHtml(): string {

@@ -250,6 +250,23 @@ export function setUnticked(party: string, members: string[]) {
   }
 }
 
+/** Which collapsible panel sections the GM left open (closed unless opened once). */
+export function getSectionOpen(id: string): boolean {
+  try {
+    return localStorage.getItem(`obsidian-bestiary:open:${id}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSectionOpen(id: string, open: boolean) {
+  try {
+    localStorage.setItem(`obsidian-bestiary:open:${id}`, open ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+}
+
 const MAX_HP_KEY = "obsidian-bestiary:max-hp";
 
 /** Whether new creatures start at their maximum HP instead of the average. */

@@ -30,6 +30,8 @@ export interface Combatant {
 
 export interface TheatreState {
   active: boolean;
+  /** Bumped on every save, so the panel can tell its own stale echoes from newer changes. */
+  rev: number;
   /** Counts every combatant ever added, for ids and the default "Creature 3" names. */
   seq: number;
   combatants: Combatant[];
@@ -37,13 +39,14 @@ export interface TheatreState {
   combat: CombatState;
 }
 
-export const EMPTY_THEATRE: TheatreState = { active: false, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
+export const EMPTY_THEATRE: TheatreState = { active: false, rev: 0, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
 
 /** Stored state with anything missing filled in. */
 export function readTheatre(raw: unknown): TheatreState {
   const t = (raw && typeof raw === "object" ? raw : {}) as Partial<TheatreState>;
   return {
     active: t.active === true,
+    rev: typeof t.rev === "number" ? t.rev : 0,
     seq: typeof t.seq === "number" ? t.seq : 0,
     combatants: Array.isArray(t.combatants) ? t.combatants : [],
     pcs: Array.isArray(t.pcs) ? t.pcs : [],
@@ -59,13 +62,23 @@ export interface NewCreature {
   init: number;
 }
 
+/** `base` followed by the lowest number from `from` that isn't taken yet ("Creature 2"). */
+function numbered(taken: Set<string>, base: string, from: number): string {
+  for (let k = from; ; k++) {
+    const name = `${base} ${k}`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
 /** Add `count` of a creature, numbered after those already in the list. */
 export function addCombatants(t: TheatreState, creature: NewCreature, count: number): TheatreState {
   const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
   const numbers = nextNumbers(used, count);
+  const taken = new Set(t.combatants.map((c) => c.display.toLowerCase()));
   const added: Combatant[] = numbers.map((n, i) => {
-    const seq = t.seq + i + 1;
-    const c: Combatant = { id: `c${seq}`, creature: creature.name, n, display: `Creature ${seq}`, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+    const display = numbered(taken, "Creature", 1); // what players see until renamed: the lowest free number
+    taken.add(display.toLowerCase());
+    const c: Combatant = { id: `c${t.seq + i + 1}`, creature: creature.name, n, display, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
     if (creature.ac !== undefined && creature.ac !== null) c.ac = creature.ac;
     return c;
   });
@@ -99,6 +112,8 @@ export function removeEntry(t: TheatreState, entryId: string, entries: Entry[]):
   combat.init = without(combat.init);
   combat.tiebreak = without(combat.tiebreak);
   combat.held = combat.held.filter((id) => id !== entryId);
+  combat.pending = (combat.pending ?? []).filter((id) => id !== entryId);
+  combat.downed = (combat.downed ?? []).filter((id) => id !== entryId);
   return {
     ...t,
     combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),
@@ -107,8 +122,15 @@ export function removeEntry(t: TheatreState, entryId: string, entries: Entry[]):
   };
 }
 
+/** Change a creature's HP or the name players see (a name another creature already has gets a number). */
 export function updateCombatant(t: TheatreState, entryId: string, change: Partial<Pick<Combatant, "display" | "hp" | "maxHp">>): TheatreState {
-  return { ...t, combatants: t.combatants.map((c) => (tokenEntryId(c.id) === entryId ? { ...c, ...change } : c)) };
+  const next = { ...change };
+  if (next.display !== undefined) {
+    const taken = new Set(t.combatants.filter((c) => tokenEntryId(c.id) !== entryId).map((c) => c.display.toLowerCase()));
+    const wanted = next.display.trim();
+    next.display = taken.has(wanted.toLowerCase()) ? numbered(taken, wanted, 2) : wanted;
+  }
+  return { ...t, combatants: t.combatants.map((c) => (tokenEntryId(c.id) === entryId ? { ...c, ...next } : c)) };
 }
 
 /** Empty the list and the fight; the party choice stays. */

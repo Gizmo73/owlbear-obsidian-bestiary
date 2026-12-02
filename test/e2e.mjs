@@ -164,6 +164,13 @@ await frame("popover").waitForSelector(".conn.ok", { timeout: 15000 }).catch(() 
 const statusText = (await connText()) ?? "";
 check("panel shows connected + creature count", /Connected to “TestVault”/.test(statusText) && /6 creatures/.test(statusText), statusText.replace(/\s+/g, " "));
 
+// the setup sections start collapsed (the list is what matters); open them for the rest of the run
+check("setup sections start collapsed", (await frame("popover").locator("details.sec[open]").count()) === 0 && (await frame("popover").locator("details.sec").count()) === 4, String(await frame("popover").locator("details.sec").count()));
+check("map tab is on by default", (await frame("popover").locator("#tab-map.on").count()) === 1 && (await frame("popover").locator("#tab-theatre.on").count()) === 0);
+for (const name of ["party", "add", "encounters", "options"]) await frame("popover").locator(`details.sec[data-sec='${name}'] > summary`).click();
+await page.waitForTimeout(300);
+check("opened sections stay open after a redraw", (await frame("popover").locator("details.sec[open]").count()) === 4);
+
 // 2. context menu registered with absolute URLs
 const menu = await page.evaluate(() => Object.values(host.state.menus)[0]);
 check("context menu registered for GM characters", menu?.icons?.[0]?.filter?.roles?.[0] === "GM" && menu.icons[0].filter.every[0].value === "CHARACTER");
@@ -715,6 +722,49 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("bin: removed from combat and the token is deleted", (await token()) === null && (await P().locator("ol.order li").count()) === rowsBefore - 1);
 }
 
+// ------------------------------------------------------------ bring a skulled token back; add a creature on the map
+{
+  const KEY = "com.gizmo73.obsidian-bestiary/creature";
+  const target = P().locator("ol.order li.monster:not(.held)").last();
+  const rowId = await target.getAttribute("data-id");
+  const tokenId = rowId.replace(/^t:/, "");
+  const tok = () => page.evaluate(([id, k]) => { const i = host.state.items.find((x) => x.id === id); return { visible: i.visible, hp: i.metadata[k].hp, maxHp: i.metadata[k].maxHp }; }, [tokenId, KEY]);
+  await page.evaluate(([id, k]) => host.editItems((items) => { const c = items.find((x) => x.id === id).metadata[k]; c.hp = 1; }), [tokenId, KEY]);
+  await page.waitForTimeout(300);
+  await P().locator(`li[data-id='${rowId}'] .skull`).click();
+  await page.waitForTimeout(400);
+  await P().locator(`li[data-id='${rowId}'] .revive`).click();
+  check("bring back asks: full HP or keep HP", (await P().locator(`li[data-id='${rowId}'] .revive-full`).count()) === 1 && (await P().locator(`li[data-id='${rowId}'] .revive-keep`).count()) === 1);
+  await P().locator(`li[data-id='${rowId}'] .revive-keep`).click();
+  await page.waitForTimeout(400);
+  const kept = await tok();
+  check("keep HP: back on the map and in the fight with the HP it had", kept.visible === true && kept.hp === 1 && !/held/.test((await P().locator(`li[data-id='${rowId}']`).getAttribute("class")) ?? ""), JSON.stringify(kept));
+  await P().locator(`li[data-id='${rowId}'] .skull`).click();
+  await page.waitForTimeout(400);
+  await P().locator(`li[data-id='${rowId}'] .revive`).click();
+  await P().locator(`li[data-id='${rowId}'] .revive-full`).click();
+  await page.waitForTimeout(400);
+  const full = await tok();
+  check("full HP: back at maximum", full.visible === true && full.hp === full.maxHp, JSON.stringify(full));
+
+  // A token deleted in Owlbear itself leaves nothing behind in the fight's records.
+  await P().locator(`li[data-id='${rowId}'] .skull`).click();
+  await page.waitForTimeout(300);
+  await page.evaluate((id) => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => i.id !== id))), tokenId);
+  await page.waitForTimeout(700);
+  const rec = await page.evaluate((k) => JSON.stringify(host.state.sceneMeta[k] ?? {}), "com.gizmo73.obsidian-bestiary/combat");
+  check("deleting a token in Owlbear clears its initiative and marks", !rec.includes(rowId), rec.slice(0, 160));
+
+  const before = await page.evaluate(() => host.state.items.length);
+  await P().locator("#add-search").fill("Goblin");
+  await P().locator("#add-count").fill("2");
+  await P().locator("#add-go").click();
+  await page.waitForTimeout(800);
+  const fresh = await page.evaluate(([k, n]) => host.state.items.slice(n).map((i) => ({ visible: i.visible, linked: i.metadata[k]?.name })), [KEY, before]);
+  check("Add creature on the map: two hidden, linked goblins, like an encounter insert", fresh.length === 2 && fresh.every((f) => f.visible === false && f.linked === "Goblin"), JSON.stringify(fresh));
+  check("...and they wait out of the turn order until revealed", /held out of the turn order/.test(await P().locator(".notice").last().innerText()));
+}
+
 // ------------------------------------------------------------ theatre of the mind
 {
   const ROOM = "com.gizmo73.obsidian-bestiary";
@@ -722,20 +772,22 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   const roomOrder = () => page.evaluate((k) => JSON.parse(JSON.stringify(host.state.roomMeta[k] ?? null)), `${ROOM}/theatre-order`);
   const rows = () => P().locator("ol.order li");
   const addCreature = async (name, count = 1) => {
-    await P().locator("#theatre-search").fill(name);
-    await P().locator("#theatre-count").fill(String(count));
-    await P().locator("#theatre-add").click();
+    await P().locator("#add-search").fill(name);
+    await P().locator("#add-count").fill(String(count));
+    await P().locator("#add-go").click();
     await page.waitForTimeout(250);
   };
   const itemsBefore = await page.evaluate(() => host.state.items.length);
 
-  await P().locator("#theatre-mode").check();
+  const ringKey = `${ROOM}/turn-ring`;
+  check("map tab: the active token has its ring", (await page.evaluate((k) => host.state.local.filter((i) => i.metadata[k]).length, ringKey)) > 0);
+  await P().locator("#tab-theatre").click();
   await page.waitForTimeout(300);
   check("theatre mode: the map's tokens leave the list, and the room remembers the mode", (await rows().count()) === 0 && (await room())?.active === true);
 
   await addCreature("Goblin", 2);
-  await P().locator("#theatre-search").fill("Hobgoblin");
-  await P().locator("#theatre-search").press("Enter");
+  await P().locator("#add-search").fill("Hobgoblin");
+  await P().locator("#add-search").press("Enter");
   await page.waitForTimeout(250);
   check("add creatures from the bestiary: two goblins and a hobgoblin, no tokens needed", (await rows().count()) === 3 && (await room())?.combatants.length === 3, String(await rows().count()));
   check("adding a creature never touches the map", (await page.evaluate(() => host.state.items.length)) === itemsBefore);
@@ -760,9 +812,22 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("0 HP doesn't grey a creature out or drop it from the players' list", !(await rows().nth(1).getAttribute("class"))?.includes("held") && (await roomOrder())?.entries.length === 3, JSON.stringify(await roomOrder()));
   check("the creature's statblock opens from the HP chip", shown.at(-1) === "Goblin", String(shown.at(-1)));
 
+  check("theatre: encounters are added to the list, not placed (no token-picking hint)", /Add/.test(await P().locator("#insert-encounter").innerText()) && !/First time/.test(await P().locator("details.sec[data-sec='encounters']").innerText()));
+  check("theatre ignores the map: no turn ring while it's on", (await page.evaluate((k) => host.state.local.filter((i) => i.metadata[k]).length, `${ROOM}/turn-ring`)) === 0);
+  const showsBefore = shown.length;
+  await page.evaluate(() => host.select(["kuo"]));
+  await page.waitForTimeout(500);
+  check("theatre ignores the map: selecting a token opens no statblock", shown.length === showsBefore);
+
   await rows().nth(0).locator(".skull").click();
   await page.waitForTimeout(250);
   check("theatre skull: held back and out of the players' list", /held/.test((await rows().nth(0).getAttribute("class")) ?? "") && !(await roomOrder())?.entries.some((e) => e.name === "Cultist"), JSON.stringify(await roomOrder()));
+
+  await rows().nth(0).locator(".revive").click();
+  check("theatre bring back also asks", (await rows().nth(0).locator(".revive-full").count()) === 1);
+  await rows().nth(0).locator(".revive-full").click();
+  await page.waitForTimeout(250);
+  check("...full HP restores it and puts it back in the players' list", (await room())?.combatants[0].hp === (await room())?.combatants[0].maxHp && (await roomOrder())?.entries.some((e) => e.name === "Cultist"), JSON.stringify(await roomOrder()));
 
   await rows().nth(2).locator(".remove").click();
   await page.waitForTimeout(250);
@@ -774,7 +839,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("Clear list (two clicks) empties it", (await rows().count()) === 0 && (await room())?.combatants.length === 0);
   await P().locator("body").screenshot({ path: join(tmp, "panel-theatre.png") });
 
-  await P().locator("#theatre-mode").uncheck();
+  await P().locator("#tab-map").click();
   await page.waitForTimeout(300);
   check("leaving theatre mode brings the map's order back, untouched", (await rows().count()) > 0 && (await page.evaluate(() => host.state.items.length)) === itemsBefore && (await roomOrder())?.active === false);
 }

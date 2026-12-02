@@ -3910,7 +3910,7 @@
   function renderHp() {
     const creatures = linked();
     const rows = items.map((item) => ({ item, c: readCreature(item.metadata), pc: readPc(item.metadata) })).filter((r) => r.c || r.pc).slice(0, 4).map(
-      ({ item, c, pc }) => c ? `
+      ({ c, pc }) => c ? `
       <div class="row ${hpBand(c)}">
         <span class="name">${esc(items.length === 1 ? c.name : monsterName(c.name, c.n, 2))}</span>
         <span class="hpv">${c.hp}/${c.maxHp}</span>

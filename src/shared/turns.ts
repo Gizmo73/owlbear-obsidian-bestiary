@@ -4,7 +4,7 @@
 // - Every monster token is its own entry ("Goblin 1", "Goblin 2"), but tokens of the
 //   same creature share one roll, so they act back to back.
 // - PCs take part while a token on the map is linked to them; the GM types their rolls.
-// - Held entries (the eye button: "not in combat yet") and downed monsters are skipped and
+// - Held entries (the eye button: "not in combat yet") and skulled (downed) monsters are skipped and
 //   hidden from players. Hiding a token on the map only keeps it out of the players' list.
 // - Entries on the same initiative can be put in any order by hand (`tiebreak`).
 // - Players only ever get names and whose turn it is: never HP.
@@ -27,9 +27,11 @@ export interface CombatState {
   tiebreak?: Record<string, number>;
   /** Held entries placed hidden on the map (an encounter); they join the fight when revealed. */
   pending?: string[];
+  /** Held entries the GM marked as downed (skull): they can be brought back, with or without full HP. */
+  downed?: string[];
 }
 
-export const EMPTY_COMBAT: CombatState = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
+export const EMPTY_COMBAT: CombatState = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [], downed: [] };
 
 export interface PublicOrder {
   round: number;
@@ -73,6 +75,8 @@ export interface Entry {
   mod: number;
   init: number | null;
   held: boolean;
+  /** Marked downed with the skull (also held). */
+  downed: boolean;
   /** Position set by hand among entries on the same initiative. */
   tie?: number;
   /** Monsters: what players see on the token's name plate, never the bestiary name. */
@@ -115,6 +119,7 @@ export function nextNumbers(used: Iterable<number>, count: number): number[] {
 export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], state: CombatState): Entry[] {
   const byId = new Map<string, Entry>();
   const held = new Set(state.held);
+  const downed = new Set(state.downed ?? []);
   const initOf = (...ids: string[]) => {
     for (const id of ids) if (typeof state.init[id] === "number") return state.init[id];
     return null;
@@ -128,6 +133,7 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     // Monsters fall back to their group's roll (how 0.2.0 stored it).
     init: initOf(id, group),
     held: held.has(id) || held.has(group),
+    downed: downed.has(id),
     tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : undefined,
     tokens: [],
   });
@@ -288,13 +294,31 @@ export function rerollMonsters(
  * Returns the new held/pending lists, or null if nothing changed.
  */
 export function releaseRevealed(
-  state: Pick<CombatState, "held" | "pending">,
+  state: Pick<CombatState, "held" | "pending" | "downed">,
   visible: Map<string, boolean>,
-): { held: string[]; pending: string[] } | null {
+): { held: string[]; pending: string[]; downed: string[] } | null {
   const pending = state.pending ?? [];
   if (!pending.length) return null;
   const revealed = new Set(pending.filter((id) => visible.get(id) === true));
   const stillPending = pending.filter((id) => visible.get(id) === false);
   if (!revealed.size && stillPending.length === pending.length) return null;
-  return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending };
+  return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending, downed: (state.downed ?? []).filter((id) => !revealed.has(id)) };
+}
+
+/**
+ * Forget per-token entries (initiative, holds) of tokens that are gone from the map, e.g. deleted in
+ * Owlbear. Characters (`p:`) and old per-creature keys (`m:`) are left alone. Null if nothing changed.
+ */
+export function pruneGone(state: CombatState, tokenIds: Set<string>): Partial<CombatState> | null {
+  const gone = (id: string) => id.startsWith("t:") && !tokenIds.has(id);
+  const list = (ids?: string[]) => (ids ?? []).filter((id) => !gone(id));
+  const rec = (r?: Record<string, number>) => Object.fromEntries(Object.entries(r ?? {}).filter(([id]) => !gone(id)));
+  const next = { init: rec(state.init), tiebreak: rec(state.tiebreak), held: list(state.held), pending: list(state.pending), downed: list(state.downed) };
+  const changed =
+    Object.keys(next.init).length !== Object.keys(state.init).length ||
+    Object.keys(next.tiebreak).length !== Object.keys(state.tiebreak ?? {}).length ||
+    next.held.length !== state.held.length ||
+    next.pending.length !== (state.pending ?? []).length ||
+    next.downed.length !== (state.downed ?? []).length;
+  return changed ? next : null;
 }

@@ -36,6 +36,9 @@ Two parts work together:
   opens in Fantasy Statblocks' Creature pane in Obsidian. Spell `[[wikilinks]]` work as usual.
 
 **Turn order** (toolbar icon → panel)
+- The panel has two tabs: **Map** (the tokens on the map are the fight) and **Theatre** (see below). Party,
+  Add creature, Encounters and Options are collapsible sections, closed until you open them; the turn order
+  is always visible below, and your open/closed choices are remembered.
 - Pick a party, or make or edit one in the panel (saved in the bridge plugin's settings in your
   vault). The last party is remembered.
 - Each character in the party has a checkbox (everyone ticked); untick anyone who isn't playing and
@@ -63,22 +66,25 @@ Two parts work together:
   it out of the players' list; it still takes its turn. HP never takes anyone out of the fight by itself:
   a monster at 0 HP or below keeps its turn until you press its skull.
 - The skull button marks a monster as downed: it's greyed out, taken out of the turn order and the
-  players' list, and its token is hidden on the map, so you can reuse the same token later (reveal the
-  token, or press its eye, to bring it back into the fight). The bin button removes it from combat
-  entirely and deletes its token (two clicks; if Owlbear won't delete it, it's still out of the order).
-  Both work in theatre mode too, where there are no tokens.
+  players' list, and its token is hidden on the map, so you can reuse the same token later. The heart that
+  replaces the skull brings it back and asks *Full HP* or *Keep HP* (revealing the token or pressing its eye
+  also brings it back, keeping its HP). The bin button removes it from combat entirely and deletes its token
+  (two clicks; if Owlbear won't delete it, it's still out of the order). Both work on the Theatre tab too,
+  where there are no tokens. Deleting a token in Owlbear itself also clears its initiative and marks.
 - **Players** see the same panel as a plain list: names and whose turn it is, never HP.
   Held, skulled and hidden-on-the-map monsters are left out.
 
-- **Theatre of the mind**: tick *Theatre of the mind* in the panel to run a fight with no tokens (a map
-  doesn't even have to be loaded). The list is built from statblocks and characters instead: search your
-  bestiary and *Add* (with a count), press *Add party* to bring in the ticked characters, or *Insert* an
-  encounter, which adds its creatures to the list. The tokens and the map are ignored entirely, and
-  unticking the box brings the map's order back as you left it. Rolling, turns, holding back and HP work
-  as usual (the HP chip opens the statblock, and so does clicking a name or pressing Next). The pencil
-  changes the name players see for a creature (until you do, they see a neutral "Creature 3"); the bin
-  removes a row; *Clear list* empties it (click twice). Downed creatures are greyed out and skipped.
-  The list is stored in the room, so it's there next session. Players get the same names-only panel.
+- **Add creature** (search box and count, in both tabs): on the Map tab the creature arrives as a hidden,
+  linked, numbered token held out of the turn order until you reveal it, exactly like an encounter insert
+  (the first time, Owlbear's asset picker opens for its image). On the Theatre tab it goes into the list.
+- **Theatre tab**: run a fight with no tokens (a map doesn't even have to be loaded). The list is built from
+  statblocks and characters: *Add creature*, *Add party* for the ticked characters, or *Add* on an encounter.
+  Tokens and the map are ignored entirely: no turn ring, and selecting a token doesn't open its statblock.
+  Switching back to Map leaves the map's order as you left it. Rolling, turns, holding back and HP work as
+  usual (the HP chip opens the statblock, and so does clicking a name or pressing Next). The pencil changes
+  the name players see (until you do, "Creature 1", "Creature 2", …; a name another creature already has gets
+  a number); the bin removes a row; *Clear list* empties it (click twice). The list is stored in the room, so
+  it's there next session. Players get the same names-only panel.
 
 Players otherwise only see token positions: HP text and turn rings are local to your browser.
 The extension keeps a copy of the bestiary and parties, so linking, HP and turns keep working

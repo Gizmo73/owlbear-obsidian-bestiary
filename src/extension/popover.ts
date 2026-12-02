@@ -52,7 +52,7 @@ function draw() {
   const active = document.activeElement as HTMLElement | null;
   // Checkboxes can't lose typed text, so only text boxes hold the redraw back.
   // The add box is kept as typed (and focused) so several creatures can be added in a row.
-  const keep = active?.id === "theatre-search" ? (active as HTMLInputElement).value : null;
+  const keep = active?.id === "add-search" ? (active as HTMLInputElement).value : null;
   if (keep === null && active && root.contains(active) && active.tagName === "INPUT" && (active as HTMLInputElement).type !== "checkbox") {
     renderQueued = true;
     return;
@@ -62,7 +62,7 @@ function draw() {
   root.innerHTML = ui.role === "GM" ? gmHtml() : playerHtml();
   if (ui.role === "GM") wireGm();
   if (keep !== null) {
-    const box = document.getElementById("theatre-search") as HTMLInputElement | null;
+    const box = document.getElementById("add-search") as HTMLInputElement | null;
     if (box) {
       box.value = keep;
       box.focus();
@@ -95,9 +95,10 @@ OBR.onReady(async () => {
   const applyRoom = (metadata: Record<string, unknown>) => {
     const next = readTheatre(metadata[THEATRE_KEY]);
     ui.theatreOrder = (metadata[THEATRE_ORDER_KEY] as typeof ui.theatreOrder) ?? null;
-    if (ui.role === "GM") {
+    // Our own earlier saves echo back after newer edits; only take what isn't older than what we hold.
+    if (ui.role === "GM" && next.rev >= ui.theatre.rev) {
       ui.theatre = next;
-      if (ui.theatre.active) ui.state = ui.theatre.combat;
+      ui.state = next.active ? next.combat : ui.sceneState;
     }
     render();
   };

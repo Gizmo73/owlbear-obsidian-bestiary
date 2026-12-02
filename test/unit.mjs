@@ -145,9 +145,26 @@ eq("number stripped from a renamed plate", [S.withoutNumber("Boss 2"), S.without
 }
 eq("revealed tokens leave the held list; gone tokens are forgotten; hidden ones keep waiting", S.releaseRevealed(
   { held: ["t:a", "t:b", "t:c", "t:x"], pending: ["t:a", "t:b", "t:c"] }, new Map([["t:a", true], ["t:b", false], ["t:x", false]]),
-), { held: ["t:b", "t:c", "t:x"], pending: ["t:b"] });
+), { held: ["t:b", "t:c", "t:x"], pending: ["t:b"], downed: [] });
+eq("a revealed token is no longer downed", S.releaseRevealed({ held: ["t:a", "t:b"], pending: ["t:a", "t:b"], downed: ["t:a", "t:b"] }, new Map([["t:a", true], ["t:b", false]])), { held: ["t:b"], pending: ["t:b"], downed: ["t:b"] });
 eq("nothing pending, or nothing changed: no write", [S.releaseRevealed({ held: ["t:a"] }, new Map()), S.releaseRevealed({ held: ["t:a"], pending: ["t:a"] }, new Map([["t:a", false]]))], [null, null]);
 // ------------------------------------------------------------ theatre of the mind
+{
+  const st = { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:gone": 9, "p:x": 3, "m:goblin": 4 }, held: ["t:gone", "t:a"], pending: ["t:gone"], downed: ["t:gone"], tiebreak: { "t:gone": 0, "p:x": 1 } };
+  eq("pruneGone forgets tokens that left the map, keeps PCs and old group keys", S.pruneGone(st, new Set(["t:a"])), { init: { "t:a": 5, "p:x": 3, "m:goblin": 4 }, tiebreak: { "p:x": 1 }, held: ["t:a"], pending: [], downed: [] });
+  eq("pruneGone: nothing gone, no write", S.pruneGone({ ...st, init: { "t:a": 5 }, held: ["t:a"], pending: [], downed: [], tiebreak: {} }, new Set(["t:a"])), null);
+  const g = { name: "Goblin", hp: 7, maxHp: 7, ac: 15, init: 2 };
+  let t = S.addCombatants(S.EMPTY_THEATRE, g, 3);
+  eq("players' default names are the lowest free number", t.combatants.map((c) => c.display), ["Creature 1", "Creature 2", "Creature 3"]);
+  t = S.addCombatants(S.removeEntry(t, "t:c2", []), g, 2);
+  eq("...a freed number is reused, the others keep theirs", t.combatants.map((c) => c.display), ["Creature 1", "Creature 3", "Creature 2", "Creature 4"]);
+  t = S.updateCombatant(S.updateCombatant(t, "t:c1", { display: "Cultist" }), "t:c3", { display: "cultist" });
+  eq("a name another creature already has gets a number", t.combatants.map((c) => c.display).slice(0, 2), ["Cultist", "cultist 2"]);
+  eq("renaming a creature to its own name is left alone", S.updateCombatant(t, "t:c1", { display: "Cultist" }).combatants[0].display, "Cultist");
+  eq("stored rev survives a read; missing means 0", [S.readTheatre({ rev: 7 }).rev, S.readTheatre({}).rev], [7, 0]);
+  const d = S.removeEntry({ ...t, combat: { ...t.combat, held: ["t:c1"], pending: ["t:c1"], downed: ["t:c1"] } }, "t:c1", []);
+  eq("removing a creature clears its downed and waiting marks", [d.combat.held, d.combat.pending, d.combat.downed], [[], [], []]);
+}
 {
   const gob = { name: "Goblin", hp: 7, maxHp: 7, ac: 15, init: 2 };
   let t = S.addCombatants(S.EMPTY_THEATRE, gob, 2);

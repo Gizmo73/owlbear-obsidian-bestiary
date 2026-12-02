@@ -4003,7 +4003,7 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [], downed: [] };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
@@ -4025,6 +4025,7 @@
   function buildEntries(monsters, pcTokens, state) {
     const byId = /* @__PURE__ */ new Map();
     const held = new Set(state.held);
+    const downed = new Set(state.downed ?? []);
     const initOf = (...ids) => {
       for (const id of ids) if (typeof state.init[id] === "number") return state.init[id];
       return null;
@@ -4038,6 +4039,7 @@
       // Monsters fall back to their group's roll (how 0.2.0 stored it).
       init: initOf(id, group),
       held: held.has(id) || held.has(group),
+      downed: downed.has(id),
       tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : void 0,
       tokens: []
     });
@@ -4087,7 +4089,29 @@
     const revealed = new Set(pending.filter((id) => visible.get(id) === true));
     const stillPending = pending.filter((id) => visible.get(id) === false);
     if (!revealed.size && stillPending.length === pending.length) return null;
-    return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending };
+    return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending, downed: (state.downed ?? []).filter((id) => !revealed.has(id)) };
+  }
+  function pruneGone(state, tokenIds) {
+    const gone = (id) => id.startsWith("t:") && !tokenIds.has(id);
+    const list = (ids) => (ids ?? []).filter((id) => !gone(id));
+    const rec = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([id]) => !gone(id)));
+    const next = { init: rec(state.init), tiebreak: rec(state.tiebreak), held: list(state.held), pending: list(state.pending), downed: list(state.downed) };
+    const changed = Object.keys(next.init).length !== Object.keys(state.init).length || Object.keys(next.tiebreak).length !== Object.keys(state.tiebreak ?? {}).length || next.held.length !== state.held.length || next.pending.length !== (state.pending ?? []).length || next.downed.length !== (state.downed ?? []).length;
+    return changed ? next : null;
+  }
+
+  // src/shared/theatre.ts
+  var EMPTY_THEATRE = { active: false, rev: 0, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
+  function readTheatre(raw) {
+    const t = raw && typeof raw === "object" ? raw : {};
+    return {
+      active: t.active === true,
+      rev: typeof t.rev === "number" ? t.rev : 0,
+      seq: typeof t.seq === "number" ? t.seq : 0,
+      combatants: Array.isArray(t.combatants) ? t.combatants : [],
+      pcs: Array.isArray(t.pcs) ? t.pcs : [],
+      combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
+    };
   }
 
   // src/shared/protocol.ts
@@ -4822,11 +4846,12 @@
     }
   }
   var lastSelection = "";
+  var theatreOn = false;
   async function onSelection(ids) {
     const key = (ids ?? []).join(",");
     if (key === lastSelection) return;
     lastSelection = key;
-    if (!ids?.length) return;
+    if (!ids?.length || theatreOn) return;
     const items = await lib_default.scene.items.getItems(ids);
     const name = creatureNameFor(items);
     if (name) await showInObsidian(name);
@@ -4923,12 +4948,17 @@
       await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
       return;
     }
+    const pruned = pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id))));
+    if (pruned) {
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...pruned }) });
+      return;
+    }
     const entries = buildEntries(monsters, pcs, state);
     const order = publicOrder(entries, state);
     if (JSON.stringify(order) !== JSON.stringify(readOrder(metadata))) {
       await lib_default.scene.setMetadata({ [ORDER_KEY]: clean(order) });
     }
-    const active = state.round > 0 ? entries.find((e) => e.id === state.turn) : void 0;
+    const active = state.round > 0 && !theatreOn ? entries.find((e) => e.id === state.turn) : void 0;
     await showRings(active ? active.tokens.map((t) => t.id) : []);
   }
   async function createMenu() {
@@ -4974,6 +5004,14 @@
     startLabels();
     lib_default.player.onChange((player) => void onSelection(player.selection));
     void lib_default.player.getSelection().then(onSelection);
+    const setTheatreOn = (metadata) => {
+      const on = readTheatre(metadata[THEATRE_KEY]).active;
+      if (on === theatreOn) return;
+      theatreOn = on;
+      queueCombatUpdate();
+    };
+    void lib_default.room.getMetadata().then(setTheatreOn);
+    lib_default.room.onMetadataChange(setTheatreOn);
     lib_default.scene.items.onChange(queueCombatUpdate);
     lib_default.scene.onMetadataChange(queueCombatUpdate);
     lib_default.scene.onReadyChange((ready) => ready && queueCombatUpdate());

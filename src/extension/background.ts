@@ -9,7 +9,8 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
 import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
-import { buildEntries, nameplate, nextNumbers, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
+import { readTheatre } from "../shared/theatre";
+import { buildEntries, nameplate, nextNumbers, pruneGone, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
 import { BridgeClient } from "./bridge";
 import { startLabels } from "./labels";
 import { showRings } from "./rings";
@@ -17,6 +18,7 @@ import { describeInsert, insertCreatures } from "./insert";
 import {
   COMBAT_KEY,
   MENU_ID,
+  THEATRE_KEY,
   ORDER_KEY,
   TOKEN_KEY,
   asset,
@@ -218,12 +220,14 @@ async function showInObsidian(name: string) {
 // ------------------------------------------------------------ selection -> Creature pane
 
 let lastSelection = "";
+/** Theatre of the mind is on: the map's tokens are ignored (no ring, no statblock on selecting). */
+let theatreOn = false;
 
 async function onSelection(ids: string[] | undefined) {
   const key = (ids ?? []).join(",");
   if (key === lastSelection) return;
   lastSelection = key;
-  if (!ids?.length) return;
+  if (!ids?.length || theatreOn) return;
   const items = await OBR.scene.items.getItems(ids);
   const name = creatureNameFor(items);
   if (name) await showInObsidian(name);
@@ -348,6 +352,12 @@ async function updateCombat() {
     await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
     return;
   }
+  // Forget initiative and holds of tokens deleted from the map.
+  const pruned = pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id))));
+  if (pruned) {
+    await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...pruned }) });
+    return;
+  }
   const entries = buildEntries(monsters, pcs, state);
 
   const order = publicOrder(entries, state);
@@ -355,7 +365,7 @@ async function updateCombat() {
     await OBR.scene.setMetadata({ [ORDER_KEY]: clean(order) });
   }
 
-  const active = state.round > 0 ? entries.find((e) => e.id === state.turn) : undefined;
+  const active = state.round > 0 && !theatreOn ? entries.find((e) => e.id === state.turn) : undefined;
   await showRings(active ? active.tokens.map((t) => t.id) : []);
 }
 
@@ -405,6 +415,14 @@ function startGm() {
   startLabels();
   OBR.player.onChange((player) => void onSelection(player.selection));
   void OBR.player.getSelection().then(onSelection);
+  const setTheatreOn = (metadata: Record<string, unknown>) => {
+    const on = readTheatre(metadata[THEATRE_KEY]).active;
+    if (on === theatreOn) return;
+    theatreOn = on;
+    queueCombatUpdate();
+  };
+  void OBR.room.getMetadata().then(setTheatreOn);
+  OBR.room.onMetadataChange(setTheatreOn);
   OBR.scene.items.onChange(queueCombatUpdate);
   OBR.scene.onMetadataChange(queueCombatUpdate);
   OBR.scene.onReadyChange((ready) => ready && queueCombatUpdate());

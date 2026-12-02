@@ -23,6 +23,7 @@ export async function save(next: Partial<CombatState>) {
 
 /** Store the theatre combat in the room (no map needed) and publish what players see. */
 export async function writeTheatre() {
+  ui.theatre = { ...ui.theatre, rev: ui.theatre.rev + 1 };
   const published = publicOrder(entries(), ui.theatre.combat);
   await OBR.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean({ active: ui.theatre.active, ...published }) });
 }
@@ -100,7 +101,9 @@ export async function toggleHeld(entry: Entry) {
   const held = entry.held ? ui.state.held.filter((id) => id !== entry.id && id !== entry.group) : [...ui.state.held, entry.id];
   // Joining by hand ends the "held until revealed" wait; a token hidden by the skull comes back.
   if (entry.held && !ui.theatre.active && (ui.state.pending ?? []).includes(entry.id)) await setVisible(entry, true);
-  await save(entry.held ? { held, pending: (ui.state.pending ?? []).filter((id) => id !== entry.id) } : { held });
+  await save(
+    entry.held ? { held, pending: (ui.state.pending ?? []).filter((id) => id !== entry.id), downed: (ui.state.downed ?? []).filter((id) => id !== entry.id) } : { held },
+  );
 }
 
 export async function setVisible(entry: Entry, visible: boolean) {
@@ -110,12 +113,36 @@ export async function setVisible(entry: Entry, visible: boolean) {
 
 /** Skull: out of the fight (and off the map) but kept, so the same token can come back later. */
 export async function markDowned(entry: Entry) {
+  const add = (ids?: string[]) => [...new Set([...(ids ?? []), entry.id])];
   if (ui.theatre.active) {
-    await save({ held: [...new Set([...ui.state.held, entry.id])] });
+    await save({ held: add(ui.state.held), downed: add(ui.state.downed) });
     return;
   }
   await setVisible(entry, false);
-  await save({ held: [...new Set([...ui.state.held, entry.id])], pending: [...new Set([...(ui.state.pending ?? []), entry.id])] });
+  await save({ held: add(ui.state.held), pending: add(ui.state.pending), downed: add(ui.state.downed) });
+}
+
+/** Undo the skull: back in the fight (and visible again on a map), at full HP or as it was. */
+export async function bringBack(entry: Entry, fullHp: boolean) {
+  const rest = (ids?: string[]) => (ids ?? []).filter((id) => id !== entry.id && id !== entry.group);
+  if (ui.theatre.active) {
+    const c = combatantOf(entry);
+    if (fullHp && c) ui.theatre = updateCombatant(ui.theatre, entry.id, { hp: c.maxHp });
+  } else {
+    if (fullHp) {
+      await OBR.scene.items.updateItems(
+        entry.tokens.map((t) => t.id),
+        (drafts) => {
+          for (const d of drafts) {
+            const c = readCreature(d.metadata);
+            if (c) d.metadata[TOKEN_KEY] = clean({ ...c, hp: c.maxHp });
+          }
+        },
+      );
+    }
+    await setVisible(entry, true);
+  }
+  await save({ held: rest(ui.state.held), pending: rest(ui.state.pending), downed: rest(ui.state.downed) });
 }
 
 /** Bin: out of the fight for good. On a map the token is deleted too, when Owlbear lets us. */
@@ -125,13 +152,12 @@ export async function removeFromCombat(entry: Entry, all: Entry[]) {
     return;
   }
   const next = removeEntry({ ...EMPTY_THEATRE, combat: ui.state }, entry.id, all).combat;
-  const waiting = (ui.state.pending ?? []).filter((id) => id !== entry.id);
   try {
     await OBR.scene.items.deleteItems(entry.tokens.map((t) => t.id));
   } catch {
     ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
   }
-  await save({ ...next, pending: waiting });
+  await save(next);
 }
 
 /** A changed roll drops any hand-made position among ties. */

@@ -230,7 +230,7 @@ function renderHp() {
     .map((item) => ({ item, c: readCreature(item.metadata), pc: readPc(item.metadata) }))
     .filter((r) => r.c || r.pc)
     .slice(0, 4)
-    .map(({ item, c, pc }) =>
+    .map(({ c, pc }) =>
       c
         ? `
       <div class="row ${hpBand(c)}">
