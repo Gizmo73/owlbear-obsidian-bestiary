@@ -4462,6 +4462,7 @@
   var theatreOrder = null;
   var editingName = null;
   var confirmClear = false;
+  var confirmBin = null;
   var items = [];
   var order = null;
   var formOpen = null;
@@ -4485,6 +4486,7 @@
     up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
     down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
     trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
+    skull: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.4 3 5.6V20h10v-3.4c1.8-1.2 3-3 3-5.6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><path d="M10 20v-2.5M14 20v-2.5"/></svg>`,
     pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
     dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
   };
@@ -4802,7 +4804,34 @@
   }
   async function toggleHeld(entry) {
     const held = entry.held ? state.held.filter((id) => id !== entry.id && id !== entry.group) : [...state.held, entry.id];
+    if (entry.held && !theatre.active && (state.pending ?? []).includes(entry.id)) await setVisible(entry, true);
     await save(entry.held ? { held, pending: (state.pending ?? []).filter((id) => id !== entry.id) } : { held });
+  }
+  async function setVisible(entry, visible) {
+    const ids = entry.tokens.map((t) => t.id);
+    if (ids.length) await lib_default.scene.items.updateItems(ids, (drafts) => void drafts.forEach((d) => d.visible = visible));
+  }
+  async function markDowned(entry) {
+    if (theatre.active) {
+      await save({ held: [.../* @__PURE__ */ new Set([...state.held, entry.id])] });
+      return;
+    }
+    await setVisible(entry, false);
+    await save({ held: [.../* @__PURE__ */ new Set([...state.held, entry.id])], pending: [.../* @__PURE__ */ new Set([...state.pending ?? [], entry.id])] });
+  }
+  async function removeFromCombat(entry, all) {
+    if (theatre.active) {
+      await changeTheatre(removeEntry(theatre, entry.id, all));
+      return;
+    }
+    const next = removeEntry({ ...EMPTY_THEATRE, combat: state }, entry.id, all).combat;
+    const waiting = (state.pending ?? []).filter((id) => id !== entry.id);
+    try {
+      await lib_default.scene.items.deleteItems(entry.tokens.map((t) => t.id));
+    } catch {
+      hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
+    }
+    await save({ ...next, pending: waiting });
   }
   function withoutTie(id) {
     const tiebreak = { ...state.tiebreak ?? {} };
@@ -4888,7 +4917,9 @@
     const hps = e.kind !== "monster" ? `<span class="tag">PC</span>` : editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
     const combatant = theatre.active && e.kind === "monster" ? combatantOf(e) : void 0;
     const nameCell = editingName === e.id ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">` : `<button class="name" type="button" title="${theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
-    const theatreButtons = theatre.active ? `${combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>`}<button class="icon remove" type="button" title="Remove from the list">${ICON.trash}</button>` : "";
+    const monster = e.kind === "monster";
+    const binConfirm = confirmBin === e.id;
+    const theatreButtons = `${monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`}${monster || theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
     return `
     <li class="${cls}${theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
@@ -5134,7 +5165,22 @@
       li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
       li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
       li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
-      li.querySelector(".remove")?.addEventListener("click", () => void changeTheatre(removeEntry(theatre, entry.id, list)));
+      li.querySelector(".skull")?.addEventListener("click", () => void markDowned(entry));
+      li.querySelector(".remove")?.addEventListener("click", () => {
+        if (theatre.active || confirmBin === entry.id) {
+          confirmBin = null;
+          void removeFromCombat(entry, list);
+          return;
+        }
+        confirmBin = entry.id;
+        render();
+        setTimeout(() => {
+          if (confirmBin === entry.id) {
+            confirmBin = null;
+            render();
+          }
+        }, 3e3);
+      });
       li.querySelector(".rename")?.addEventListener("click", () => {
         editingName = entry.id;
         render();

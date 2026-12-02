@@ -687,6 +687,29 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("...then retries on its own and reconnects", (await P().locator(".conn.ok").count()) === 1 && hellos - before === 2 && (await P().locator(".banner").count()) === 0, `${hellos - before} hellos`);
 }
 
+// ------------------------------------------------------------ skull and bin on the map
+{
+  const monsterRows = () => P().locator("ol.order li.monster");
+  const target = P().locator("ol.order li.monster:not(.held):not(.down)").last();
+  const rowId = await target.getAttribute("data-id");
+  const tokenId = rowId.replace(/^t:/, "");
+  const token = () => page.evaluate((id) => { const i = host.state.items.find((x) => x.id === id); return i ? { visible: i.visible } : null; }, tokenId);
+  const rowsBefore = await P().locator("ol.order li").count();
+  await P().locator(`li[data-id='${rowId}'] .skull`).click();
+  await page.waitForTimeout(400);
+  check("skull: the token is hidden on the map and the row greys out", (await token())?.visible === false && /held/.test((await P().locator(`li[data-id='${rowId}']`).getAttribute("class")) ?? ""));
+  check("skull: it's out of the players' list", !(await page.evaluate(() => JSON.stringify(host.state.sceneMeta["com.gizmo73.obsidian-bestiary/order"] ?? ""))).includes('"active":true,"x"'));
+  await P().locator(`li[data-id='${rowId}'] .hold`).click();
+  await page.waitForTimeout(400);
+  check("...and the eye brings the same token back into the fight", (await token())?.visible === true && !/held/.test((await P().locator(`li[data-id='${rowId}']`).getAttribute("class")) ?? ""));
+  await P().locator(`li[data-id='${rowId}'] .remove`).click();
+  await page.waitForTimeout(200);
+  check("bin on a map asks twice before deleting the token", (await token()) !== null);
+  await P().locator(`li[data-id='${rowId}'] .remove`).click();
+  await page.waitForTimeout(400);
+  check("bin: removed from combat and the token is deleted", (await token()) === null && (await P().locator("ol.order li").count()) === rowsBefore - 1);
+}
+
 // ------------------------------------------------------------ theatre of the mind
 {
   const ROOM = "com.gizmo73.obsidian-bestiary";
@@ -732,6 +755,10 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("a downed creature is greyed out", (await rows().nth(1).getAttribute("class"))?.includes("down") === true);
   check("...and left out of the players' list", (await roomOrder())?.entries.length === 2, JSON.stringify(await roomOrder()));
   check("the creature's statblock opens from the HP chip", shown.at(-1) === "Goblin", String(shown.at(-1)));
+
+  await rows().nth(0).locator(".skull").click();
+  await page.waitForTimeout(250);
+  check("theatre skull: held back and out of the players' list", /held/.test((await rows().nth(0).getAttribute("class")) ?? "") && !(await roomOrder())?.entries.some((e) => e.name === "Cultist"), JSON.stringify(await roomOrder()));
 
   await rows().nth(2).locator(".remove").click();
   await page.waitForTimeout(250);

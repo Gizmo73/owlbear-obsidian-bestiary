@@ -58,8 +58,8 @@ button.primary:hover:not(:disabled) { background: var(--obr-primary); filter: br
 #next { margin-left: auto; }
 
 ol.order { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-ol.order li { display: grid; grid-template-columns: 44px 12px 1fr auto 24px 24px; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; }
-ol.order li.theatre { grid-template-columns: 40px 12px 1fr auto 24px 24px 24px 24px; gap: 4px; }
+ol.order li { display: grid; grid-template-columns: 40px 12px 1fr auto 24px 24px 24px auto; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 6px; }
+ol.order li.theatre { grid-template-columns: 40px 12px 1fr auto 24px 24px 24px auto 24px; }
 ol.order .name-input { padding: 2px 6px; min-width: 0; width: 100%; }
 #theatre-search { flex: 1; min-width: 0; }
 #theatre-count { width: 52px; }
