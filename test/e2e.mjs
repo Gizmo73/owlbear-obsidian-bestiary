@@ -251,6 +251,12 @@ await m().locator("#q").fill("goblin boss");
 await m().locator("#q").press("Enter");
 await m().waitForSelector("#hp");
 check("a temporary assignment marks the tokens as stand-ins", JSON.stringify(await reskinOf()) === "[true,true]");
+await page.waitForTimeout(500);
+{
+  const plates = await page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.text?.plainText ?? ""));
+  const names = await frame("popover").locator("ol.order li.monster .name").allInnerTexts();
+  check("a stand-in token is listed by its name plate, not the statblock's name", plates.length === 2 && plates.every((t) => t && names.includes(t)) && !names.some((n) => /Goblin Boss/.test(n)), `${plates} / ${names}`);
+}
 await m().locator("#change").click();
 check("Change starts unticked again", !(await m().locator("#temp").isChecked()));
 await m().locator("#q").fill("hob");

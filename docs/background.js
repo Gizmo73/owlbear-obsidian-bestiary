@@ -4050,7 +4050,7 @@
     for (const t of monsters) {
       const group = monsterId(t.creature);
       const id = tokenEntryId(t.id);
-      const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
+      const entry = make(id, "monster", t.plate?.trim() || monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
       entry.shown = t.shown;
       byId.set(id, entry);
@@ -4331,7 +4331,7 @@
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? labelOf(item) : void 0 });
         continue;
       }
       const pc = readPc(item.metadata);

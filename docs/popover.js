@@ -458,7 +458,7 @@
     for (const t of monsters) {
       const group = monsterId(t.creature);
       const id = tokenEntryId(t.id);
-      const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
+      const entry = make(id, "monster", t.plate?.trim() || monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
       entry.shown = t.shown;
       byId.set(id, entry);
@@ -4076,7 +4076,7 @@
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? labelOf(item) : void 0 });
         continue;
       }
       const pc = readPc(item.metadata);
@@ -5001,7 +5001,9 @@
     const spacer = `<span class="icon-spacer"></span>`;
     const combatant = ui.theatre.active && monster && !e.repeat ? combatantOf(e) : void 0;
     const hps = !monster ? `<span class="tag">${e.kind === "event" ? "Lair" : "PC"}</span>` : ui.editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
-    const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map";
+    const statblock = monster && !e.repeat ? creatureNameOf(e) : null;
+    const standIn = statblock && !ui.theatre.active && e.name !== statblock && !e.name.startsWith(statblock) ? ` \xB7 statblock: ${esc(statblock)}` : "";
+    const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : `Select on the map${standIn}`;
     const own = !e.repeat;
     const binConfirm = ui.confirmBin === e.id;
     const skullCell = monster && own && e.downed ? ui.confirmRevive === e.id ? `<span class="revive-pop"><button class="revive-full" type="button" title="Back in the fight and the token shown, at full HP">Full HP</button><button class="revive-keep" type="button" title="Back in the fight and the token shown, HP as it was">Keep HP</button></span>` : `<button class="icon revive" type="button" title="Bring back into the fight">${ICON.revive}</button>` : monster && own && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (bring it back later)"}">${ICON.skull}</button>` : spacer;

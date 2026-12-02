@@ -118,7 +118,7 @@ export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: Pc
   for (const item of items) {
     const c = readCreature(item.metadata);
     if (c) {
-      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
+      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item), plate: c.reskin ? labelOf(item) : undefined });
       continue;
     }
     const pc = readPc(item.metadata);
