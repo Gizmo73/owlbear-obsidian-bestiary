@@ -2,7 +2,6 @@
 
 import {
   MIN_PROTOCOL_VERSION,
-  PROTOCOL_VERSION,
   type Push,
   type Request,
   type ResponseEnvelope,
@@ -27,7 +26,6 @@ export class BridgeClient {
 
   constructor(
     private readonly port: () => number,
-    private readonly player: () => string,
     private readonly handlers: Handlers,
   ) {}
 
@@ -92,20 +90,23 @@ export class BridgeClient {
     }
     this.ws = ws;
     let opened = false;
+    let failure: string | null = null;
 
     ws.onopen = async () => {
       opened = true;
       this.failures = 0;
       try {
-        const welcome = await this.request({ kind: "hello", protocol: PROTOCOL_VERSION, player: this.player() });
+        const welcome = await this.request({ kind: "hello" });
         if (welcome.protocol < MIN_PROTOCOL_VERSION) {
-          this.handlers.onDisconnected("the Obsidian plugin is too old: update Owlbear Bestiary Bridge");
+          failure = "the Obsidian plugin is too old: update Owlbear Bestiary Bridge";
           ws.close();
           return;
         }
         this.handlers.onConnected(welcome);
       } catch (err) {
-        this.handlers.onDisconnected((err as Error).message);
+        // Close so onclose schedules a retry; a socket left open would stay "offline" for good.
+        failure = (err as Error).message;
+        ws.close();
       }
     };
 
@@ -132,7 +133,7 @@ export class BridgeClient {
       this.ws = null;
       for (const w of this.pending.values()) w.reject(new Error("connection closed"));
       this.pending.clear();
-      this.scheduleRetry(opened ? "connection to Obsidian closed" : "Obsidian not reachable");
+      this.scheduleRetry(failure ?? (opened ? "connection to Obsidian closed" : "Obsidian not reachable"));
     };
   }
 

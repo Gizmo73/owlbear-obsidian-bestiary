@@ -9,7 +9,6 @@ export interface BestiaryEntry {
   /** Initiative modifier (Dex modifier unless the statblock sets one). */
   init: number;
   cr: string;
-  type: string;
 }
 
 const CR_FRACTIONS: Record<string, string> = { "0.125": "1/8", "0.25": "1/4", "0.5": "1/2" };
@@ -46,7 +45,6 @@ export function toEntry(creature: Record<string, unknown>): BestiaryEntry | null
     ac: leadingInt(creature.ac),
     init,
     cr,
-    type: typeof creature.type === "string" ? creature.type : "",
   };
 }
 

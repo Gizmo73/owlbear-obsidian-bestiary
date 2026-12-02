@@ -16,7 +16,7 @@ export const EXTENSION_ORIGINS = ["https://gizmo73.github.io"];
 // ------------------------------------------------------------ requests (extension -> plugin)
 
 export type Request =
-  | { kind: "hello"; protocol: number; player: string }
+  | { kind: "hello" }
   | { kind: "getBestiary" }
   | { kind: "showCreature"; name: string }
   | { kind: "getParties" }
@@ -55,8 +55,6 @@ export interface ShowResult {
 export interface Party {
   name: string;
   members: string[];
-  /** Parties from Initiative Tracker are read-only; the bridge's own can be edited. */
-  source: "initiative-tracker" | "bridge";
 }
 
 /**

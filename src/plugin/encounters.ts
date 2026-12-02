@@ -3,7 +3,7 @@
 // Tracker still owns the code block).
 
 import { MarkdownView, Notice, parseYaml, type Editor, type MarkdownPostProcessorContext } from "obsidian";
-import { parseEncounterBlock, summarize, type StagedEncounter } from "../shared/encounter";
+import { parseEncounterBlock, type StagedEncounter } from "../shared/encounter";
 import type OwlbearBestiaryBridge from "./main";
 
 const STYLE = `

@@ -62,7 +62,6 @@ ol.order li { display: grid; grid-template-columns: 44px 12px 1fr auto 24px 24px
 ol.order .tie { display: flex; flex-direction: column; gap: 1px; }
 ol.order .tie button.icon { padding: 0; height: 11px; }
 ol.order .tie > span { height: 11px; }
-ol.order li.down .chip { text-decoration: none; }
 ol.order li.active { background: var(--hover); box-shadow: inset 3px 0 0 #ffd54a; }
 ol.order li.held, ol.order li.down { opacity: 0.45; }
 ol.order li.down .name { text-decoration: line-through; }
@@ -70,7 +69,6 @@ ol.order input.init { padding: 3px 4px; text-align: center; font-variant-numeric
 ol.order input.init::-webkit-inner-spin-button, ol.order input.init::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 ol.order .name { border: 0; padding: 2px 0; text-align: left; background: transparent; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ol.order .name:hover { text-decoration: underline; background: transparent; }
-.hps { display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; max-width: 120px; }
 ol.order .chip { font-size: 12px; font-weight: 700; padding: 1px 6px; border: 0; border-radius: 4px; color: #fff; font-variant-numeric: tabular-nums; line-height: 18px; min-width: 52px; }
 ol.order .chip:hover { filter: brightness(1.15); }
 ol.order .chip.healthy { background: var(--healthy); } ol.order .chip.bloodied { background: var(--bloodied); } ol.order .chip.down { background: var(--down); }

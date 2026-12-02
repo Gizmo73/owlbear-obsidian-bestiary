@@ -93,7 +93,7 @@ await page.evaluate(() => window.__plugin.importFromInitiativeTracker(true));
 s = await page.evaluate(() => window.__plugin.settings);
 check("importing again adds nothing twice", s.parties.length === 4 && s.encounters.length === 7);
 const parties = await page.evaluate(() => window.__plugin.parties());
-check("parties now come from the plugin only", parties.parties.every((p) => p.source === "bridge") && parties.pcs.includes("Berald"));
+check("parties now come from the plugin only", parties.parties.length === 4 && parties.pcs.includes("Berald"));
 
 // ------------------------------------------------------------ encounter blocks
 check("takes over `encounter` blocks while Initiative Tracker is disabled", await page.evaluate(() => typeof window.__plugin.processors.encounter === "function" && window.__plugin.encounterBlocks));

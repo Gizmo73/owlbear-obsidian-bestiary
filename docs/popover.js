@@ -4067,6 +4067,7 @@
   function readOrder(metadata) {
     return metadata[ORDER_KEY] ?? null;
   }
+  var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
   function combatTokens(items2) {
     const monsters = [];
@@ -4099,6 +4100,7 @@
   var PORT_KEY = "obsidian-bestiary:port";
   var PARTIES_KEY = "obsidian-bestiary:parties";
   var ENCOUNTERS_KEY = "obsidian-bestiary:encounters";
+  var LAST_PARTY_KEY = "obsidian-bestiary:last-party";
   function loadEncounters() {
     try {
       const raw = localStorage.getItem(ENCOUNTERS_KEY);
@@ -4107,7 +4109,6 @@
       return null;
     }
   }
-  var LAST_PARTY_KEY = "obsidian-bestiary:last-party";
   function loadParties() {
     try {
       const raw = localStorage.getItem(PARTIES_KEY);
@@ -4329,6 +4330,7 @@
   var items = [];
   var order = null;
   var formOpen = null;
+  var savingParty = null;
   var confirmEnd = false;
   var lastPartyApplied = false;
   var editingHp = null;
@@ -4340,7 +4342,6 @@
   var insertingEncounter = false;
   var confirmRemove = false;
   var hpError = "";
-  var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var ICON = {
     eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
     eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
@@ -4361,7 +4362,16 @@
       parties = msg.parties;
       partyError = msg.error ?? "";
       if (msg.error && !formOpen) partyNotice = msg.error;
-      if (!msg.error && formOpen) formOpen = null;
+      if (savingParty) {
+        const saved = savingParty;
+        savingParty = null;
+        if (!msg.error) {
+          formOpen = null;
+          setLastParty(saved.name);
+          lastPartyApplied = false;
+          void save({ party: saved.name, members: saved.members });
+        }
+      }
       void syncPartyMembers();
       render();
     }
@@ -4419,8 +4429,7 @@
           continue;
         }
         if (item.layer !== "CHARACTER" || readCreature(item.metadata)) continue;
-        const label = isImage(item) ? item.text?.plainText ?? "" : "";
-        for (const candidate of nameCandidates({ name: item.name, label })) {
+        for (const candidate of nameCandidates({ name: item.name, label: labelOf(item) })) {
           const m = byKey.get(matchKey(candidate));
           if (m && !present.has(m)) {
             present.add(m);
@@ -4461,8 +4470,7 @@
       }
       if (placing.length) {
         const dpi = await lib_default.scene.grid.getDpi();
-        const size = (a) => a.image.width / a.grid.dpi * dpi * Math.abs(a.scale.x);
-        const spacing = Math.max(dpi, ...placing.map((p) => size(p.art)));
+        const spacing = Math.max(dpi, ...await Promise.all(placing.map((p) => tokenSize(p.art))));
         const center = await viewCentre();
         const spots = await Promise.all(rowPositions(center, placing.length, spacing).map((p) => lib_default.scene.grid.snapPosition(p)));
         const tokens = placing.map(({ pc, art: a }, i) => buildToken(a, spots[i], pc ? { [PC_KEY]: { name: pc } } : {}));
@@ -4617,9 +4625,7 @@
   function partyOptions() {
     const list = parties?.parties ?? [];
     const opt = (p) => `<option value="${esc(p.name)}" ${p.name === state.party ? "selected" : ""}>${esc(p.name)}</option>`;
-    const tracker = list.filter((p) => p.source === "initiative-tracker");
-    const own = list.filter((p) => p.source !== "initiative-tracker");
-    return `<option value="" ${state.party ? "" : "selected"}>No party</option>` + (tracker.length ? `<optgroup label="Initiative Tracker">${tracker.map(opt).join("")}</optgroup>` : "") + own.map(opt).join("");
+    return `<option value="" ${state.party ? "" : "selected"}>No party</option>` + list.map(opt).join("");
   }
   function rowHtml(e, index, all) {
     const up = tiedWith(all, index, -1);
@@ -4648,7 +4654,7 @@
     <div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
-      ${party && party.source !== "initiative-tracker" ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
+      ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
     </div>
     ${formOpen ? partyFormHtml() : ""}
     ${state.members.length ? `<div class="bar">
@@ -4740,6 +4746,7 @@
     });
     on("party-delete", () => {
       if (formOpen?.editing) channel.post({ type: "delete-party", name: formOpen.editing });
+      formOpen = null;
       void choose("");
     });
     document.getElementById("party-form")?.addEventListener("submit", (e) => {
@@ -4752,10 +4759,9 @@
         render();
         return;
       }
-      channel.post({ type: "save-party", name, members: [...checked, ...extra] });
-      setLastParty(name);
-      lastPartyApplied = false;
-      void save({ party: name, members: [.../* @__PURE__ */ new Set([...checked, ...extra])] });
+      const members = [.../* @__PURE__ */ new Set([...checked, ...extra])];
+      savingParty = { name, members };
+      channel.post({ type: "save-party", name, members });
     });
     on("roll", () => void rollMissing2());
     on("next", () => void move(1));
@@ -4795,12 +4801,12 @@
         "click",
         () => void save({ init: { ...state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) })
       );
-      const move2 = (dir) => {
+      const moveTie = (dir) => {
         const tiebreak = moveInTie(list, state, entry.id, dir);
         if (tiebreak) void save({ tiebreak });
       };
-      li.querySelector(".move-up")?.addEventListener("click", () => move2(-1));
-      li.querySelector(".move-down")?.addEventListener("click", () => move2(1));
+      li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
+      li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
       li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
       li.querySelector(".chip")?.addEventListener("click", () => {
         editingHp = entry.id;

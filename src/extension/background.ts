@@ -23,6 +23,7 @@ import {
   makeWriteGuard,
   combatTokens,
   getPort,
+  labelOf,
   loadEncounters,
   loadIndex,
   loadParties,
@@ -46,7 +47,6 @@ let search = index ? new BestiarySearch(index.creatures) : null;
 let parties: PartiesPayload | null = loadParties();
 let encounters: EncountersPayload | null = loadEncounters();
 let bridge: BridgeClient | null = null;
-let playerName = "";
 let gmStarted = false;
 
 const channel = openChannel(onChannel);
@@ -117,10 +117,10 @@ async function fetchBestiary() {
   }
 }
 
-const partiesSupported = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
+const bridgeHas = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
 
 async function fetchParties() {
-  if (!partiesSupported()) return;
+  if (!bridgeHas()) return;
   try {
     parties = await bridge!.request({ kind: "getParties" });
     saveParties(parties);
@@ -137,7 +137,7 @@ async function partyRequest(
     | { kind: "saveTokenArt"; art: Record<string, TokenArt | null> },
   protocol = 2,
 ) {
-  if (!partiesSupported(protocol)) {
+  if (!bridgeHas(protocol)) {
     const what = req.kind === "saveTokenArt" ? "remember party tokens" : "save parties";
     channel.post({
       type: "parties",
@@ -158,7 +158,7 @@ async function partyRequest(
 // ------------------------------------------------------------ encounters
 
 async function fetchEncounters() {
-  if (!partiesSupported(4)) return;
+  if (!bridgeHas(4)) return;
   try {
     encounters = await bridge!.request({ kind: "getEncounters" });
     saveEncounters(encounters);
@@ -171,7 +171,7 @@ async function fetchEncounters() {
 async function encounterRequest(
   req: { kind: "removeEncounter"; encounterId: string } | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> },
 ) {
-  if (!partiesSupported(4)) {
+  if (!bridgeHas(4)) {
     channel.post({
       type: "encounters",
       payload: encounters,
@@ -240,8 +240,7 @@ function creatureNameFor(items: Item[]): string | null {
   }
   const only = items.length === 1 ? items[0] : null;
   if (!only || only.layer !== "CHARACTER" || !search || readPc(only.metadata)) return null;
-  const label = isImage(only) ? (only.text?.plainText ?? "") : "";
-  const candidates = nameCandidates({ name: only.name, label });
+  const candidates = nameCandidates({ name: only.name, label: labelOf(only) });
   const pcKeys = new Set((parties?.pcs ?? []).map(matchKey));
   if (candidates.some((c) => pcKeys.has(matchKey(c)))) return null;
   for (const candidate of candidates) {
@@ -372,7 +371,7 @@ async function createMenu() {
 function startGm() {
   if (gmStarted) return;
   gmStarted = true;
-  bridge = new BridgeClient(getPort, () => playerName, {
+  bridge = new BridgeClient(getPort, {
     onConnecting: () => setStatus({ state: "connecting", error: undefined }),
     onConnected: (welcome) => {
       setStatus({
@@ -406,7 +405,6 @@ function startGm() {
 }
 
 OBR.onReady(async () => {
-  playerName = await OBR.player.getName();
   await createMenu();
   if ((await OBR.player.getRole()) === "GM") startGm();
   else setStatus({ state: "player" });

@@ -13,6 +13,8 @@ import {
   TOKEN_KEY,
   clean,
   creatureFromEntry,
+  esc,
+  labelOf,
   loadIndex,
   loadParties,
   openChannel,
@@ -66,12 +68,8 @@ async function getIndex(): Promise<CachedIndex | null> {
 
 // ------------------------------------------------------------ helpers
 
-const esc = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
 function tokenLabel(item: Item) {
-  const text = isImage(item) ? (item.text?.plainText ?? "") : "";
-  return text || item.name || "token";
+  return labelOf(item) || item.name || "token";
 }
 
 async function refreshItems() {
@@ -173,6 +171,9 @@ async function assign(result: Result) {
   if (result.kind === "pc") {
     await OBR.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
+        // A creature's numbered name plate goes back to the token's own label.
+        const c = readCreature(d.metadata);
+        if (c?.label !== undefined && isImage(d) && d.text) setLabel(d.text, c.label);
         delete d.metadata[TOKEN_KEY];
         d.metadata[PC_KEY] = { name: result.name };
       }

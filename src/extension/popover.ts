@@ -6,7 +6,7 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { EncountersPayload, Party, PartiesPayload, TokenArt } from "../shared/protocol";
 import { summarize, type StagedEncounter } from "../shared/encounter";
 import { BestiarySearch } from "../shared/search";
-import { artFromItem, buildToken, describeError, pickImages, plainText, toArt, viewCentre } from "./assets";
+import { artFromItem, buildToken, describeError, pickImages, plainText, toArt, tokenSize, viewCentre } from "./assets";
 import { describeInsert, insertCreatures } from "./insert";
 import { matchKey, nameCandidates } from "../shared/names";
 import { matchPicks, rowPositions } from "../shared/party";
@@ -29,8 +29,10 @@ import {
   TOKEN_KEY,
   clean,
   combatTokens,
+  esc,
   getLastParty,
   getPort,
+  labelOf,
   loadEncounters,
   loadIndex,
   loadParties,
@@ -55,6 +57,8 @@ let state: CombatState = { ...EMPTY_COMBAT };
 let items: Item[] = [];
 let order: PublicOrder | null = null;
 let formOpen: { editing: string | null } | null = null;
+/** The party the form just asked the plugin to save; applied to the scene once it says OK. */
+let savingParty: { name: string; members: string[] } | null = null;
 let confirmEnd = false;
 let lastPartyApplied = false;
 /** Entry whose HP box is open. */
@@ -67,9 +71,6 @@ let encounterNotice = "";
 let insertingEncounter = false;
 let confirmRemove = false;
 let hpError = "";
-
-const esc = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 const ICON = {
   eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
@@ -94,7 +95,17 @@ const channel = openChannel((msg: ChannelMessage) => {
     parties = msg.parties;
     partyError = msg.error ?? "";
     if (msg.error && !formOpen) partyNotice = msg.error;
-    if (!msg.error && formOpen) formOpen = null;
+    // Only the reply to our own save closes the form; other updates must not wipe what's typed.
+    if (savingParty) {
+      const saved = savingParty;
+      savingParty = null;
+      if (!msg.error) {
+        formOpen = null;
+        setLastParty(saved.name);
+        lastPartyApplied = false;
+        void save({ party: saved.name, members: saved.members });
+      }
+    }
     void syncPartyMembers();
     render();
   }
@@ -171,8 +182,7 @@ async function insertParty(repick: boolean) {
         continue;
       }
       if (item.layer !== "CHARACTER" || readCreature(item.metadata)) continue;
-      const label = isImage(item) ? (item.text?.plainText ?? "") : "";
-      for (const candidate of nameCandidates({ name: item.name, label })) {
+      for (const candidate of nameCandidates({ name: item.name, label: labelOf(item) })) {
         const m = byKey.get(matchKey(candidate));
         if (m && !present.has(m)) {
           present.add(m);
@@ -216,8 +226,7 @@ async function insertParty(repick: boolean) {
     }
     if (placing.length) {
       const dpi = await OBR.scene.grid.getDpi();
-      const size = (a: TokenArt) => (a.image.width / a.grid.dpi) * dpi * Math.abs(a.scale.x);
-      const spacing = Math.max(dpi, ...placing.map((p) => size(p.art)));
+      const spacing = Math.max(dpi, ...(await Promise.all(placing.map((p) => tokenSize(p.art)))));
       const center = await viewCentre();
       const spots = await Promise.all(rowPositions(center, placing.length, spacing).map((p) => OBR.scene.grid.snapPosition(p)));
       const tokens = placing.map(({ pc, art: a }, i) => buildToken(a, spots[i], pc ? { [PC_KEY]: { name: pc } } : {}));
@@ -411,15 +420,8 @@ function connDot(): string {
 
 function partyOptions(): string {
   const list = parties?.parties ?? [];
-  // Older plugins listed Initiative Tracker's parties separately (read-only).
   const opt = (p: Party) => `<option value="${esc(p.name)}" ${p.name === state.party ? "selected" : ""}>${esc(p.name)}</option>`;
-  const tracker = list.filter((p) => p.source === "initiative-tracker");
-  const own = list.filter((p) => p.source !== "initiative-tracker");
-  return (
-    `<option value="" ${state.party ? "" : "selected"}>No party</option>` +
-    (tracker.length ? `<optgroup label="Initiative Tracker">${tracker.map(opt).join("")}</optgroup>` : "") +
-    own.map(opt).join("")
-  );
+  return `<option value="" ${state.party ? "" : "selected"}>No party</option>` + list.map(opt).join("");
 }
 
 function rowHtml(e: Entry, index: number, all: Entry[]): string {
@@ -464,7 +466,7 @@ function gmHtml(): string {
     <div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
-      ${party && party.source !== "initiative-tracker" ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
+      ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
     </div>
     ${formOpen ? partyFormHtml() : ""}
     ${
@@ -583,6 +585,7 @@ function wireGm() {
   });
   on("party-delete", () => {
     if (formOpen?.editing) channel.post({ type: "delete-party", name: formOpen.editing });
+    formOpen = null;
     void choose("");
   });
   document.getElementById("party-form")?.addEventListener("submit", (e) => {
@@ -598,10 +601,9 @@ function wireGm() {
       render();
       return;
     }
-    channel.post({ type: "save-party", name, members: [...checked, ...extra] });
-    setLastParty(name);
-    lastPartyApplied = false;
-    void save({ party: name, members: [...new Set([...checked, ...extra])] });
+    const members = [...new Set([...checked, ...extra])];
+    savingParty = { name, members };
+    channel.post({ type: "save-party", name, members });
   });
 
   on("roll", () => void rollMissing());
@@ -642,12 +644,12 @@ function wireGm() {
     li.querySelector(".reroll")?.addEventListener("click", () =>
       void save({ init: { ...state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) }),
     );
-    const move = (dir: -1 | 1) => {
+    const moveTie = (dir: -1 | 1) => {
       const tiebreak = moveInTie(list, state, entry.id, dir);
       if (tiebreak) void save({ tiebreak });
     };
-    li.querySelector(".move-up")?.addEventListener("click", () => move(-1));
-    li.querySelector(".move-down")?.addEventListener("click", () => move(1));
+    li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
+    li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
     li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
     li.querySelector(".chip")?.addEventListener("click", () => {
       editingHp = entry.id;

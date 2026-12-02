@@ -3686,6 +3686,8 @@
     const pc = metadata[PC_KEY];
     return pc && typeof pc.name === "string" ? pc.name : null;
   }
+  var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
   function usedNumbers(items2, creature, except = /* @__PURE__ */ new Set()) {
     const out = [];
     for (const item of items2) {
@@ -3775,10 +3777,8 @@
       setTimeout(() => resolve(null), 1500);
     });
   }
-  var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   function tokenLabel(item) {
-    const text = isImage(item) ? item.text?.plainText ?? "" : "";
-    return text || item.name || "token";
+    return labelOf(item) || item.name || "token";
   }
   async function refreshItems() {
     items = ids.length ? await lib_default.scene.items.getItems(ids) : [];
@@ -3853,6 +3853,8 @@
     if (result.kind === "pc") {
       await lib_default.scene.items.updateItems(ids, (drafts) => {
         for (const d of drafts) {
+          const c = readCreature(d.metadata);
+          if (c?.label !== void 0 && isImage(d) && d.text) setLabel(d.text, c.label);
           delete d.metadata[TOKEN_KEY];
           d.metadata[PC_KEY] = { name: result.name };
         }

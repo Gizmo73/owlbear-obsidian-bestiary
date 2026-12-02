@@ -4089,15 +4089,13 @@
   }
 
   // src/shared/protocol.ts
-  var PROTOCOL_VERSION = 4;
   var MIN_PROTOCOL_VERSION = 1;
   var DEFAULT_PORT = 27190;
 
   // src/extension/bridge.ts
   var BridgeClient = class {
-    constructor(port, player, handlers) {
+    constructor(port, handlers) {
       this.port = port;
-      this.player = player;
       this.handlers = handlers;
       __publicField(this, "ws", null);
       __publicField(this, "nextId", 1);
@@ -4162,19 +4160,21 @@
       }
       this.ws = ws;
       let opened = false;
+      let failure = null;
       ws.onopen = async () => {
         opened = true;
         this.failures = 0;
         try {
-          const welcome = await this.request({ kind: "hello", protocol: PROTOCOL_VERSION, player: this.player() });
+          const welcome = await this.request({ kind: "hello" });
           if (welcome.protocol < MIN_PROTOCOL_VERSION) {
-            this.handlers.onDisconnected("the Obsidian plugin is too old: update Owlbear Bestiary Bridge");
+            failure = "the Obsidian plugin is too old: update Owlbear Bestiary Bridge";
             ws.close();
             return;
           }
           this.handlers.onConnected(welcome);
         } catch (err) {
-          this.handlers.onDisconnected(err.message);
+          failure = err.message;
+          ws.close();
         }
       };
       ws.onmessage = (e) => {
@@ -4199,7 +4199,7 @@
         this.ws = null;
         for (const w of this.pending.values()) w.reject(new Error("connection closed"));
         this.pending.clear();
-        this.scheduleRetry(opened ? "connection to Obsidian closed" : "Obsidian not reachable");
+        this.scheduleRetry(failure ?? (opened ? "connection to Obsidian closed" : "Obsidian not reachable"));
       };
     }
     scheduleRetry(reason) {
@@ -4648,7 +4648,6 @@
   var parties = loadParties();
   var encounters = loadEncounters();
   var bridge = null;
-  var playerName = "";
   var gmStarted = false;
   var channel = openChannel(onChannel);
   function setStatus(next) {
@@ -4712,9 +4711,9 @@
       setStatus({ error: `could not load bestiary: ${err.message}` });
     }
   }
-  var partiesSupported = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
+  var bridgeHas = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
   async function fetchParties() {
-    if (!partiesSupported()) return;
+    if (!bridgeHas()) return;
     try {
       parties = await bridge.request({ kind: "getParties" });
       saveParties(parties);
@@ -4723,7 +4722,7 @@
     }
   }
   async function partyRequest(req, protocol = 2) {
-    if (!partiesSupported(protocol)) {
+    if (!bridgeHas(protocol)) {
       const what = req.kind === "saveTokenArt" ? "remember party tokens" : "save parties";
       channel.post({
         type: "parties",
@@ -4741,7 +4740,7 @@
     }
   }
   async function fetchEncounters() {
-    if (!partiesSupported(4)) return;
+    if (!bridgeHas(4)) return;
     try {
       encounters = await bridge.request({ kind: "getEncounters" });
       saveEncounters(encounters);
@@ -4750,7 +4749,7 @@
     }
   }
   async function encounterRequest(req) {
-    if (!partiesSupported(4)) {
+    if (!bridgeHas(4)) {
       channel.post({
         type: "encounters",
         payload: encounters,
@@ -4803,8 +4802,7 @@
     }
     const only = items.length === 1 ? items[0] : null;
     if (!only || only.layer !== "CHARACTER" || !search || readPc(only.metadata)) return null;
-    const label = isImage(only) ? only.text?.plainText ?? "" : "";
-    const candidates = nameCandidates({ name: only.name, label });
+    const candidates = nameCandidates({ name: only.name, label: labelOf(only) });
     const pcKeys = new Set((parties?.pcs ?? []).map(matchKey));
     if (candidates.some((c) => pcKeys.has(matchKey(c)))) return null;
     for (const candidate of candidates) {
@@ -4908,7 +4906,7 @@
   function startGm() {
     if (gmStarted) return;
     gmStarted = true;
-    bridge = new BridgeClient(getPort, () => playerName, {
+    bridge = new BridgeClient(getPort, {
       onConnecting: () => setStatus({ state: "connecting", error: void 0 }),
       onConnected: (welcome) => {
         setStatus({
@@ -4941,7 +4939,6 @@
     queueCombatUpdate();
   }
   lib_default.onReady(async () => {
-    playerName = await lib_default.player.getName();
     await createMenu();
     if (await lib_default.player.getRole() === "GM") startGm();
     else setStatus({ state: "player" });

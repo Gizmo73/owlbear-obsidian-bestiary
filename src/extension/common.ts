@@ -98,6 +98,10 @@ export function readOrder(metadata: Record<string, unknown>): PublicOrder | null
   return (metadata[ORDER_KEY] as PublicOrder | undefined) ?? null;
 }
 
+/** Escape text for innerHTML. */
+export const esc = (s: string) =>
+  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
 /** The text on an image token's name plate ("" if it has none or isn't an image). */
 export const labelOf = (item: Item): string => (isImage(item) ? (item.text?.plainText ?? "") : "");
 
@@ -146,6 +150,7 @@ const INDEX_KEY = "obsidian-bestiary:index";
 const PORT_KEY = "obsidian-bestiary:port";
 const PARTIES_KEY = "obsidian-bestiary:parties";
 const ENCOUNTERS_KEY = "obsidian-bestiary:encounters";
+const LAST_PARTY_KEY = "obsidian-bestiary:last-party";
 
 export function loadEncounters(): EncountersPayload | null {
   try {
@@ -163,7 +168,6 @@ export function saveEncounters(payload: EncountersPayload) {
     /* ignore */
   }
 }
-const LAST_PARTY_KEY = "obsidian-bestiary:last-party";
 
 export function loadParties(): PartiesPayload | null {
   try {

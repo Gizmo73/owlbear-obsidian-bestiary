@@ -1,4 +1,4 @@
-// Local HTTP + WebSocket server the Owlbear extension connects to.
+// Local WebSocket server the Owlbear extension connects to (HTTP is only used to upgrade).
 // Kept free of any `obsidian` import so it can be exercised from plain Node.
 
 import http from "node:http";
@@ -6,7 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 
 export interface BridgeServerOptions {
   port: number;
-  /** Origins (scheme://host:port) allowed to call /ping and open the socket. */
+  /** Origins (scheme://host:port) allowed to open the socket. */
   allowedOrigins: string[];
   version: string;
   onMessage: (msg: Record<string, unknown>, reply: (msg: unknown) => void) => void | Promise<void>;
@@ -25,39 +25,9 @@ export function startBridgeServer(opts: BridgeServerOptions): BridgeServer {
   const clients = new Set<WebSocket>();
 
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", `http://127.0.0.1:${opts.port}`);
-    const origin = req.headers.origin;
-
     // DNS-rebinding guard: only answer requests addressed to the loopback host.
     if (!validHosts.has(req.headers.host ?? "")) {
       res.writeHead(421).end("wrong host");
-      return;
-    }
-
-    if (url.pathname === "/ping") {
-      if (origin && !opts.allowedOrigins.includes(origin)) {
-        opts.onLog(`rejected /ping from origin ${origin}`);
-        res.writeHead(403).end("origin not allowed");
-        return;
-      }
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-        "Access-Control-Allow-Private-Network": "true",
-      };
-      if (origin) {
-        headers["Access-Control-Allow-Origin"] = origin;
-        headers["Vary"] = "Origin";
-      }
-      if (req.method === "OPTIONS") {
-        headers["Access-Control-Allow-Methods"] = "GET";
-        headers["Access-Control-Allow-Headers"] = "*";
-        res.writeHead(204, headers).end();
-        return;
-      }
-      res.writeHead(200, headers).end(
-        JSON.stringify({ ok: true, plugin: "owlbear-bestiary-bridge", version: opts.version }),
-      );
       return;
     }
 

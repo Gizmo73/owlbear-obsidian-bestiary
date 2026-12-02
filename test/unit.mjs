@@ -54,8 +54,8 @@ eq("max keeps damage taken", S.applyHp(st, { kind: "max", amount: 30 }), { hp: 2
 eq("bands", [S.hpBand({ hp: 11, maxHp: 20 }), S.hpBand({ hp: 10, maxHp: 20 }), S.hpBand({ hp: 0, maxHp: 20 })], ["healthy", "bloodied", "down"]);
 
 // ------------------------------------------------------------ index entries
-eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "17 (chain shirt)", stats: [10, 14, 10, 10, 8, 10], cr: 1, type: "humanoid" }), {
-  name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1", type: "humanoid",
+eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "17 (chain shirt)", stats: [10, 14, 10, 10, 8, 10], cr: 1 }), {
+  name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1",
 });
 eq("fractional CR + explicit initiative", S.toEntry({ name: "X", hp: 5, ac: 10, stats: [10, 18], cr: 0.125, initiative: "+7" }).cr + "/" + S.toEntry({ name: "X", stats: [10, 18], initiative: "+7" }).init, "1/8/7");
 eq("players skipped", S.toEntry({ name: "Berald", player: true }), null);
@@ -169,7 +169,7 @@ eq("all 7 saved encounters, stable ids", imp.encounters.map((e) => e.id).length 
 const vault = join(root, "..", "campaign-master", "Campaign", "Statblocks");
 if (existsSync(vault)) {
   const names = (await readdir(vault)).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3));
-  const search = new S.BestiarySearch(names.map((name) => ({ name, hp: 1, ac: 10, init: 0, cr: "1", type: "" })));
+  const search = new S.BestiarySearch(names.map((name) => ({ name, hp: 1, ac: 10, init: 0, cr: "1" })));
   const top = (q) => search.search(q, 3).map((e) => e.name)[0];
   eq(`"Kuo Toa" finds Kuo-Toa (${names.length} vault creatures)`, top("Kuo Toa"), "Kuo-Toa");
   eq('"ghoul" finds Ghoul', top("ghoul"), "Ghoul");
