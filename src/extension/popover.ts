@@ -33,6 +33,7 @@ import {
   esc,
   getLastParty,
   getPort,
+  getUseMaxHp,
   labelOf,
   loadEncounters,
   loadIndex,
@@ -44,6 +45,7 @@ import {
   readPc,
   setLastParty,
   setPort,
+  setUseMaxHp,
   type BridgeStatus,
   type ChannelMessage,
 } from "./common";
@@ -74,6 +76,8 @@ let encounterNotice = "";
 let insertingEncounter = false;
 let confirmRemove = false;
 let hpError = "";
+/** The Connection section stays open across redraws. */
+let connOpen = false;
 
 const ICON = {
   eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
@@ -506,6 +510,9 @@ function gmHtml(): string {
     }
     ${partyNotice ? `<div class="notice">${esc(partyNotice)}</div>` : ""}
     ${encounterHtml()}
+    <label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${
+      getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""
+    }</label>
     <div class="section">Initiative</div>
     <div class="bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
@@ -520,7 +527,7 @@ function gmHtml(): string {
         ? `<ol class="order">${list.map(rowHtml).join("")}</ol>`
         : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or pick a party to build the order.</p>`
     }
-    <details class="conn-details">
+    <details class="conn-details" ${connOpen ? "open" : ""}>
       <summary>Connection</summary>
       <p class="help">${
         s?.state === "connected"
@@ -638,6 +645,8 @@ function wireGm() {
     channel.post({ type: "save-party", name, members });
   });
 
+  document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => (connOpen = (e.target as HTMLDetailsElement).open));
+  document.getElementById("max-hp")?.addEventListener("change", (e) => setUseMaxHp((e.target as HTMLInputElement).checked));
   on("roll", () => void rollMissing());
   on("reroll-all", () => void rerollMonsters());
   on("next", () => void move(1));
@@ -687,6 +696,9 @@ function wireGm() {
     li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
     li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
     li.querySelector(".chip")?.addEventListener("click", () => {
+      // Damage goes in with the statblock open: resistances and immunities are right there.
+      const creature = readCreature(items.find((i) => i.id === entry.tokens[0]?.id)?.metadata ?? {});
+      if (creature) channel.post({ type: "show", name: creature.name });
       editingHp = entry.id;
       hpError = "";
       render();

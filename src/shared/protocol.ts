@@ -5,8 +5,8 @@
 import type { BestiaryEntry } from "./bestiary";
 import type { StagedEncounter } from "./encounter";
 
-export const PROTOCOL_VERSION = 4;
-/** Oldest plugin protocol the extension still works with (parties need 2, saved party tokens 3, encounters 4). */
+export const PROTOCOL_VERSION = 5;
+/** Oldest plugin protocol the extension still works with (parties need 2, saved party tokens 3, encounters 4, creature sizes and max HP 5). */
 export const MIN_PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 27190;
 

@@ -4035,6 +4035,18 @@
     return { init: rollMissing(cleared, keep(state2.init), d20), tiebreak: keep(state2.tiebreak ?? {}) };
   }
 
+  // src/shared/tokensize.ts
+  function footprint(art) {
+    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
+  }
+  function fitToSquares(art, squares) {
+    const have = footprint(art);
+    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
+    const factor = squares / have;
+    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
+  }
+  var sitsOnCorners = (squares) => squares % 2 === 0;
+
   // src/shared/protocol.ts
   var DEFAULT_PORT = 27190;
 
@@ -4099,7 +4111,7 @@
     return out;
   }
   function creatureFromEntry(entry) {
-    const max = entry.hp ?? 1;
+    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
     return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
@@ -4143,6 +4155,20 @@
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
+    }
+  }
+  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
+  function getUseMaxHp() {
+    try {
+      return localStorage.getItem(MAX_HP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function setUseMaxHp(on) {
+    try {
+      localStorage.setItem(MAX_HP_KEY, on ? "1" : "0");
+    } catch {
     }
   }
   function getPort() {
@@ -4198,7 +4224,8 @@
     if (!placeable.length) return result;
     const dpi = await lib_default.scene.grid.getDpi();
     const centre = await viewCentre();
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(art[r.key])));
+    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
     const rowHeights = sizes.map((s) => Math.max(dpi, s));
     const total = rowHeights.reduce((a, b) => a + b, 0);
     let y = centre.y - total / 2;
@@ -4211,7 +4238,8 @@
       const numbers = entry ? nextNumbers(usedNumbers(items2, entry.name), spec.count) : [];
       for (let k = 0; k < spec.count; k++) {
         const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY });
+        const corners = sitsOnCorners(entry?.size ?? 1);
+        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
         let metadata = {};
         if (entry) {
           const base = creatureFromEntry(entry);
@@ -4226,7 +4254,7 @@
           };
           metadata = { [TOKEN_KEY]: clean(creature) };
         }
-        const token = buildToken(art[key], position, metadata, !opts.hidden);
+        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
         if (entry) linkedIds.push(token.id);
         tokens.push(token);
       }
@@ -4359,6 +4387,7 @@
   var insertingEncounter = false;
   var confirmRemove = false;
   var hpError = "";
+  var connOpen = false;
   var ICON = {
     eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
     eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
@@ -4696,6 +4725,7 @@
     </div>` : ""}
     ${partyNotice ? `<div class="notice">${esc(partyNotice)}</div>` : ""}
     ${encounterHtml()}
+    <label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>
     <div class="section">Initiative</div>
     <div class="bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
@@ -4706,7 +4736,7 @@
     </div>
     ${hpError ? `<div class="error">${esc(hpError)}</div>` : ""}
     ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or pick a party to build the order.</p>`}
-    <details class="conn-details">
+    <details class="conn-details" ${connOpen ? "open" : ""}>
       <summary>Connection</summary>
       <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
       <div class="bar">
@@ -4801,6 +4831,8 @@
       savingParty = { name, members };
       channel.post({ type: "save-party", name, members });
     });
+    document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => connOpen = e.target.open);
+    document.getElementById("max-hp")?.addEventListener("change", (e) => setUseMaxHp(e.target.checked));
     on("roll", () => void rollMissing2());
     on("reroll-all", () => void rerollMonsters2());
     on("next", () => void move(1));
@@ -4849,6 +4881,8 @@
       li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
       li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
       li.querySelector(".chip")?.addEventListener("click", () => {
+        const creature = readCreature(items.find((i) => i.id === entry.tokens[0]?.id)?.metadata ?? {});
+        if (creature) channel.post({ type: "show", name: creature.name });
         editingHp = entry.id;
         hpError = "";
         render();

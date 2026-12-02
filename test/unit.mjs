@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts";`,
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -55,8 +55,18 @@ eq("bands", [S.hpBand({ hp: 11, maxHp: 20 }), S.hpBand({ hp: 10, maxHp: 20 }), S
 
 // ------------------------------------------------------------ index entries
 eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "17 (chain shirt)", stats: [10, 14, 10, 10, 8, 10], cr: 1 }), {
-  name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1",
+  name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1", size: 1, maxHp: null,
 });
+eq("sizes in squares across", ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Large beast", "", undefined, "Colossal"].map(S.sizeSquares), [1, 1, 1, 2, 3, 4, 2, 1, 1, 1]);
+eq("max HP from hit dice: modifier worked out from the average, or written out", [
+  S.maxHpFrom("13d8", 110), S.maxHpFrom("2d6", 7), S.maxHpFrom("8d10 + 40", 84), S.maxHpFrom("4d8 - 4", 14), S.maxHpFrom("", 10), S.maxHpFrom(undefined, 10), S.maxHpFrom("1d6", null),
+], [13 * 8 + (110 - Math.floor((13 * 9) / 2)), 12, 120, 28, null, null, 6]);
+eq("a creature's entry carries size and max HP", S.toEntry({ name: "Ogre", hp: 59, ac: 11, cr: 2, size: "Large", hit_dice: "7d10" }), { name: "Ogre", hp: 59, ac: 11, init: 0, cr: "2", size: 2, maxHp: 59 - Math.floor((7 * 11) / 2) + 70 });
+const art = (width, scale) => ({ image: { width }, grid: { dpi: 300 }, scale: { x: scale, y: scale } });
+eq("fitToSquares: Large scales an unscaled token to 2×2, leaves an already 2×2 one alone, never touches 1-square sizes", [
+  S.fitToSquares(art(300, 1), 2).scale, S.fitToSquares(art(300, 2), 2).scale, S.fitToSquares(art(600, 1), 2).scale, S.fitToSquares(art(300, 1), 1).scale, S.fitToSquares(art(300, 1), 3).scale,
+], [{ x: 2, y: 2 }, { x: 2, y: 2 }, { x: 1, y: 1 }, { x: 1, y: 1 }, { x: 3, y: 3 }]);
+eq("even sizes sit on corners", [1, 2, 3, 4].map(S.sitsOnCorners), [false, true, false, true]);
 eq("fractional CR + explicit initiative", S.toEntry({ name: "X", hp: 5, ac: 10, stats: [10, 18], cr: 0.125, initiative: "+7" }).cr + "/" + S.toEntry({ name: "X", stats: [10, 18], initiative: "+7" }).init, "1/8/7");
 eq("players skipped", S.toEntry({ name: "Berald", player: true }), null);
 

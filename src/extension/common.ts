@@ -133,7 +133,8 @@ export function usedNumbers(items: Item[], creature: string, except: Set<string>
 }
 
 export function creatureFromEntry(entry: BestiaryEntry): TokenCreature {
-  const max = entry.hp ?? 1;
+  // "Max HP" starts creatures on their highest possible HP (when the statblock has hit dice).
+  const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
   return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
 }
 
@@ -217,6 +218,25 @@ export function saveIndex(index: CachedIndex) {
     localStorage.setItem(INDEX_KEY, JSON.stringify(index));
   } catch {
     /* storage unavailable: the background keeps it in memory */
+  }
+}
+
+const MAX_HP_KEY = "obsidian-bestiary:max-hp";
+
+/** Whether new creatures start at their maximum HP instead of the average. */
+export function getUseMaxHp(): boolean {
+  try {
+    return localStorage.getItem(MAX_HP_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setUseMaxHp(on: boolean) {
+  try {
+    localStorage.setItem(MAX_HP_KEY, on ? "1" : "0");
+  } catch {
+    /* ignore */
   }
 }
 

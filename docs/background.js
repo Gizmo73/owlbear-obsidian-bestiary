@@ -4305,7 +4305,7 @@
     return out;
   }
   function creatureFromEntry(entry) {
-    const max = entry.hp ?? 1;
+    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
     return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
@@ -4352,6 +4352,14 @@
     try {
       localStorage.setItem(INDEX_KEY, JSON.stringify(index2));
     } catch {
+    }
+  }
+  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
+  function getUseMaxHp() {
+    try {
+      return localStorage.getItem(MAX_HP_KEY) === "1";
+    } catch {
+      return false;
     }
   }
   function getPort() {
@@ -4572,6 +4580,18 @@
     return b.build();
   }
 
+  // src/shared/tokensize.ts
+  function footprint(art) {
+    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
+  }
+  function fitToSquares(art, squares) {
+    const have = footprint(art);
+    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
+    const factor = squares / have;
+    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
+  }
+  var sitsOnCorners = (squares) => squares % 2 === 0;
+
   // src/extension/insert.ts
   async function insertCreatures(specs, opts) {
     const result = { placed: [], skipped: [], ids: [] };
@@ -4602,7 +4622,8 @@
     if (!placeable.length) return result;
     const dpi = await lib_default.scene.grid.getDpi();
     const centre = await viewCentre();
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(art[r.key])));
+    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
     const rowHeights = sizes.map((s) => Math.max(dpi, s));
     const total = rowHeights.reduce((a, b) => a + b, 0);
     let y = centre.y - total / 2;
@@ -4615,7 +4636,8 @@
       const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
       for (let k = 0; k < spec.count; k++) {
         const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY });
+        const corners = sitsOnCorners(entry?.size ?? 1);
+        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
         let metadata = {};
         if (entry) {
           const base = creatureFromEntry(entry);
@@ -4630,7 +4652,7 @@
           };
           metadata = { [TOKEN_KEY]: clean(creature) };
         }
-        const token = buildToken(art[key], position, metadata, !opts.hidden);
+        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
         if (entry) linkedIds.push(token.id);
         tokens.push(token);
       }

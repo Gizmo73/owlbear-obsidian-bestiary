@@ -3698,7 +3698,7 @@
     return out;
   }
   function creatureFromEntry(entry) {
-    const max = entry.hp ?? 1;
+    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
     return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
@@ -3717,6 +3717,14 @@
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
+    }
+  }
+  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
+  function getUseMaxHp() {
+    try {
+      return localStorage.getItem(MAX_HP_KEY) === "1";
+    } catch {
+      return false;
     }
   }
   function openChannel(onMessage) {

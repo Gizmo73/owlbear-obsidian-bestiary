@@ -9,6 +9,7 @@ import type { TokenArt } from "../shared/protocol";
 import type { BestiarySearch } from "../shared/search";
 import { nextNumbers, tokenEntryId } from "../shared/turns";
 import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
+import { fitToSquares, sitsOnCorners } from "../shared/tokensize";
 import { COMBAT_KEY, TOKEN_KEY, clean, creatureFromEntry, readCombat, readCreature, usedNumbers, type TokenCreature } from "./common";
 
 export interface InsertOptions {
@@ -69,7 +70,9 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
   // One row per creature, the block centred on the view, snapped to the grid.
   const dpi = await OBR.scene.grid.getDpi();
   const centre = await viewCentre();
-  const sizes = await Promise.all(placeable.map((r) => tokenSize(art[r.key])));
+  // Large and bigger creatures get a token covering 2×2, 3×3, ... squares (unless it already does).
+  const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+  const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key)!)));
   const rowHeights = sizes.map((s) => Math.max(dpi, s));
   const total = rowHeights.reduce((a, b) => a + b, 0);
   let y = centre.y - total / 2;
@@ -83,7 +86,9 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
     const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
     for (let k = 0; k < spec.count; k++) {
       const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-      const position = await OBR.scene.grid.snapPosition({ x, y: rowY });
+      // Even-sized tokens sit on grid corners, odd-sized ones in the middle of a square.
+      const corners = sitsOnCorners(entry?.size ?? 1);
+      const position = await OBR.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
       let metadata: Record<string, unknown> = {};
       if (entry) {
         const base = creatureFromEntry(entry);
@@ -98,7 +103,7 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
         };
         metadata = { [TOKEN_KEY]: clean(creature) };
       }
-      const token = buildToken(art[key], position, metadata, !opts.hidden);
+      const token = buildToken(fitted.get(key)!, position, metadata, !opts.hidden);
       if (entry) linkedIds.push(token.id);
       tokens.push(token);
     }

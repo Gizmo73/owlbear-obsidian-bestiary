@@ -45,7 +45,8 @@ Two parts work together:
   (d20 + Dex), so Goblin 1, 2 and 3 act back to back. A goblin added mid-fight joins their roll.
   *Reroll* rolls again for every monster and keeps the PCs' rolls. Type the PCs' rolls; any number can be edited. Ties go to monsters, but rows on the same
   initiative get small up/down arrows to put them in any order (players' list follows).
-- Click a monster's HP in the panel to damage or heal it: `7`, `+5`, `=20` or `max 30`.
+- Click a monster's HP in the panel to damage or heal it: `7`, `+5`, `=20` or `max 30`. Its
+  statblock opens in the Creature pane at the same time, so resistances and immunities are in view.
 - *Start* / *Next* / *Previous*: the active token gets a gold ring (only you see it), is
   selected so you can move it straight away, and its statblock opens in the Creature pane.
   Rounds are counted. Clicking a row's name selects its token too.
@@ -76,6 +77,15 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   image is saved in your vault after that. Creatures not in your bestiary are placed
   as unlinked tokens. The bin button removes an encounter from the list (click twice); otherwise
   it stays for reuse.
+- **Sizes:** Large creatures get a 2×2 token, Huge 3×3 and Gargantuan 4×4 (from the statblock's
+  size). A token already that size, e.g. one you scaled in Owlbear's asset panel, is left alone.
+  Even-sized tokens sit on grid corners and odd-sized ones in the middle of a square. Tiny, Small and
+  Medium keep whatever scale the image has.
+- **Max HP** checkbox (panel): new creatures start on their highest possible HP (all hit dice at their
+  maximum, from the statblock's hit dice) instead of the average. It applies to encounter inserts,
+  *Add to Owlbear* and linking tokens from the right-click menu; creatures without hit dice keep their
+  average. A `Goblin, 10`-style HP in an encounter block still wins. Sizes and Max HP need the
+  updated Owlbear Bestiary Bridge plugin.
 - **Add to Owlbear** button on statblocks (see Install): drops one hidden, linked token of that
   creature into the current scene, handy for reinforcements.
 

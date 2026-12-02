@@ -100,4 +100,6 @@ details.conn-details { margin-top: 10px; border-top: 1px solid var(--line); padd
 summary { cursor: pointer; color: var(--obr-text-2); font-size: 12px; }
 label { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 12px; }
 label input { width: 100px; }
+label.opt { margin: 6px 0; }
+label.opt input { width: auto; }
 #results li.pc .meta { color: var(--obr-primary); }

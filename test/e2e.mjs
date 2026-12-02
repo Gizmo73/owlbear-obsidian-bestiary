@@ -39,9 +39,9 @@ const check = (name, ok, extra = "") => {
 
 // ------------------------------------------------------------ fake plugin
 const fixtures = [
-  { name: "Goblin", hp: 7, ac: 15, stats: [8, 14, 10, 10, 8, 8], cr: "1/4" },
+  { name: "Goblin", hp: 7, ac: 15, stats: [8, 14, 10, 10, 8, 8], cr: "1/4", hit_dice: "2d6" },
   { name: "Goblin Boss", hp: "21 (6d6)", ac: "17 (chain shirt)", stats: [10, 14, 10, 10, 8, 10], cr: 1 },
-  { name: "Hobgoblin", hp: 11, ac: 18, stats: [13, 12, 12, 10, 10, 9], cr: 0.5 },
+  { name: "Hobgoblin", hp: 11, ac: 18, stats: [13, 12, 12, 10, 10, 9], cr: 0.5, size: "Large" },
   { name: "Kuo-Toa", hp: 18, ac: 13, stats: [13, 10, 11, 11, 10, 8], cr: 0.25 },
   { name: "Kuo-Toa Whip", hp: 65, ac: 11, stats: [14, 10, 14, 12, 14, 11], cr: 1 },
   { name: "Adult Red Dragon", hp: 256, ac: 19, stats: [27, 10, 25, 16, 13, 21], cr: 17 },
@@ -391,6 +391,12 @@ const panelHp = async (id, text) => {
   await P().locator(`li[data-id='${id}'] .hp-input`).press("Enter");
   await page.waitForTimeout(300);
 };
+await page.waitForTimeout(1100); // the background page ignores repeat opens of one creature within a second
+const shownBeforeChip = shown.length;
+await P().locator("li[data-id='t:g1'] .chip").click();
+await page.waitForTimeout(300);
+check("clicking a monster's HP opens its statblock", shown.length === shownBeforeChip + 1 && shown.at(-1) === "Goblin", shown.slice(shownBeforeChip).join(","));
+await P().locator("li[data-id='t:g1'] .hp-input").press("Escape");
 await panelHp("t:g1", "4");
 check("panel: '4' damages just Goblin 1", (await tokenHp("g1")) === 3 && (await tokenHp("g2")) === 7);
 await panelHp("t:g1", "+2");
@@ -573,6 +579,8 @@ check("block's HP override used", hob?.metadata["com.gizmo73.obsidian-bestiary/c
 const beast = (await byImage("Strange Thing"))[0];
 check("creature not in the bestiary placed hidden and unlinked", beast && !beast.metadata["com.gizmo73.obsidian-bestiary/creature"] && beast.visible === false);
 const ys = [...new Set([...newGoblins, hob, beast].map((i) => i.position.y))];
+const snaps = await page.evaluate(() => host.state.snapCalls ?? []);
+check("a Large creature's token covers 2×2 squares, on grid corners; Medium ones sit in the middle of a square", hob.scale.x === 2 && hob.scale.y === 2 && hob.position.x % 150 === 0 && hob.position.y % 150 === 0 && newGoblins.every((g) => g.scale.x === 1 && g.position.x % 150 === 75 && g.position.y % 150 === 75), JSON.stringify({ scale: hob.scale, pos: hob.position, snaps: snaps.slice(0, 5) }));
 check("one row per creature at the view centre", ys.length === 3 && new Set(newGoblins.map((g) => g.position.y)).size === 1, JSON.stringify(ys));
 check("token images saved to the vault per creature", JSON.stringify(Object.keys(creatureArt).sort()) === '["Goblin","Hobgoblin","Mystery Beast"]');
 const encNotice = await P().locator(".notice").last().innerText();
@@ -598,12 +606,15 @@ const optsAfter = await P().locator("#encounter option").allTextContents();
 check("second click removes it from the list", staged.length === 1 && JSON.stringify(optsAfter) === '["Orcs and Giant"]', JSON.stringify({ staged: staged.length, optsAfter }));
 
 // "Add to Owlbear" from a statblock in Obsidian
+await P().locator("#max-hp").check(); // Goblin 2d6 -> 12 instead of the average 7
 const goblinCount = (await goblinsOnMap()).length;
 server.broadcast({ push: "addCreature", name: "Goblin" });
 await page.waitForTimeout(700);
 const all = await goblinsOnMap();
 const added = all.filter((g) => !newGoblins.some((n) => n.id === g.id)).at(-1);
 check("Add to Owlbear: one hidden, linked, numbered goblin from the saved image", all.length === goblinCount + 1 && added.visible === false && added.image?.url?.endsWith("/Goblin Token.png") && added.metadata["com.gizmo73.obsidian-bestiary/creature"].n === Math.max(...all.map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n)));
+check("Max HP: the new goblin starts on its highest possible HP", added.metadata["com.gizmo73.obsidian-bestiary/creature"].hp === 12 && added.metadata["com.gizmo73.obsidian-bestiary/creature"].maxHp === 12, JSON.stringify(added.metadata["com.gizmo73.obsidian-bestiary/creature"]));
+await P().locator("#max-hp").uncheck();
 check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page.evaluate(() => host.state.notifications.at(-1)?.message)) ?? ""));
 
 // ------------------------------------------------------------ a failed handshake retries by itself

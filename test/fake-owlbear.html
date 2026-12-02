@@ -101,7 +101,11 @@
     // The test viewport is unscaled with its origin at (0, 0): screen point = scene point.
     OBR_VIEWPORT_INVERSE_TRANSFORM_POINT: (d) => ({ point: d.point }),
     // Snap to grid-cell centres (150 dpi).
-    OBR_SCENE_GRID_SNAP_POSITION: (d) => ({ position: { x: Math.floor(d.position.x / 150) * 150 + 75, y: Math.floor(d.position.y / 150) * 150 + 75 } }),
+    OBR_SCENE_GRID_SNAP_POSITION: (d) => {
+      (state.snapCalls ??= []).push({ corners: d.useCorners, center: d.useCenter });
+      const snap = (v) => (d.useCorners && d.useCenter === false ? Math.round(v / 150) * 150 : Math.floor(v / 150) * 150 + 75);
+      return { position: { x: snap(d.position.x), y: snap(d.position.y) } };
+    },
     OBR_SCENE_ITEMS_ADD_ITEMS: (d) => {
       for (const i of d.items) assertCleanMetadata("addItems", i.metadata);
       state.items.push(...clone(d.items));
