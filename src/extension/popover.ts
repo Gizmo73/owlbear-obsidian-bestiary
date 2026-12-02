@@ -14,7 +14,6 @@ import { applyHp, hpBand, parseHpInput } from "../shared/hp";
 import {
   EMPTY_COMBAT,
   buildEntries,
-  displayName,
   rollD20,
   moveInTie,
   rollMissing as rollMissingInit,
@@ -446,7 +445,7 @@ function rowHtml(e: Entry, index: number, all: Entry[]): string {
     <li class="${cls}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="–" aria-label="Initiative for ${esc(e.name)}">
       ${tie}
-      <button class="name" type="button" title="Select on the map">${esc(displayName(e))}</button>
+      <button class="name" type="button" title="Select on the map">${esc(e.name)}</button>
       ${hps}
       ${e.kind === "monster" ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : `<span class="icon-spacer"></span>`}
       <button class="icon hold" type="button" title="${

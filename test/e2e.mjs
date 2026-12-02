@@ -180,7 +180,7 @@ check("both goblins linked with their own HP, numbered 1 and 2", meta.length ===
 check("assigning opens the creature in Obsidian", shown.at(-1) === "Goblin");
 const plate = (id) => page.evaluate((i) => host.state.items.find((x) => x.id === i)?.text?.plainText, id);
 await page.waitForTimeout(300);
-check("players' name plates get the number: Goblin 1, Goblin 2", (await plate("g1")) === "Goblin 1" && (await plate("g2")) === "Goblin 2", `${await plate("g1")} / ${await plate("g2")}`);
+check("players' name plates get just the number (no bestiary name): #1, #2", (await plate("g1")) === "#1" && (await plate("g2")) === "#2", `${await plate("g1")} / ${await plate("g2")}`);
 
 // 5. HP maths from the menu, applied to the whole selection
 const hpOf = () => page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.metadata["com.gizmo73.obsidian-bestiary/creature"]?.hp));
@@ -297,7 +297,7 @@ await P().locator("li[data-id='p:dogg'] .move-up").click();
 await page.waitForTimeout(300);
 r = await rows();
 check("Dogg moved up past both goblins on 13", JSON.stringify(r.map((x) => x.id)) === '["p:berald","p:dogg","t:g1","t:g2","t:kuo"]', r.map((x) => x.id).join(","));
-check("players' list follows the hand-made order", JSON.stringify((await sceneMeta("order")).entries.map((e) => e.name)) === '["Berald","Dogg","Goblin 1","Goblin 2","Kuo-Toa"]', JSON.stringify((await sceneMeta("order")).entries.map((e) => e.name)));
+check("players' list follows the hand-made order", JSON.stringify((await sceneMeta("order")).entries.map((e) => e.name)) === '["Berald","Dogg","#1","#2","Creature"]', JSON.stringify((await sceneMeta("order")).entries.map((e) => e.name)));
 await P().locator("li[data-id='p:dogg'] .move-down").click();
 await page.waitForTimeout(250);
 await P().locator("li[data-id='p:dogg'] .move-down").click();
@@ -377,7 +377,7 @@ check("player order: names only, no held/downed, active marked", JSON.stringify(
 await P().locator("li[data-id='t:kuo'] .hold").click(); // Kuo-Toa joins the fight
 await page.waitForTimeout(400);
 order = await sceneMeta("order");
-check("panel eye again brings it into the turn order and the players' list", (await kuoVisible()) === true && order.entries.some((e) => e.name === "Kuo-Toa") && !(await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
+check("panel eye again brings it into the turn order and the players' list", (await kuoVisible()) === true && order.entries.some((e) => e.name === "Creature") && !(await rows()).find((x) => x.id === "t:kuo").cls.includes("held"));
 await page.evaluate(() => host.editItems((items) => { items.find((i) => i.id === "kuo").visible = false; })); // hidden with Owlbear's own hide
 await page.waitForTimeout(400);
 order = await sceneMeta("order");
@@ -388,7 +388,7 @@ check("...and it still takes its turn", (await sceneMeta("combat")).turn === "t:
 await page.evaluate(() => host.editItems((items) => { items.find((i) => i.id === "kuo").visible = true; }));
 await page.waitForTimeout(400);
 order = await sceneMeta("order");
-check("unhiding on the map shows it to players again", order.entries.some((e) => e.name === "Kuo-Toa"));
+check("unhiding on the map shows it to players again", order.entries.some((e) => e.name === "Creature"));
 
 // a copy-pasted goblin carries Goblin 1's number; it gets the next free one
 await page.evaluate(() => host.editItems((items) => {
@@ -397,7 +397,7 @@ await page.evaluate(() => host.editItems((items) => {
 }));
 await page.waitForTimeout(500);
 check("copy-pasted token renumbered as Goblin 3", (await page.evaluate(() => host.state.items.find((i) => i.id === "g3").metadata["com.gizmo73.obsidian-bestiary/creature"].n)) === 3 && (await rows()).some((x) => x.name === "Goblin 3"));
-check("...and its name plate says Goblin 3", (await plate("g3")) === "Goblin 3" && (await plate("g1")) === "Goblin 1", await plate("g3"));
+check("...and its name plate says #3", (await plate("g3")) === "#3" && (await plate("g1")) === "#1", await plate("g3"));
 check("a lone creature keeps its plain label", (await plate("kuo")) === "");
 await page.evaluate(() => host.editItems((items) => { items.find((i) => i.id === "g2").text.plainText = "Boss"; }));
 await page.waitForTimeout(400);

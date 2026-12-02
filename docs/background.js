@@ -4010,8 +4010,8 @@
   function monsterName(creature, n, siblings) {
     return siblings > 1 && n ? `${creature} ${n}` : creature;
   }
-  function nameplate(base, creature, n, siblings) {
-    return siblings > 1 && n ? `${base.trim() || creature} ${n}` : base;
+  function nameplate(base, n, siblings) {
+    return siblings > 1 && n ? base.trim() ? `${base.trim()} ${n}` : `#${n}` : base;
   }
   function withoutNumber(label) {
     return label.replace(/\s+\d+$/, "");
@@ -4049,6 +4049,7 @@
       const id = tokenEntryId(t.id);
       const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
+      entry.shown = t.shown;
       entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
@@ -4077,13 +4078,13 @@
     if (a.mod !== b.mod) return b.mod - a.mod;
     return a.name.localeCompare(b.name, void 0, { numeric: true });
   }
-  function displayName(e) {
-    return e.name;
+  function acting(entries) {
+    return entries.filter((e) => e.init !== null && !e.held && !e.down);
   }
   function publicOrder(entries, state) {
     return {
       round: state.round,
-      entries: entries.filter((e) => e.init !== null && !e.held && !e.down).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: displayName(e), active: e.id === state.turn }))
+      entries: acting(entries).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state.turn }))
     };
   }
 
@@ -4271,13 +4272,14 @@
   function readOrder(metadata) {
     return metadata[ORDER_KEY] ?? null;
   }
+  var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
   function combatTokens(items) {
     const monsters = [];
     const pcs = [];
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
         continue;
       }
       const pc = readPc(item.metadata);
@@ -4861,7 +4863,7 @@
       const current2 = item.text?.plainText ?? "";
       const renamed = c.shown !== void 0 && current2 !== c.shown;
       const label = c.label === void 0 ? current2 : renamed ? withoutNumber(current2) : c.label;
-      const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
+      const text = nameplate(label, c.n, siblings.get(c.name) ?? 1);
       if ((text !== current2 || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
     }
     if (!changes.size) return false;

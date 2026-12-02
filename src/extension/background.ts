@@ -320,7 +320,7 @@ async function syncNameplates(items: Item[]): Promise<boolean> {
     const current = item.text?.plainText ?? "";
     const renamed = c.shown !== undefined && current !== c.shown;
     const label = c.label === undefined ? current : renamed ? withoutNumber(current) : c.label;
-    const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
+    const text = nameplate(label, c.n, siblings.get(c.name) ?? 1);
     if ((text !== current || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
   }
   if (!changes.size) return false;

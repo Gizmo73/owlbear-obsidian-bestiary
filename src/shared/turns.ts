@@ -45,6 +45,8 @@ export interface MonsterToken {
   maxHp: number;
   /** Visible to players on the map. */
   visible: boolean;
+  /** The token's name plate as players see it ("Goblin 2", or "" if it has none). */
+  shown?: string;
 }
 
 export interface PcToken {
@@ -73,6 +75,8 @@ export interface Entry {
   down: boolean;
   /** Position set by hand among entries on the same initiative. */
   tie?: number;
+  /** Monsters: what players see on the token's name plate, never the bestiary name. */
+  shown?: string;
   tokens: EntryToken[];
 }
 
@@ -88,11 +92,11 @@ export function monsterName(creature: string, n: number | undefined, siblings: n
 
 /**
  * The name plate players see on a monster token: "Goblin 2" when there are several of the
- * creature, otherwise the token's own label. `base` is the label before numbering; with no
- * label of its own, a numbered token is called by its creature name.
+ * creature, otherwise the token's own label. `base` is the label before numbering. A token
+ * with no label gets just "#2": the bestiary name would give away what it really is.
  */
-export function nameplate(base: string, creature: string, n: number | undefined, siblings: number): string {
-  return siblings > 1 && n ? `${base.trim() || creature} ${n}` : base;
+export function nameplate(base: string, n: number | undefined, siblings: number): string {
+  return siblings > 1 && n ? (base.trim() ? `${base.trim()} ${n}` : `#${n}`) : base;
 }
 
 /** "Goblin 2" -> "Goblin": the label a number was added to. */
@@ -136,6 +140,7 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     const id = tokenEntryId(t.id);
     const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)!), t.mod, group);
     entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
+    entry.shown = t.shown;
     entry.down = t.hp <= 0;
     byId.set(id, entry);
   }
@@ -236,10 +241,6 @@ export function step(entries: Entry[], state: CombatState, dir: 1 | -1): Pick<Co
   return { turn: order[next].id, round };
 }
 
-export function displayName(e: Entry): string {
-  return e.name;
-}
-
 /**
  * Initiative for every monster entry that has none: one d20 per creature, shared by all
  * its tokens. A creature that already has a roll (e.g. Goblin 4 linked mid-fight) joins it.
@@ -256,14 +257,14 @@ export function rollMissing(entries: Entry[], init: Record<string, number>, d20:
   return next;
 }
 
-/** What players see: rolled entries that are in the fight and visible on the map. No HP. */
+/** What players see: rolled entries that are in the fight and visible on the map. No HP, and
+ * monsters go by their token's name plate, never the bestiary name. */
 export function publicOrder(entries: Entry[], state: CombatState): PublicOrder {
   return {
     round: state.round,
-    entries: entries
-      .filter((e) => e.init !== null && !e.held && !e.down)
+    entries: acting(entries)
       .filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible))
-      .map((e) => ({ name: displayName(e), active: e.id === state.turn })),
+      .map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state.turn })),
   };
 }
 

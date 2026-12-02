@@ -3939,6 +3939,7 @@
       const id = tokenEntryId(t.id);
       const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
+      entry.shown = t.shown;
       entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
@@ -4013,9 +4014,6 @@
     }
     return { turn: order2[next].id, round };
   }
-  function displayName(e) {
-    return e.name;
-  }
   function rollMissing(entries2, init, d20) {
     const next = { ...init };
     const groupRoll = /* @__PURE__ */ new Map();
@@ -4069,13 +4067,14 @@
   function readOrder(metadata) {
     return metadata[ORDER_KEY] ?? null;
   }
+  var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
   function combatTokens(items2) {
     const monsters = [];
     const pcs = [];
     for (const item of items2) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
         continue;
       }
       const pc = readPc(item.metadata);
@@ -4633,7 +4632,7 @@
     <li class="${cls}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
       ${tie}
-      <button class="name" type="button" title="Select on the map">${esc(displayName(e))}</button>
+      <button class="name" type="button" title="Select on the map">${esc(e.name)}</button>
       ${hps}
       ${e.kind === "monster" ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : `<span class="icon-spacer"></span>`}
       <button class="icon hold" type="button" title="${e.held ? "Not in the fight yet (skipped, hidden from players' list): click to join" : "In the fight: click to hold back"}">${e.held ? ICON.eyeOff : ICON.eye}</button>

@@ -1,6 +1,6 @@
 // Shared bits for the extension's pages (background, context-menu embed, popover).
 
-import type { Item } from "@owlbear-rodeo/sdk";
+import { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { BestiaryEntry } from "../shared/bestiary";
 import { DEFAULT_PORT, type EncountersPayload, type PartiesPayload, type TokenArt } from "../shared/protocol";
 import { EMPTY_COMBAT, type CombatState, type MonsterToken, type PcToken, type PublicOrder } from "../shared/turns";
@@ -98,6 +98,9 @@ export function readOrder(metadata: Record<string, unknown>): PublicOrder | null
   return (metadata[ORDER_KEY] as PublicOrder | undefined) ?? null;
 }
 
+/** The text on an image token's name plate ("" if it has none or isn't an image). */
+export const labelOf = (item: Item): string => (isImage(item) ? (item.text?.plainText ?? "") : "");
+
 /** Linked monster tokens and PC tokens in the scene, in the shape the turn logic wants. */
 export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: PcToken[] } {
   const monsters: MonsterToken[] = [];
@@ -105,7 +108,7 @@ export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: Pc
   for (const item of items) {
     const c = readCreature(item.metadata);
     if (c) {
-      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible });
+      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
       continue;
     }
     const pc = readPc(item.metadata);

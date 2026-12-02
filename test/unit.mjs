@@ -1,5 +1,5 @@
 // Unit checks for the shared logic, using real data where the repo has it:
-// - creatures saved in Fantasy Statblocks' data.json (the copy in this repo)
+// - creatures saved in Fantasy Statblocks' data.json (test/fixtures)
 // - every creature name in the vault's Campaign/Statblocks folder, if the vault is checked out next to this repo
 import { build } from "esbuild";
 import { createRequire } from "node:module";
@@ -60,7 +60,7 @@ eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "1
 eq("fractional CR + explicit initiative", S.toEntry({ name: "X", hp: 5, ac: 10, stats: [10, 18], cr: 0.125, initiative: "+7" }).cr + "/" + S.toEntry({ name: "X", stats: [10, 18], initiative: "+7" }).init, "1/8/7");
 eq("players skipped", S.toEntry({ name: "Berald", player: true }), null);
 
-const fsData = JSON.parse(await readFile(join(root, "Fantasy Statblocks", "data.json"), "utf8"));
+const fsData = JSON.parse(await readFile(join(root, "test", "fixtures", "fantasy-statblocks.json"), "utf8"));
 const saved = fsData.monsters.map(([, m]) => S.toEntry(m)).filter(Boolean);
 eq(`all ${fsData.monsters.length} saved Fantasy Statblocks creatures index with numeric HP/AC`, saved.every((e) => Number.isInteger(e.hp) && Number.isInteger(e.ac)), true);
 
@@ -95,11 +95,14 @@ eq("0.2.0 per-creature rolls and holds still apply", (() => {
   const e = S.buildEntries([mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "m:goblin": 9 }, held: ["m:goblin"] });
   return e.map((x) => `${x.init}/${x.held}`);
 })(), ["9/true", "9/true"]);
-ents = S.buildEntries([mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2, 10, false)], [], { ...base, turn: "t:g1", round: 1 });
+ents = S.buildEntries([{ ...mon("g1", "Goblin", 1, 2), shown: "Goblin 1" }, { ...mon("g2", "Goblin", 2, 2, 10, false), shown: "Goblin 2" }], [], { ...base, turn: "t:g1", round: 1 });
 eq("public order: no HP, hidden-on-map tokens left out", S.publicOrder(ents, { ...base, turn: "t:g1", round: 1 }), {
   round: 1,
   entries: [{ name: "Goblin 1", active: true }, { name: "Berald", active: false }, { name: "Dogg", active: false }],
 });
+eq("public order: monsters go by their name plate, never the bestiary name",
+  S.publicOrder(S.buildEntries([{ ...mon("m1", "Mimic", 1, 0), shown: "Treasure Chest" }, mon("m2", "Mind Flayer", 1, 0)], [], { ...S.EMPTY_COMBAT, init: { "t:m1": 9, "t:m2": 8 } }), S.EMPTY_COMBAT).entries.map((e) => e.name),
+  ["Treasure Chest", "Creature"]);
 eq("hiding a token on the map doesn't hold it", S.buildEntries([mon("g1", "Goblin", 1, 2, 10, false), mon("g2", "Goblin", 2, 2)], [], S.EMPTY_COMBAT).map((e) => e.held), [false, false]);
 const tieState = { ...S.EMPTY_COMBAT, members: ["Dogg"], init: { "t:g1": 13, "t:g2": 13, "p:dogg": 13, "t:o1": 9 } };
 const tieScene = [mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)];
@@ -116,8 +119,8 @@ eq("can't move past the end of a tie", [S.moveInTie(tied, { ...tieState, tiebrea
 eq("a newcomer on the same roll lines up after the hand-placed ones", S.buildEntries([...tieScene, mon("g3", "Goblin", 3, 2)], [], { ...tieState, init: { ...tieState.init, "t:g3": 13 }, tiebreak: tb }).map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:g3", "t:o1"]);
 eq("Next follows the hand-made order", [1, 2].reduce((st) => ({ ...st, ...S.step(tied, st, 1) }), { ...tieState, tiebreak: tb, round: 1, turn: "p:dogg" }).turn, "t:g2");
 eq("name plates: numbered only when there are several", [
-  S.nameplate("Goblin", "Goblin", 2, 3), S.nameplate("", "Goblin", 2, 3), S.nameplate("Snarl", "Goblin", 1, 2), S.nameplate("Goblin", "Goblin", 1, 1), S.nameplate("", "Goblin", 1, 1),
-], ["Goblin 2", "Goblin 2", "Snarl 1", "Goblin", ""]);
+  S.nameplate("Goblin", 2, 3), S.nameplate("", 2, 3), S.nameplate("Snarl", 1, 2), S.nameplate("Goblin", 1, 1), S.nameplate("", 1, 1),
+], ["Goblin 2", "#2", "Snarl 1", "Goblin", ""]);
 eq("number stripped from a renamed plate", [S.withoutNumber("Boss 2"), S.withoutNumber("Goblin"), S.withoutNumber("Kuo-Toa 12")], ["Boss", "Goblin", "Kuo-Toa"]);
 eq("numbering fills gaps", [S.nextNumbers([1, 3], 2), S.nextNumbers([], 3)], [[2, 4], [1, 2, 3]]);
 eq("numeric sort: Goblin 2 before Goblin 10", S.buildEntries([mon("a", "Goblin", 10, 2), mon("b", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:b": 5 } }).map((e) => e.name), ["Goblin 2", "Goblin 10"]);
@@ -151,8 +154,8 @@ eq("same creature listed twice adds up", S.parseEncounterBlock({ creatures: ["2:
 eq("no name / no creatures is fine", S.parseEncounterBlock(null), { name: undefined, party: undefined, creatures: [] });
 eq("summary", S.summarize([{ name: "Goblin", count: 12 }, { name: "Hobgoblin Iron Chaplain", count: 1 }]), "Goblin ×12, Hobgoblin Iron Chaplain");
 
-// ------------------------------------------------------------ Initiative Tracker import (the copy of its data in this repo)
-const itData = JSON.parse(await readFile(join(root, "Initiative Tracker", "data.json"), "utf8"));
+// ------------------------------------------------------------ Initiative Tracker import (test/fixtures)
+const itData = JSON.parse(await readFile(join(root, "test", "fixtures", "initiative-tracker.json"), "utf8"));
 const imp = S.importInitiativeTracker(itData, 1);
 eq("imports every party and player", [imp.parties.length, imp.players.length], [itData.parties.length, itData.players.filter((p) => p.player !== false).length]);
 eq("LiS party members", imp.parties.find((p) => p.name === "LiS").members, ["Berald", "Dogg", "Malakyr", "Steffan", "Valco", "Ezekiel", "Yorik"]);

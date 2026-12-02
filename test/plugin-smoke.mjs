@@ -48,7 +48,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) failures++;
 };
 
-const itData = await readFile(join(root, "Initiative Tracker", "data.json"), "utf8");
+const itData = await readFile(join(root, "test", "fixtures", "initiative-tracker.json"), "utf8");
 const browser = await chromium.launch();
 const page = await browser.newPage();
 page.on("pageerror", (e) => console.log("pageerror:", e.message));
