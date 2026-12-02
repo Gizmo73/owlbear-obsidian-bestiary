@@ -3943,10 +3943,6 @@
       entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
-    for (const name of state2.members) {
-      const id = pcId(name);
-      if (!byId.has(id)) byId.set(id, make(id, "pc", name, 0));
-    }
     for (const t of pcTokens) {
       const id = pcId(t.pc);
       const entry = byId.get(id) ?? make(id, "pc", t.pc, 0);
@@ -4157,6 +4153,24 @@
       return null;
     }
   }
+  var UNTICKED_KEY = "obsidian-bestiary:unticked-members";
+  function getUnticked(party) {
+    try {
+      const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}");
+      return Array.isArray(all[party]) ? all[party] : [];
+    } catch {
+      return [];
+    }
+  }
+  function setUnticked(party, members) {
+    try {
+      const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}");
+      if (members.length) all[party] = members;
+      else delete all[party];
+      localStorage.setItem(UNTICKED_KEY, JSON.stringify(all));
+    } catch {
+    }
+  }
   var MAX_HP_KEY = "obsidian-bestiary:max-hp";
   function getUseMaxHp() {
     try {
@@ -4206,7 +4220,7 @@
     });
     for (const item of items2) {
       const c = readCreature(item.metadata);
-      if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
     }
     const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
     for (const [i, key] of toPick.entries()) {
@@ -4451,8 +4465,12 @@
     setLastParty(party ? party.name : null);
     await save({ party: party?.name ?? null, members: party?.members ?? [] });
   }
+  function selectedMembers() {
+    const out = new Set(state.party ? getUnticked(state.party) : []);
+    return state.members.filter((m) => !out.has(m));
+  }
   async function insertParty(repick) {
-    const members = state.members;
+    const members = selectedMembers();
     if (!members.length || inserting) return;
     inserting = true;
     partyNotice = "";
@@ -4652,7 +4670,7 @@
   var renderQueued = false;
   function render() {
     const active = document.activeElement;
-    if (active && root.contains(active) && active.tagName === "INPUT") {
+    if (active && root.contains(active) && active.tagName === "INPUT" && active.type !== "checkbox") {
       renderQueued = true;
       return;
     }
@@ -4694,7 +4712,7 @@
     const tie = up || down ? `<span class="tie">${up ? `<button class="icon move-up" type="button" title="Act before ${esc(all[index - 1].name)}">${ICON.up}</button>` : "<span></span>"}${down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"}</span>` : `<span class="tie"></span>`;
     const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : "", e.down ? "down" : ""].filter(Boolean).join(" ");
     const t = e.tokens[0];
-    const hps = e.kind !== "monster" ? `<span class="tag">PC${e.tokens.length ? "" : " \xB7 no token"}</span>` : editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
+    const hps = e.kind !== "monster" ? `<span class="tag">PC</span>` : editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
     return `
     <li class="${cls}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
@@ -4719,9 +4737,12 @@
       ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
     </div>
     ${formOpen ? partyFormHtml() : ""}
-    ${state.members.length ? `<div class="bar">
-      <button id="insert-party" type="button" title="Put the party's tokens on the map, linked" ${inserting ? "disabled" : ""}>Insert party</button>
-      <button id="repick" type="button" title="Choose the party's token images again">Re-pick tokens</button>
+    ${state.members.length ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of Insert party">${state.members.map(
+      (m) => `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`
+    ).join("")}</div>
+    <div class="bar">
+      <button id="insert-party" type="button" title="Put the ticked characters' tokens on the map, linked" ${inserting || !selectedMembers().length ? "disabled" : ""}>Insert party</button>
+      <button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>
     </div>` : ""}
     ${partyNotice ? `<div class="notice">${esc(partyNotice)}</div>` : ""}
     ${encounterHtml()}
@@ -4735,7 +4756,7 @@
       ${started || Object.keys(state.init).length ? `<button id="end" type="button">${confirmEnd ? "End combat?" : "End"}</button>` : ""}
     </div>
     ${hpError ? `<div class="error">${esc(hpError)}</div>` : ""}
-    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or pick a party to build the order.</p>`}
+    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
     <details class="conn-details" ${connOpen ? "open" : ""}>
       <summary>Connection</summary>
       <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
@@ -4769,6 +4790,14 @@
   function wireGm() {
     const on = (id, fn) => document.getElementById(id)?.addEventListener("click", fn);
     document.getElementById("party")?.addEventListener("change", (e) => void choose(e.target.value));
+    document.querySelectorAll("input.pick-member").forEach(
+      (box) => box.addEventListener("change", () => {
+        if (!state.party) return;
+        const ticked = new Set([...document.querySelectorAll("input.pick-member:checked")].map((i) => i.value));
+        setUnticked(state.party, state.members.filter((m) => !ticked.has(m)));
+        for (const id of ["insert-party", "repick"]) document.getElementById(id)?.toggleAttribute("disabled", !ticked.size);
+      })
+    );
     on("insert-party", () => void insertParty(false));
     on("insert-encounter", () => void insertEncounter());
     on("remove-encounter", () => {
@@ -4820,7 +4849,7 @@
     document.getElementById("party-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const name = document.getElementById("party-name").value.trim();
-      const checked = [...document.querySelectorAll(".member input:checked")].map((i) => i.value);
+      const checked = [...document.querySelectorAll("#party-form .member input:checked")].map((i) => i.value);
       const extra = document.getElementById("party-extra").value.split(",").map((s) => s.trim()).filter(Boolean);
       if (!name) {
         partyError = "Give the party a name";

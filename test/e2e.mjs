@@ -236,6 +236,7 @@ await m().locator("#q").fill("hob");
 await m().locator("#q").press("Enter");
 await m().waitForSelector("#hp");
 check("change statblock resets HP to the new creature", JSON.stringify(await hpOf()) === "[11,11]");
+check("a changed token is marked as a stand-in", (await page.evaluate(() => host.state.items.filter((i) => i.id.startsWith("g")).map((i) => i.metadata["com.gizmo73.obsidian-bestiary/creature"].reskin))).every((r) => r === true));
 await m().locator("#unlink").click();
 await page.waitForTimeout(400);
 check("unlink removes link and labels", JSON.stringify(await hpOf()) === "[null,null]" && (await page.evaluate(() => host.state.local.length)) === 0);
@@ -280,6 +281,8 @@ const pcOf = (id) => page.evaluate((i) => host.state.items.find((x) => x.id === 
 await page.evaluate(() => host.addToken("pc1", "Berald token", 450, 600));
 await link(["g1", "g2"], "goblin");
 await link(["kuo"], "kuo toa");
+await page.evaluate(() => host.addToken("pc3", "Dogg token", 550, 600));
+await link(["pc3"], "Dogg");
 await link(["pc1"], "Ber");
 check("PC token linked through the menu search", (await page.evaluate(() => host.state.items.find((i) => i.id === "pc1").metadata["com.gizmo73.obsidian-bestiary/pc"]?.name)) === "Berald");
 
@@ -300,7 +303,8 @@ await page.waitForTimeout(300);
 await P().waitForSelector("#party option[value='LiS']", { state: "attached" });
 await P().locator("#party").selectOption("LiS");
 await page.waitForTimeout(300);
-check("choosing a party puts its PCs in the order", JSON.stringify((await sceneMeta("combat")).members) === '["Berald","Dogg"]');
+check("choosing a party selects its members", JSON.stringify((await sceneMeta("combat")).members) === '["Berald","Dogg"]');
+check("each member gets a ticked checkbox", (await P().locator(".pick-member:checked").count()) === 2);
 let r = await rows();
 check("order lists each token and the PCs", JSON.stringify(r.map((x) => x.name).sort()) === JSON.stringify(["Berald", "Dogg", "Goblin 1", "Goblin 2", "Kuo-Toa"]), r.map((x) => x.name).join(", "));
 
@@ -369,7 +373,7 @@ check("Next: then Goblin 2", c.turn === "t:g2" && JSON.stringify(await page.eval
 await P().locator("#next").click();
 await page.waitForTimeout(300);
 c = await sceneMeta("combat");
-check("Next: Dogg (held Kuo-Toa will be skipped after him)", c.turn === "p:dogg" && JSON.stringify(await ringsOn()) === "[]");
+check("Next: Dogg (held Kuo-Toa will be skipped after him)", c.turn === "p:dogg" && JSON.stringify(await ringsOn()) === '["pc3"]', JSON.stringify(await ringsOn()));
 await P().locator("#next").click();
 await page.waitForTimeout(300);
 c = await sceneMeta("combat");
@@ -453,11 +457,11 @@ check("renaming a numbered token keeps the number on the new name", (await plate
 // make a party in Owlbear (saved by the plugin)
 await P().locator("#new-party").click();
 await P().locator("#party-name").fill("Skirmish");
-await P().locator(".member input[value='Malakyr']").check();
+await P().locator("#party-form .member input[value='Malakyr']").check();
 await P().locator("#party-extra").fill("Zed");
 await P().locator("#party-form button[type=submit]").click();
 await page.waitForTimeout(500);
-check("new party saved through the plugin and applied", JSON.stringify(ownParties) === '[{"name":"Skirmish","members":["Malakyr","Zed"]}]' && (await sceneMeta("combat")).party === "Skirmish");
+check("new party saved through the plugin and applied", JSON.stringify(ownParties) === '[{"name":"Skirmish","members":["Malakyr","Zed"]}]' && (await sceneMeta("combat")).party === "Skirmish", JSON.stringify([ownParties, (await sceneMeta("combat")).party]));
 check("panel lists it with the other parties, with Edit", (await P().locator("#party option").allTextContents()).includes("Skirmish") && (await P().locator("#edit-party").count()) === 1);
 
 // an update from Obsidian must not wipe a half-typed party form
@@ -491,6 +495,14 @@ const asset = (name) => ({
   type: "CHARACTER",
 });
 const byImage = (name) => page.evaluate((n) => host.state.items.filter((i) => i.image?.url?.endsWith(`/${n}.png`)), name);
+// untick Zed: Insert party leaves him out (and doesn't open the picker for him)
+const callsBeforeTick = (await page.evaluate(() => host.state.pickerCalls)).length;
+await P().locator(".pick-member[value='Zed']").uncheck();
+await P().locator("#insert-party").click();
+await page.waitForTimeout(700);
+check("an unticked character isn't inserted and no picker opens for them", (await byImage("Zed")).length === 0 && (await page.evaluate(() => host.state.pickerCalls)).length === callsBeforeTick && (await pcOf("pc2")) === "Malakyr");
+check("...and the tick is remembered", (await P().locator(".pick-member[value='Zed']:checked").count()) === 0 && (await P().locator(".pick-member:checked").count()) === 1);
+await P().locator(".pick-member[value='Zed']").check();
 await page.evaluate((picks) => { host.state.nextPicks = picks; }, [asset("Zed"), asset("Owl Familiar")]);
 await P().locator("#insert-party").click();
 await page.waitForTimeout(700);
@@ -503,7 +515,7 @@ check("picked token placed on the map, linked to the matching PC", zed.length ==
 check("a picked image matching nobody is placed unlinked", owl.length === 1 && !owl[0].metadata["com.gizmo73.obsidian-bestiary/pc"]);
 check("placed in a row at the view centre, snapped to the grid", zed[0].position.y === 375 && owl[0].position.y === 375 && zed[0].position.x !== owl[0].position.x, JSON.stringify([zed[0].position, owl[0].position]));
 check("the link is saved in the vault (plugin), only for the matched PC", Object.keys(tokenArt).join() === "Zed" && tokenArt.Zed.image.url.endsWith("/Zed.png"));
-check("panel says what happened", /Added Zed/.test(await P().locator(".notice").innerText()) && /Malakyr/.test(await P().locator(".notice").innerText()) && /Owl Familiar/.test(await P().locator(".notice").innerText()));
+check("panel says what happened", /Added Zed/.test(await P().locator(".notice").innerText()) && /Owl Familiar/.test(await P().locator(".notice").innerText()));
 await P().locator("body").screenshot({ path: join(tmp, "panel-insert.png") });
 
 // next time: no picker, straight from the saved link
@@ -522,6 +534,7 @@ pickerCalls = await page.evaluate(() => host.state.pickerCalls);
 check("Re-pick opens the picker for the whole party", pickerCalls.length === 2 && !pickerCalls[1].defaultSearch);
 
 // when Owlbear refuses the picker: say why, and learn tokens from the map instead
+await page.evaluate(() => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => i.id !== "pc3")))); // Dogg's token leaves the map
 await P().locator("#party").selectOption("LiS"); // Berald (on the map) + Dogg (no token yet)
 await page.waitForTimeout(300);
 await page.evaluate(() => { host.state.pickerError = { code: "ASSETS_UNAVAILABLE" }; });
@@ -604,6 +617,38 @@ await P().locator("#remove-encounter").click();
 await page.waitForTimeout(400);
 const optsAfter = await P().locator("#encounter option").allTextContents();
 check("second click removes it from the list", staged.length === 1 && JSON.stringify(optsAfter) === '["Orcs and Giant"]', JSON.stringify({ staged: staged.length, optsAfter }));
+
+// A stand-in (a token changed from another creature) doesn't teach its picture to the new creature;
+// an ordinary linked token does.
+{
+  const KEY = "com.gizmo73.obsidian-bestiary/creature";
+  const bugbears = () => page.evaluate((k) => host.state.items.filter((i) => i.metadata[k]?.name === "Bugbear").map((i) => i.id), KEY);
+  const clearBugbears = async () => {
+    await page.evaluate((k) => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => i.metadata[k]?.name !== "Bugbear"))), KEY);
+    delete creatureArt.Bugbear;
+    server.broadcast({ push: "encountersChanged" });
+    await page.waitForTimeout(400);
+  };
+  const addBugbear = (reskin) => page.evaluate(([k, reskin]) => host.editItems((items) => {
+    const src = items.find((i) => i.image?.url?.endsWith("/Goblin Token.png"));
+    items.push({ ...JSON.parse(JSON.stringify(src)), id: "bug-clone", metadata: { [k]: { name: "Bugbear", hp: 27, maxHp: 27, ac: 16, init: 2, n: 1, ...(reskin ? { reskin: true } : {}) } } });
+  }), [KEY, reskin]);
+  const insertOrcs = async () => {
+    const before = (await page.evaluate(() => host.state.pickerCalls)).length;
+    await page.evaluate((q) => { host.state.pickQueue = q; }, [[asset("Bugbear Token")]]);
+    await P().locator("#insert-encounter").click();
+    await page.waitForTimeout(700);
+    return (await page.evaluate(() => host.state.pickerCalls)).length - before;
+  };
+  await addBugbear(false);
+  const asked = await insertOrcs();
+  check("an ordinary linked token teaches its picture: no picker, saved for the creature", asked === 0 && creatureArt.Bugbear?.image.url.endsWith("/Goblin Token.png"), `${asked} picker calls`);
+  await clearBugbears();
+  await addBugbear(true);
+  const askedReskin = await insertOrcs();
+  check("a stand-in doesn't: the picker opens for the creature", askedReskin === 1 && creatureArt.Bugbear?.image.url.endsWith("/Bugbear Token.png"), `${askedReskin} picker calls`);
+  await clearBugbears();
+}
 
 // "Add to Owlbear" from a statblock in Obsidian
 await P().locator("#max-hp").check(); // Goblin 2d6 -> 12 instead of the average 7

@@ -81,7 +81,8 @@ eq(`all ${fsData.monsters.length} saved Fantasy Statblocks creatures index with 
 const mon = (id, creature, n, mod, hp = 10, visible = true) => ({ id, creature, n, mod, hp, maxHp: 10, visible });
 const base = { ...S.EMPTY_COMBAT, members: ["Berald", "Dogg"], init: { "t:g1": 12, "t:g2": 12, "t:o1": 12, "p:berald": 12, "p:dogg": 5 } };
 const scene = [mon("g2", "Goblin", 2, 2), mon("g1", "Goblin", 1, 2), mon("o1", "Orc", 1, 1), mon("w1", "Wolf", 1, 2)];
-let ents = S.buildEntries(scene, [{ id: "t1", pc: "Berald", visible: true }], base);
+const pcTokens = (...names) => names.map((pc, i) => ({ id: `pc${i}`, pc, visible: true }));
+let ents = S.buildEntries(scene, pcTokens("Berald", "Dogg"), base);
 eq("one entry per token, numbered when there are several", ents.map((e) => e.name), ["Goblin 1", "Goblin 2", "Orc", "Berald", "Dogg", "Wolf"]);
 eq("tokens of a creature share a group", ents.filter((e) => e.kind === "monster").map((e) => e.group), ["m:goblin", "m:goblin", "m:orc", "m:wolf"]);
 const run = (state, n) => {
@@ -98,17 +99,17 @@ eq("previous never below round 1", S.step(ents, { ...base, round: 1, turn: "t:g1
 eq("Roll: one d20 per creature, shared by its tokens; joins an existing roll",
   Object.fromEntries(Object.entries(S.rollMissing(S.buildEntries([...scene, mon("g3", "Goblin", 3, 2), mon("h1", "Hobgoblin", 1, 1), mon("h2", "Hobgoblin", 2, 1)], [], { ...S.EMPTY_COMBAT, init: { "t:g1": 15 } }), { "t:g1": 15 }, () => 10)).sort()),
   { "t:g1": 15, "t:g2": 15, "t:g3": 15, "t:h1": 11, "t:h2": 11, "t:o1": 11, "t:w1": 12 });
-ents = S.buildEntries(scene, [], { ...base, held: ["t:o1"] });
+ents = S.buildEntries(scene, pcTokens("Berald", "Dogg"), { ...base, held: ["t:o1"] });
 eq("held token skipped", S.step(ents, { ...base, held: ["t:o1"], round: 1, turn: "t:g2" }, 1), { turn: "p:berald", round: 1 });
 eq("current token held mid-turn: Next moves on from its slot", S.step(ents, { ...base, held: ["t:o1"], round: 1, turn: "t:o1" }, 1), { turn: "p:berald", round: 1 });
-ents = S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], [], base);
+ents = S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], pcTokens("Berald", "Dogg"), base);
 eq("each token goes down on its own", ents.filter((e) => e.kind === "monster").map((e) => `${e.name}:${e.down}`), ["Goblin 1:true", "Goblin 2:false", "Orc:false"]);
 eq("downed token skipped", S.step(ents, { ...base, round: 3, turn: "p:dogg" }, 1), { turn: "t:g2", round: 4 });
 eq("0.2.0 per-creature rolls and holds still apply", (() => {
   const e = S.buildEntries([mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "m:goblin": 9 }, held: ["m:goblin"] });
   return e.map((x) => `${x.init}/${x.held}`);
 })(), ["9/true", "9/true"]);
-ents = S.buildEntries([{ ...mon("g1", "Goblin", 1, 2), shown: "Goblin 1" }, { ...mon("g2", "Goblin", 2, 2, 10, false), shown: "Goblin 2" }], [], { ...base, turn: "t:g1", round: 1 });
+ents = S.buildEntries([{ ...mon("g1", "Goblin", 1, 2), shown: "Goblin 1" }, { ...mon("g2", "Goblin", 2, 2, 10, false), shown: "Goblin 2" }], pcTokens("Berald", "Dogg"), { ...base, turn: "t:g1", round: 1 });
 eq("public order: no HP, hidden-on-map tokens left out", S.publicOrder(ents, { ...base, turn: "t:g1", round: 1 }), {
   round: 1,
   entries: [{ name: "Goblin 1", active: true }, { name: "Berald", active: false }, { name: "Dogg", active: false }],
@@ -116,20 +117,21 @@ eq("public order: no HP, hidden-on-map tokens left out", S.publicOrder(ents, { .
 eq("public order: monsters go by their name plate, never the bestiary name",
   S.publicOrder(S.buildEntries([{ ...mon("m1", "Mimic", 1, 0), shown: "Treasure Chest" }, mon("m2", "Mind Flayer", 1, 0)], [], { ...S.EMPTY_COMBAT, init: { "t:m1": 9, "t:m2": 8 } }), S.EMPTY_COMBAT).entries.map((e) => e.name),
   ["Treasure Chest", "Creature"]);
+eq("party members without a token on the map aren't in the order", S.buildEntries(scene, pcTokens("Berald"), base).filter((e) => e.kind === "pc").map((e) => e.name), ["Berald"]);
 eq("hiding a token on the map doesn't hold it", S.buildEntries([mon("g1", "Goblin", 1, 2, 10, false), mon("g2", "Goblin", 2, 2)], [], S.EMPTY_COMBAT).map((e) => e.held), [false, false]);
 const tieState = { ...S.EMPTY_COMBAT, members: ["Dogg"], init: { "t:g1": 13, "t:g2": 13, "p:dogg": 13, "t:o1": 9 } };
 const tieScene = [mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)];
-let tied = S.buildEntries(tieScene, [], tieState);
+let tied = S.buildEntries(tieScene, pcTokens("Dogg"), tieState);
 eq("ties default to monsters first", tied.map((e) => e.id), ["t:g1", "t:g2", "p:dogg", "t:o1"]);
 eq("arrows only where a neighbour shares the roll", tied.map((_, i) => [S.tiedWith(tied, i, -1), S.tiedWith(tied, i, 1)]), [[false, true], [true, true], [true, false], [false, false]]);
 let tb = S.moveInTie(tied, tieState, "p:dogg", -1);
-tied = S.buildEntries(tieScene, [], { ...tieState, tiebreak: tb });
+tied = S.buildEntries(tieScene, pcTokens("Dogg"), { ...tieState, tiebreak: tb });
 eq("move Dogg up one among the 13s", tied.map((e) => e.id), ["t:g1", "p:dogg", "t:g2", "t:o1"]);
 tb = S.moveInTie(tied, { ...tieState, tiebreak: tb }, "p:dogg", -1);
-tied = S.buildEntries(tieScene, [], { ...tieState, tiebreak: tb });
+tied = S.buildEntries(tieScene, pcTokens("Dogg"), { ...tieState, tiebreak: tb });
 eq("...and to the top of the tie", tied.map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:o1"]);
 eq("can't move past the end of a tie", [S.moveInTie(tied, { ...tieState, tiebreak: tb }, "p:dogg", -1), S.moveInTie(tied, { ...tieState, tiebreak: tb }, "t:o1", 1)], [null, null]);
-eq("a newcomer on the same roll lines up after the hand-placed ones", S.buildEntries([...tieScene, mon("g3", "Goblin", 3, 2)], [], { ...tieState, init: { ...tieState.init, "t:g3": 13 }, tiebreak: tb }).map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:g3", "t:o1"]);
+eq("a newcomer on the same roll lines up after the hand-placed ones", S.buildEntries([...tieScene, mon("g3", "Goblin", 3, 2)], pcTokens("Dogg"), { ...tieState, init: { ...tieState.init, "t:g3": 13 }, tiebreak: tb }).map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:g3", "t:o1"]);
 eq("Next follows the hand-made order", [1, 2].reduce((st) => ({ ...st, ...S.step(tied, st, 1) }), { ...tieState, tiebreak: tb, round: 1, turn: "p:dogg" }).turn, "t:g2");
 eq("name plates: numbered only when there are several", [
   S.nameplate("Goblin", 2, 3), S.nameplate("", 2, 3), S.nameplate("Snarl", 1, 2), S.nameplate("Goblin", 1, 1), S.nameplate("", 1, 1),

@@ -44,10 +44,10 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
       return { spec: s, entry, key: entry?.name ?? s.name };
     });
 
-  // Tokens of these creatures already on the map teach us their image.
+  // Tokens of these creatures already on the map teach us their image (stand-ins don't).
   for (const item of items) {
     const c = readCreature(item.metadata);
-    if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+    if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
   }
 
   // Anything still without an image: ask once per creature, searched by its name.

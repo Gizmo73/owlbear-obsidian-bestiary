@@ -35,6 +35,8 @@ export interface TokenCreature {
   label?: string;
   /** The label last written by the extension, to notice when the GM renames the token. */
   shown?: string;
+  /** Changed from another creature: a stand-in whose picture mustn't be saved for this creature. */
+  reskin?: boolean;
 }
 
 /**
@@ -218,6 +220,29 @@ export function saveIndex(index: CachedIndex) {
     localStorage.setItem(INDEX_KEY, JSON.stringify(index));
   } catch {
     /* storage unavailable: the background keeps it in memory */
+  }
+}
+
+const UNTICKED_KEY = "obsidian-bestiary:unticked-members";
+
+/** Party members the GM has unticked (not at the table tonight), per party. */
+export function getUnticked(party: string): string[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}") as Record<string, string[]>;
+    return Array.isArray(all[party]) ? all[party] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setUnticked(party: string, members: string[]) {
+  try {
+    const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}") as Record<string, string[]>;
+    if (members.length) all[party] = members;
+    else delete all[party];
+    localStorage.setItem(UNTICKED_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
   }
 }
 

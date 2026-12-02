@@ -33,6 +33,7 @@ import {
   esc,
   getLastParty,
   getPort,
+  getUnticked,
   getUseMaxHp,
   labelOf,
   loadEncounters,
@@ -45,6 +46,7 @@ import {
   readPc,
   setLastParty,
   setPort,
+  setUnticked,
   setUseMaxHp,
   type BridgeStatus,
   type ChannelMessage,
@@ -158,14 +160,20 @@ async function choose(partyName: string) {
 
 // ------------------------------------------------------------ insert party
 
+/** The party members ticked for Insert party / Re-pick (everyone unless unticked). */
+function selectedMembers(): string[] {
+  const out = new Set(state.party ? getUnticked(state.party) : []);
+  return state.members.filter((m) => !out.has(m));
+}
+
 /**
- * Put the chosen party's PCs on the map, linked. PCs already on the map are skipped (and
+ * Put the chosen party's ticked PCs on the map, linked. PCs already on the map are skipped (and
  * linked, if they're only named after the PC). Images come from the saved links in the vault;
  * any PC without one, or everyone with `repick`, is chosen in Owlbear's asset picker and
  * matched by name. Picked images that match nobody are placed unlinked.
  */
 async function insertParty(repick: boolean) {
-  const members = state.members;
+  const members = selectedMembers();
   if (!members.length || inserting) return;
   inserting = true;
   partyNotice = "";
@@ -399,7 +407,8 @@ let renderQueued = false;
 function render() {
   // Don't rebuild the list under the GM's fingers while they type a number.
   const active = document.activeElement as HTMLElement | null;
-  if (active && root.contains(active) && active.tagName === "INPUT") {
+  // Checkboxes can't lose typed text, so only text boxes hold the redraw back.
+  if (active && root.contains(active) && active.tagName === "INPUT" && (active as HTMLInputElement).type !== "checkbox") {
     renderQueued = true;
     return;
   }
@@ -465,7 +474,7 @@ function rowHtml(e: Entry, index: number, all: Entry[]): string {
   const t = e.tokens[0];
   const hps =
     e.kind !== "monster"
-      ? `<span class="tag">PC${e.tokens.length ? "" : " · no token"}</span>`
+      ? `<span class="tag">PC</span>`
       : editingHp === e.id
         ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 · +5 · =20" aria-label="Damage or heal ${esc(e.name)}">`
         : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
@@ -502,9 +511,15 @@ function gmHtml(): string {
     ${formOpen ? partyFormHtml() : ""}
     ${
       state.members.length
-        ? `<div class="bar">
-      <button id="insert-party" type="button" title="Put the party's tokens on the map, linked" ${inserting ? "disabled" : ""}>Insert party</button>
-      <button id="repick" type="button" title="Choose the party's token images again">Re-pick tokens</button>
+        ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of Insert party">${state.members
+            .map(
+              (m) =>
+                `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`,
+            )
+            .join("")}</div>
+    <div class="bar">
+      <button id="insert-party" type="button" title="Put the ticked characters' tokens on the map, linked" ${inserting || !selectedMembers().length ? "disabled" : ""}>Insert party</button>
+      <button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>
     </div>`
         : ""
     }
@@ -525,7 +540,7 @@ function gmHtml(): string {
     ${
       list.length
         ? `<ol class="order">${list.map(rowHtml).join("")}</ol>`
-        : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or pick a party to build the order.</p>`
+        : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`
     }
     <details class="conn-details" ${connOpen ? "open" : ""}>
       <summary>Connection</summary>
@@ -578,6 +593,14 @@ function wireGm() {
   const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
 
   document.getElementById("party")?.addEventListener("change", (e) => void choose((e.target as HTMLSelectElement).value));
+  document.querySelectorAll<HTMLInputElement>("input.pick-member").forEach((box) =>
+    box.addEventListener("change", () => {
+      if (!state.party) return;
+      const ticked = new Set([...document.querySelectorAll<HTMLInputElement>("input.pick-member:checked")].map((i) => i.value));
+      setUnticked(state.party, state.members.filter((m) => !ticked.has(m)));
+      for (const id of ["insert-party", "repick"]) (document.getElementById(id) as HTMLButtonElement | null)?.toggleAttribute("disabled", !ticked.size);
+    }),
+  );
   on("insert-party", () => void insertParty(false));
   on("insert-encounter", () => void insertEncounter());
   on("remove-encounter", () => {
@@ -630,7 +653,7 @@ function wireGm() {
   document.getElementById("party-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = (document.getElementById("party-name") as HTMLInputElement).value.trim();
-    const checked = [...document.querySelectorAll<HTMLInputElement>(".member input:checked")].map((i) => i.value);
+    const checked = [...document.querySelectorAll<HTMLInputElement>("#party-form .member input:checked")].map((i) => i.value);
     const extra = (document.getElementById("party-extra") as HTMLInputElement).value
       .split(",")
       .map((s) => s.trim())

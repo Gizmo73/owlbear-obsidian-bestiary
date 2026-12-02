@@ -199,7 +199,9 @@ async function assign(result: Result) {
         const current = readCreature(d.metadata);
         // Re-picking the same creature keeps HP; a different one starts fresh.
         // Keep the token's original label (and what we last showed) when switching creature.
-        const plate = current ? { label: current.label, shown: current.shown } : {};
+        // Changing a linked token to another creature makes it a stand-in: its picture isn't
+        // saved as that creature's token.
+        const plate = current ? { label: current.label, shown: current.shown, reskin: true } : {};
         d.metadata[TOKEN_KEY] = clean(
           current?.name === creature.name ? { ...current, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) },
         );

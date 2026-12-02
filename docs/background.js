@@ -4053,10 +4053,6 @@
       entry.down = t.hp <= 0;
       byId.set(id, entry);
     }
-    for (const name of state.members) {
-      const id = pcId(name);
-      if (!byId.has(id)) byId.set(id, make(id, "pc", name, 0));
-    }
     for (const t of pcTokens) {
       const id = pcId(t.pc);
       const entry = byId.get(id) ?? make(id, "pc", t.pc, 0);
@@ -4604,7 +4600,7 @@
     });
     for (const item of items) {
       const c = readCreature(item.metadata);
-      if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
     }
     const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
     for (const [i, key] of toPick.entries()) {

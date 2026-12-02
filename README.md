@@ -22,6 +22,9 @@ Two parts work together:
 - **Track HP**: right-click linked tokens and type `7` (damage), `+5` (heal), `=20` (set)
   or `max 30`. It applies to every selected token, so AoE damage is one step. HP can go
   below 0, and healing stops at max.
+- **Stand-ins:** use *Change* in the same menu to make a linked token another creature (a thug that
+  becomes the bandit captain). It takes the new creature's HP, AC and initiative, and its picture is
+  never saved as that creature's token. Linking a token that wasn't linked yet still saves its picture.
 - **Numbered tokens**: several of the same creature become Goblin 1, Goblin 2, … (copy-pasted
   tokens get the next free number). Players see the number in the token's name plate
   ("Goblin 2"), so they can say which one they're attacking; a lone creature keeps its own
@@ -34,7 +37,11 @@ Two parts work together:
 **Turn order** (toolbar icon → panel)
 - Pick a party, or make or edit one in the panel (saved in the bridge plugin's settings in your
   vault). The last party is remembered.
-- *Insert party* puts the party's tokens on the map in a row at the centre of your view,
+- Each character in the party has a checkbox (everyone ticked); untick anyone who isn't playing and
+  *Insert party* and *Re-pick tokens* leave them out. The ticks are remembered per party in your browser.
+  Only PCs with a token on the map appear in the turn order, so tick another character and insert
+  whenever someone joins.
+- *Insert party* puts the ticked characters' tokens on the map in a row at the centre of your view,
   already linked. The first time, Owlbear's asset picker opens: tick your PC tokens and they're
   matched to PCs by name ("Berald" or "Berald Barclay" → Berald). The link from PC to image is
   saved in your vault, so after that it's one click. PCs already on the map are skipped (a token

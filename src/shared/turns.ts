@@ -3,7 +3,7 @@
 //
 // - Every monster token is its own entry ("Goblin 1", "Goblin 2"), but tokens of the
 //   same creature share one roll, so they act back to back.
-// - PCs come from the chosen party (plus any token linked to a PC); the GM types their rolls.
+// - PCs take part while a token on the map is linked to them; the GM types their rolls.
 // - Held entries (the eye button: "not in combat yet") and downed monsters are skipped and
 //   hidden from players. Hiding a token on the map only keeps it out of the players' list.
 // - Entries on the same initiative can be put in any order by hand (`tiebreak`).
@@ -147,10 +147,7 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
     byId.set(id, entry);
   }
 
-  for (const name of state.members) {
-    const id = pcId(name);
-    if (!byId.has(id)) byId.set(id, make(id, "pc", name, 0));
-  }
+  // PCs take part only while they have a token on the map.
   for (const t of pcTokens) {
     const id = pcId(t.pc);
     const entry = byId.get(id) ?? make(id, "pc", t.pc, 0);

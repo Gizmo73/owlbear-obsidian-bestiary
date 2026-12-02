@@ -3885,7 +3885,7 @@
         for (const d of drafts) {
           delete d.metadata[PC_KEY];
           const current2 = readCreature(d.metadata);
-          const plate = current2 ? { label: current2.label, shown: current2.shown } : {};
+          const plate = current2 ? { label: current2.label, shown: current2.shown, reskin: true } : {};
           d.metadata[TOKEN_KEY] = clean(
             current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) }
           );
