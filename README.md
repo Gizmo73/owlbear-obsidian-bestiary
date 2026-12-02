@@ -22,9 +22,10 @@ Two parts work together:
 - **Track HP**: right-click linked tokens and type `7` (damage), `+5` (heal), `=20` (set)
   or `max 30`. It applies to every selected token, so AoE damage is one step. HP can go
   below 0, and healing stops at max.
-- **Stand-ins:** use *Change* in the same menu to make a linked token another creature (a thug that
-  becomes the bandit captain). It takes the new creature's HP, AC and initiative, and its picture is
-  never saved as that creature's token. Linking a token that wasn't linked yet still saves its picture.
+- **Changing a token's statblock:** *Change* in the same menu gives a linked token another creature
+  (a thug that becomes the bandit captain) with that creature's HP, AC and initiative, and the token's
+  picture is remembered for that creature in future encounters. *Temporary* does the same for this
+  token only: its picture isn't saved. (The *Temporary* box can also be ticked when first linking.)
 - **Numbered tokens**: several of the same creature become Goblin 1, Goblin 2, … (copy-pasted
   tokens get the next free number). Players see the number in the token's name plate
   ("Goblin 2"), so they can say which one they're attacking; a lone creature keeps its own

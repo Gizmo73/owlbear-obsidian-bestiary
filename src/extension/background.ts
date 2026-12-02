@@ -371,7 +371,7 @@ async function createMenu() {
         filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: asset("menu.html"), height: 230 },
+    embed: { url: asset("menu.html"), height: 260 },
   });
 }
 

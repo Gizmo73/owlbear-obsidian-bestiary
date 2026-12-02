@@ -3759,6 +3759,7 @@
   var items = [];
   var search = null;
   var mode = "assign";
+  var temporary = false;
   var message = "";
   var pcs = loadParties()?.pcs ?? [];
   var indexWaiters = [];
@@ -3812,9 +3813,14 @@
     <div class="assign">
       <input id="q" type="search" placeholder="Search bestiary\u2026" autocomplete="off" spellcheck="false" value="${esc(prefill)}">
       <ul id="results" role="listbox"></ul>
+      <label class="opt" title="Use this statblock for this token only: the token's picture isn't saved as this creature's token for future encounters"><input id="temp" type="checkbox" ${temporary ? "checked" : ""}> Temporary (don't save this token's image)</label>
       <div class="hint">${search ? `Enter links ${count === 1 ? "this token" : `all ${count} tokens`}` : "No bestiary yet: open Obsidian with Owlbear Bestiary Bridge enabled"}</div>
     </div>`;
     const input = document.getElementById("q");
+    document.getElementById("temp").addEventListener("change", (e) => {
+      temporary = e.target.checked;
+      input.focus();
+    });
     input.addEventListener("input", () => {
       highlighted = 0;
       renderResults();
@@ -3885,10 +3891,11 @@
         for (const d of drafts) {
           delete d.metadata[PC_KEY];
           const current2 = readCreature(d.metadata);
-          const plate = current2 ? { label: current2.label, shown: current2.shown, reskin: true } : {};
-          d.metadata[TOKEN_KEY] = clean(
-            current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) }
-          );
+          const plate = current2 ? { label: current2.label, shown: current2.shown } : {};
+          const next = current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) };
+          if (temporary) next.reskin = true;
+          else delete next.reskin;
+          d.metadata[TOKEN_KEY] = clean(next);
         }
       });
       channel.post({ type: "show", name: result.entry.name });
@@ -3921,7 +3928,8 @@
       ${pcOnly ? "" : `<input id="hp" type="text" inputmode="numeric" placeholder="7 dmg \xB7 +5 heal \xB7 =20 set" autocomplete="off">`}
       <div class="msg" id="msg">${esc(message)}</div>
       <div class="actions">
-        <button id="change" type="button">Change</button>
+        <button id="change" type="button" title="Give the token another statblock, and remember its picture for that creature">Change</button>
+        <button id="change-temp" type="button" title="Give the token another statblock for now, without remembering its picture">Temporary</button>
         <button id="unlink" type="button">Unlink</button>
       </div>
     </div>`;
@@ -3929,8 +3937,15 @@
     input?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void applyInput(input.value);
     });
+    document.getElementById("change-temp").addEventListener("click", () => {
+      mode = "assign";
+      temporary = true;
+      message = "";
+      render();
+    });
     document.getElementById("change").addEventListener("click", () => {
       mode = "assign";
+      temporary = false;
       message = "";
       render();
     });
