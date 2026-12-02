@@ -796,6 +796,18 @@ await page.waitForTimeout(800);
 const theatreText = await P().locator("body").innerText();
 check("player panel shows the theatre list (names only)", /Cultist/.test(theatreText) && /Berald/.test(theatreText) && !/\d+\/\d+|Goblin/.test(theatreText), theatreText.replace(/\s+/g, " "));
 
+// No source-level mix-ups leaked into the panel's wording (e.g. a variable name in the text).
+{
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const files = [join(root, "src/extension/popover.ts"), ...readdirSync(join(root, "src/extension/panel")).map((f) => join(root, "src/extension/panel", f))];
+  const leaks = files.flatMap((f) => {
+    let flat = readFileSync(f, "utf8");
+    for (let i = 0; i < 4; i++) flat = flat.replace(/\$\{[^${}]*\}/g, "");
+    return (flat.match(/`[^`]*`|"[^"\n]*"|'[^'\n]*'/g) ?? []).filter((lit) => /\bui\.\w/.test(lit));
+  });
+  check("panel text has no stray code in it", leaks.length === 0, leaks.slice(0, 2).join(" | "));
+}
+
 const badWrites = await page.evaluate(() => host.state.metadataErrors);
 check("no write ever sent undefined/null metadata (which crashes Owlbear)", badWrites.length === 0, badWrites.slice(0, 3).join("; "));
 const unhandled = await page.evaluate(() => host.state.log.filter((l) => l.startsWith("UNHANDLED")));

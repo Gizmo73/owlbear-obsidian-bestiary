@@ -78,7 +78,7 @@ export async function insertEncounter() {
       hidden: true,
     });
     ui.encounterNotice = describeInsert(result, true);
-    if (result.placed.length) ui.encounterNotice += " They're held out of the turn ui.order until you reveal them.";
+    if (result.placed.length) ui.encounterNotice += " They're held out of the turn order until you reveal them.";
     ui.state = readCombat(await OBR.scene.getMetadata()); // insert just held the new tokens
     if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
   } catch (err) {
@@ -92,12 +92,12 @@ export async function insertEncounter() {
 export function encounterHtml(): string {
   if (ui.status?.state === "connected" && (ui.status.protocol ?? 1) < 4) {
     return `<div class="section">Encounters</div>
-      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send ui.encounters here.</p>`;
+      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`;
   }
   const list = ui.encounters?.encounters ?? [];
   if (!list.length) {
     return `<div class="section">Encounters</div>
-      <p class="help">Send ui.encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
+      <p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
       ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}`;
   }
   const current = currentEncounter()!;

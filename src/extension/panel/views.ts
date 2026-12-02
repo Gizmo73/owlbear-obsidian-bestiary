@@ -16,7 +16,7 @@ export function playerHtml(): string {
     ${
       list.length
         ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>`
-        : `<p class="help">No turn ui.order yet.</p>`
+        : `<p class="help">No turn order yet.</p>`
     }`;
 }
 
@@ -66,7 +66,7 @@ export function rowHtml(e: Entry, index: number, all: Entry[]): string {
   const binConfirm = ui.confirmBin === e.id;
   const theatreButtons = `${
     monster && !e.held
-      ? `<button class="icon skull" type="button" title="Downed: out of the turn ui.order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>`
+      ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>`
       : `<span class="icon-spacer"></span>`
   }${
     monster || ui.theatre.active
@@ -95,7 +95,7 @@ export function gmHtml(): string {
   const party = findParty(ui.state.party);
   const s = ui.status;
   return `
-    <header><h1>Turn ui.order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
+    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
     ${
       s?.state === "offline"
         ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>`
@@ -141,8 +141,8 @@ export function gmHtml(): string {
       list.length
         ? `<ol class="order">${list.map(rowHtml).join("")}</ol>`
         : ui.theatre.active
-          ? `<p class="help">Add creatures and characters above to build the ui.order. No map needed.</p>`
-          : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or insert a party to build the ui.order.</p>`
+          ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>`
+          : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`
     }
     ${ui.theatre.active && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
     <details class="conn-details" ${ui.connOpen ? "open" : ""}>

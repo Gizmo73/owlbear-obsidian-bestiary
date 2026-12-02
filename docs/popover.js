@@ -4549,7 +4549,7 @@
     try {
       await lib_default.scene.items.deleteItems(entry.tokens.map((t) => t.id));
     } catch {
-      ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn ui.order; delete it by hand.";
+      ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
     }
     await save({ ...next, pending: waiting });
   }
@@ -4800,7 +4800,7 @@
         hidden: true
       });
       ui.encounterNotice = describeInsert(result, true);
-      if (result.placed.length) ui.encounterNotice += " They're held out of the turn ui.order until you reveal them.";
+      if (result.placed.length) ui.encounterNotice += " They're held out of the turn order until you reveal them.";
       ui.state = readCombat(await lib_default.scene.getMetadata());
       if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
     } catch (err) {
@@ -4813,12 +4813,12 @@
   function encounterHtml() {
     if (ui.status?.state === "connected" && (ui.status.protocol ?? 1) < 4) {
       return `<div class="section">Encounters</div>
-      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send ui.encounters here.</p>`;
+      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`;
     }
     const list = ui.encounters?.encounters ?? [];
     if (!list.length) {
       return `<div class="section">Encounters</div>
-      <p class="help">Send ui.encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
+      <p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
       ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}`;
     }
     const current2 = currentEncounter();
@@ -4839,7 +4839,7 @@
     const list = shown?.entries ?? [];
     return `
     <header><h1>Initiative</h1>${shown && shown.round > 0 ? `<span class="round">Round ${shown.round}</span>` : ""}</header>
-    ${list.length ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>` : `<p class="help">No turn ui.order yet.</p>`}`;
+    ${list.length ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>` : `<p class="help">No turn order yet.</p>`}`;
   }
   function connDot() {
     const s = ui.status;
@@ -4863,7 +4863,7 @@
     const nameCell = ui.editingName === e.id ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">` : `<button class="name" type="button" title="${ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
     const monster = e.kind === "monster";
     const binConfirm = ui.confirmBin === e.id;
-    const theatreButtons = `${monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn ui.order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`}${monster || ui.theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${ui.theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
+    const theatreButtons = `${monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`}${monster || ui.theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${ui.theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
     return `
     <li class="${cls}${ui.theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
@@ -4881,7 +4881,7 @@
     const party = findParty(ui.state.party);
     const s = ui.status;
     return `
-    <header><h1>Turn ui.order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
+    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
     ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
     <label class="opt" title="Run the fight as a list of statblocks and characters: no map or tokens needed"><input id="theatre-mode" type="checkbox" ${ui.theatre.active ? "checked" : ""}> Theatre of the mind</label>
     <div class="bar">
@@ -4910,7 +4910,7 @@
       ${started || Object.keys(ui.state.init).length ? `<button id="end" type="button">${ui.confirmEnd ? "End combat?" : "End"}</button>` : ""}
     </div>
     ${ui.hpError ? `<div class="error">${esc(ui.hpError)}</div>` : ""}
-    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : ui.theatre.active ? `<p class="help">Add creatures and characters above to build the ui.order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the ui.order.</p>`}
+    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : ui.theatre.active ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
     ${ui.theatre.active && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
     <details class="conn-details" ${ui.connOpen ? "open" : ""}>
       <summary>Connection</summary>

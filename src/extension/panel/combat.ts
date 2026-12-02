@@ -129,7 +129,7 @@ export async function removeFromCombat(entry: Entry, all: Entry[]) {
   try {
     await OBR.scene.items.deleteItems(entry.tokens.map((t) => t.id));
   } catch {
-    ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn ui.order; delete it by hand.";
+    ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
   }
   await save({ ...next, pending: waiting });
 }
