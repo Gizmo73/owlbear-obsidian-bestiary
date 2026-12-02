@@ -131,15 +131,13 @@ export function summarize(creatures: CreatureSpec[]): string {
 // ------------------------------------------------------------ Initiative Tracker import
 
 export interface InitiativeTrackerData {
-  players?: { name?: string; player?: boolean; note?: string; path?: string }[];
+  players?: { name?: string; player?: boolean }[];
   parties?: { name?: string; players?: string[] }[];
   encounters?: Record<string, { name?: string; creatures?: { name?: string; player?: boolean; display?: string }[] }>;
 }
 
 export interface Player {
   name: string;
-  /** Note for the character, if Initiative Tracker knew it. */
-  note?: string;
 }
 
 export interface ImportResult {
@@ -151,7 +149,7 @@ export interface ImportResult {
 export function importInitiativeTracker(it: InitiativeTrackerData, now = Date.now()): ImportResult {
   const players: Player[] = (it.players ?? [])
     .filter((p) => p.name && p.player !== false)
-    .map((p) => ({ name: p.name!, ...(p.path || p.note ? { note: p.path ?? p.note } : {}) }));
+    .map((p) => ({ name: p.name! }));
   const parties = (it.parties ?? [])
     .filter((p) => p.name)
     .map((p) => ({ name: p.name!, members: [...new Set((p.players ?? []).filter(Boolean))] }));

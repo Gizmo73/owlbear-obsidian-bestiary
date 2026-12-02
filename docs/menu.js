@@ -3662,6 +3662,8 @@
   var PC_KEY = `${EXT_ID}/pc`;
   var COMBAT_KEY = `${EXT_ID}/combat`;
   var ORDER_KEY = `${EXT_ID}/order`;
+  var THEATRE_KEY = `${EXT_ID}/theatre`;
+  var THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
   function clean(value) {
     if (Array.isArray(value)) return value.map(clean);
@@ -3686,6 +3688,8 @@
     const pc = metadata[PC_KEY];
     return pc && typeof pc.name === "string" ? pc.name : null;
   }
+  var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
   function usedNumbers(items2, creature, except = /* @__PURE__ */ new Set()) {
     const out = [];
     for (const item of items2) {
@@ -3696,7 +3700,7 @@
     return out;
   }
   function creatureFromEntry(entry) {
-    const max = entry.hp ?? 1;
+    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
     return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
@@ -3715,6 +3719,14 @@
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
+    }
+  }
+  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
+  function getUseMaxHp() {
+    try {
+      return localStorage.getItem(MAX_HP_KEY) === "1";
+    } catch {
+      return false;
     }
   }
   function openChannel(onMessage) {
@@ -3749,6 +3761,7 @@
   var items = [];
   var search = null;
   var mode = "assign";
+  var temporary = false;
   var message = "";
   var pcs = loadParties()?.pcs ?? [];
   var indexWaiters = [];
@@ -3775,10 +3788,8 @@
       setTimeout(() => resolve(null), 1500);
     });
   }
-  var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   function tokenLabel(item) {
-    const text = isImage(item) ? item.text?.plainText ?? "" : "";
-    return text || item.name || "token";
+    return labelOf(item) || item.name || "token";
   }
   async function refreshItems() {
     items = ids.length ? await lib_default.scene.items.getItems(ids) : [];
@@ -3804,9 +3815,14 @@
     <div class="assign">
       <input id="q" type="search" placeholder="Search bestiary\u2026" autocomplete="off" spellcheck="false" value="${esc(prefill)}">
       <ul id="results" role="listbox"></ul>
+      <label class="opt" title="Use this statblock for this token only: the token's picture isn't saved as this creature's token for future encounters"><input id="temp" type="checkbox" ${temporary ? "checked" : ""}> Temporary (don't save this token's image)</label>
       <div class="hint">${search ? `Enter links ${count === 1 ? "this token" : `all ${count} tokens`}` : "No bestiary yet: open Obsidian with Owlbear Bestiary Bridge enabled"}</div>
     </div>`;
     const input = document.getElementById("q");
+    document.getElementById("temp").addEventListener("change", (e) => {
+      temporary = e.target.checked;
+      input.focus();
+    });
     input.addEventListener("input", () => {
       highlighted = 0;
       renderResults();
@@ -3853,6 +3869,8 @@
     if (result.kind === "pc") {
       await lib_default.scene.items.updateItems(ids, (drafts) => {
         for (const d of drafts) {
+          const c = readCreature(d.metadata);
+          if (c?.label !== void 0 && isImage(d) && d.text) setLabel(d.text, c.label);
           delete d.metadata[TOKEN_KEY];
           d.metadata[PC_KEY] = { name: result.name };
         }
@@ -3876,9 +3894,10 @@
           delete d.metadata[PC_KEY];
           const current2 = readCreature(d.metadata);
           const plate = current2 ? { label: current2.label, shown: current2.shown } : {};
-          d.metadata[TOKEN_KEY] = clean(
-            current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) }
-          );
+          const next = current2?.name === creature.name ? { ...current2, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) };
+          if (temporary) next.reskin = true;
+          else delete next.reskin;
+          d.metadata[TOKEN_KEY] = clean(next);
         }
       });
       channel.post({ type: "show", name: result.entry.name });
@@ -3891,7 +3910,7 @@
   function renderHp() {
     const creatures = linked();
     const rows = items.map((item) => ({ item, c: readCreature(item.metadata), pc: readPc(item.metadata) })).filter((r) => r.c || r.pc).slice(0, 4).map(
-      ({ item, c, pc }) => c ? `
+      ({ c, pc }) => c ? `
       <div class="row ${hpBand(c)}">
         <span class="name">${esc(items.length === 1 ? c.name : monsterName(c.name, c.n, 2))}</span>
         <span class="hpv">${c.hp}/${c.maxHp}</span>
@@ -3911,7 +3930,8 @@
       ${pcOnly ? "" : `<input id="hp" type="text" inputmode="numeric" placeholder="7 dmg \xB7 +5 heal \xB7 =20 set" autocomplete="off">`}
       <div class="msg" id="msg">${esc(message)}</div>
       <div class="actions">
-        <button id="change" type="button">Change</button>
+        <button id="change" type="button" title="Give the token another statblock, and remember its picture for that creature">Change</button>
+        <button id="change-temp" type="button" title="Give the token another statblock for now, without remembering its picture">Temporary</button>
         <button id="unlink" type="button">Unlink</button>
       </div>
     </div>`;
@@ -3919,8 +3939,15 @@
     input?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void applyInput(input.value);
     });
+    document.getElementById("change-temp").addEventListener("click", () => {
+      mode = "assign";
+      temporary = true;
+      message = "";
+      render();
+    });
     document.getElementById("change").addEventListener("click", () => {
       mode = "assign";
+      temporary = false;
       message = "";
       render();
     });

@@ -1,0 +1,205 @@
+{
+  "players": [
+    {
+      "name": "Berald",
+      "player": true,
+      "path": "Characters/Berald.md",
+      "note": "Berald"
+    },
+    {
+      "name": "Dogg",
+      "player": true,
+      "path": "Characters/Dogg.md",
+      "note": "Dogg"
+    },
+    {
+      "name": "Malakyr",
+      "player": true,
+      "path": "Characters/Malakyr.md",
+      "note": "Malakyr"
+    },
+    {
+      "name": "Steffan",
+      "player": true,
+      "path": "Characters/Steffan.md",
+      "note": "Steffan"
+    },
+    {
+      "name": "Valco",
+      "player": true,
+      "path": "Characters/Valco.md",
+      "note": "Valco"
+    },
+    {
+      "name": "Ezekiel",
+      "player": true,
+      "path": "Characters/Ezekiel.md",
+      "note": "Ezekiel"
+    },
+    {
+      "name": "Yorik",
+      "player": true,
+      "path": "Characters/Yorik.md",
+      "note": "Yorik"
+    }
+  ],
+  "parties": [
+    {
+      "name": "LiS",
+      "players": [
+        "Berald",
+        "Dogg",
+        "Malakyr",
+        "Steffan",
+        "Valco",
+        "Ezekiel",
+        "Yorik"
+      ]
+    },
+    {
+      "name": "Duo",
+      "players": [
+        "Berald",
+        "Dogg"
+      ]
+    },
+    {
+      "name": "Trio",
+      "players": [
+        "Berald",
+        "Dogg",
+        "Malakyr"
+      ]
+    },
+    {
+      "name": "Solo",
+      "players": [
+        "Valco"
+      ]
+    }
+  ],
+  "encounters": {
+    "Goblin Ambush (Bane)": {
+      "name": "Goblin Ambush (Bane)",
+      "creatures": [
+        {
+          "name": "Hobgoblin Iron Chaplain"
+        },
+        {
+          "name": "Hobgoblin Regular"
+        },
+        {
+          "name": "Hobgoblin Regular"
+        },
+        {
+          "name": "Hobgoblin Regular"
+        },
+        {
+          "name": "Hobgoblin Regular"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        },
+        {
+          "name": "Goblin"
+        }
+      ]
+    },
+    "Orcs and Giant": {
+      "name": "Orcs and Giant",
+      "creatures": [
+        {
+          "name": "Bugbear"
+        },
+        {
+          "name": "Bugbear"
+        }
+      ]
+    },
+    "Wolves": {
+      "name": "Wolves",
+      "creatures": [
+        {
+          "name": "Wolf"
+        },
+        {
+          "name": "Wolf"
+        }
+      ]
+    },
+    "Gargoyles": {
+      "name": "Gargoyles",
+      "creatures": [
+        {
+          "name": "Gargoyle"
+        },
+        {
+          "name": "Gargoyle"
+        }
+      ]
+    },
+    "Bats": {
+      "name": "Bats",
+      "creatures": [
+        {
+          "name": "Swarm of Bats"
+        },
+        {
+          "name": "Swarm of Bats"
+        }
+      ]
+    },
+    "Cultists": {
+      "name": "Cultists",
+      "creatures": [
+        {
+          "name": "Cultist"
+        },
+        {
+          "name": "Cultist"
+        }
+      ]
+    },
+    "Ogre Camp": {
+      "name": "Ogre Camp",
+      "creatures": [
+        {
+          "name": "Ogre"
+        },
+        {
+          "name": "Ogre"
+        }
+      ]
+    }
+  }
+}

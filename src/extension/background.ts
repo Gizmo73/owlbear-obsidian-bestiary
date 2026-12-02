@@ -9,13 +9,16 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
 import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
-import { buildEntries, nameplate, nextNumbers, publicOrder, withoutNumber } from "../shared/turns";
+import { readTheatre } from "../shared/theatre";
+import { buildEntries, nameplate, nextNumbers, pruneGone, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
 import { BridgeClient } from "./bridge";
 import { startLabels } from "./labels";
 import { showRings } from "./rings";
 import { describeInsert, insertCreatures } from "./insert";
 import {
+  COMBAT_KEY,
   MENU_ID,
+  THEATRE_KEY,
   ORDER_KEY,
   TOKEN_KEY,
   asset,
@@ -23,6 +26,7 @@ import {
   makeWriteGuard,
   combatTokens,
   getPort,
+  labelOf,
   loadEncounters,
   loadIndex,
   loadParties,
@@ -46,7 +50,6 @@ let search = index ? new BestiarySearch(index.creatures) : null;
 let parties: PartiesPayload | null = loadParties();
 let encounters: EncountersPayload | null = loadEncounters();
 let bridge: BridgeClient | null = null;
-let playerName = "";
 let gmStarted = false;
 
 const channel = openChannel(onChannel);
@@ -117,10 +120,10 @@ async function fetchBestiary() {
   }
 }
 
-const partiesSupported = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
+const bridgeHas = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
 
 async function fetchParties() {
-  if (!partiesSupported()) return;
+  if (!bridgeHas()) return;
   try {
     parties = await bridge!.request({ kind: "getParties" });
     saveParties(parties);
@@ -137,7 +140,7 @@ async function partyRequest(
     | { kind: "saveTokenArt"; art: Record<string, TokenArt | null> },
   protocol = 2,
 ) {
-  if (!partiesSupported(protocol)) {
+  if (!bridgeHas(protocol)) {
     const what = req.kind === "saveTokenArt" ? "remember party tokens" : "save parties";
     channel.post({
       type: "parties",
@@ -158,7 +161,7 @@ async function partyRequest(
 // ------------------------------------------------------------ encounters
 
 async function fetchEncounters() {
-  if (!partiesSupported(4)) return;
+  if (!bridgeHas(4)) return;
   try {
     encounters = await bridge!.request({ kind: "getEncounters" });
     saveEncounters(encounters);
@@ -171,7 +174,7 @@ async function fetchEncounters() {
 async function encounterRequest(
   req: { kind: "removeEncounter"; encounterId: string } | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> },
 ) {
-  if (!partiesSupported(4)) {
+  if (!bridgeHas(4)) {
     channel.post({
       type: "encounters",
       payload: encounters,
@@ -217,12 +220,14 @@ async function showInObsidian(name: string) {
 // ------------------------------------------------------------ selection -> Creature pane
 
 let lastSelection = "";
+/** Theatre of the mind is on: the map's tokens are ignored (no ring, no statblock on selecting). */
+let theatreOn = false;
 
 async function onSelection(ids: string[] | undefined) {
   const key = (ids ?? []).join(",");
   if (key === lastSelection) return;
   lastSelection = key;
-  if (!ids?.length) return;
+  if (!ids?.length || theatreOn) return;
   const items = await OBR.scene.items.getItems(ids);
   const name = creatureNameFor(items);
   if (name) await showInObsidian(name);
@@ -240,8 +245,7 @@ function creatureNameFor(items: Item[]): string | null {
   }
   const only = items.length === 1 ? items[0] : null;
   if (!only || only.layer !== "CHARACTER" || !search || readPc(only.metadata)) return null;
-  const label = isImage(only) ? (only.text?.plainText ?? "") : "";
-  const candidates = nameCandidates({ name: only.name, label });
+  const candidates = nameCandidates({ name: only.name, label: labelOf(only) });
   const pcKeys = new Set((parties?.pcs ?? []).map(matchKey));
   if (candidates.some((c) => pcKeys.has(matchKey(c)))) return null;
   for (const candidate of candidates) {
@@ -320,7 +324,7 @@ async function syncNameplates(items: Item[]): Promise<boolean> {
     const current = item.text?.plainText ?? "";
     const renamed = c.shown !== undefined && current !== c.shown;
     const label = c.label === undefined ? current : renamed ? withoutNumber(current) : c.label;
-    const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
+    const text = nameplate(label, c.n, siblings.get(c.name) ?? 1);
     if ((text !== current || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
   }
   if (!changes.size) return false;
@@ -342,6 +346,19 @@ async function updateCombat() {
   const metadata = await OBR.scene.getMetadata();
   const state = readCombat(metadata);
   const { monsters, pcs } = combatTokens(items);
+  // Monsters inserted hidden are held; revealing the token brings them into the fight.
+  const released = releaseRevealed(state, new Map(monsters.map((t) => [tokenEntryId(t.id), t.visible])));
+  if (released) {
+    await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
+    return;
+  }
+  // Between fights, forget initiative and holds of tokens deleted from the map. During a fight they stay:
+  // Owlbear's undo can bring a deleted token back, and it should return with its initiative.
+  const pruned = state.round === 0 ? pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id)))) : null;
+  if (pruned) {
+    await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...pruned }) });
+    return;
+  }
   const entries = buildEntries(monsters, pcs, state);
 
   const order = publicOrder(entries, state);
@@ -349,7 +366,7 @@ async function updateCombat() {
     await OBR.scene.setMetadata({ [ORDER_KEY]: clean(order) });
   }
 
-  const active = state.round > 0 ? entries.find((e) => e.id === state.turn) : undefined;
+  const active = state.round > 0 && !theatreOn ? entries.find((e) => e.id === state.turn) : undefined;
   await showRings(active ? active.tokens.map((t) => t.id) : []);
 }
 
@@ -365,14 +382,14 @@ async function createMenu() {
         filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: asset("menu.html"), height: 230 },
+    embed: { url: asset("menu.html"), height: 260 },
   });
 }
 
 function startGm() {
   if (gmStarted) return;
   gmStarted = true;
-  bridge = new BridgeClient(getPort, () => playerName, {
+  bridge = new BridgeClient(getPort, {
     onConnecting: () => setStatus({ state: "connecting", error: undefined }),
     onConnected: (welcome) => {
       setStatus({
@@ -399,6 +416,14 @@ function startGm() {
   startLabels();
   OBR.player.onChange((player) => void onSelection(player.selection));
   void OBR.player.getSelection().then(onSelection);
+  const setTheatreOn = (metadata: Record<string, unknown>) => {
+    const on = readTheatre(metadata[THEATRE_KEY]).active;
+    if (on === theatreOn) return;
+    theatreOn = on;
+    queueCombatUpdate();
+  };
+  void OBR.room.getMetadata().then(setTheatreOn);
+  OBR.room.onMetadataChange(setTheatreOn);
   OBR.scene.items.onChange(queueCombatUpdate);
   OBR.scene.onMetadataChange(queueCombatUpdate);
   OBR.scene.onReadyChange((ready) => ready && queueCombatUpdate());
@@ -406,7 +431,6 @@ function startGm() {
 }
 
 OBR.onReady(async () => {
-  playerName = await OBR.player.getName();
   await createMenu();
   if ((await OBR.player.getRole()) === "GM") startGm();
   else setStatus({ state: "player" });

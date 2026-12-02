@@ -25,6 +25,7 @@
     local: [],
     menus: {},
     sceneMeta: {},
+    roomMeta: {},
     nextPicks: [],
     pickerCalls: [],
     /** When set, the asset picker rejects with this (Owlbear sent a non-Error object). */
@@ -36,7 +37,7 @@
     metadataErrors: [],
     log: [],
   };
-  const subs = { player: new Set(), items: new Set(), local: new Set(), meta: new Set() };
+  const subs = { player: new Set(), items: new Set(), local: new Set(), meta: new Set(), room: new Set() };
   const frames = {};
 
   const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -88,6 +89,14 @@
       return {};
     },
     OBR_SCENE_METADATA_SUBSCRIBE: (d, src) => { subs.meta.add(src); },
+    OBR_ROOM_GET_METADATA: () => ({ metadata: state.roomMeta }),
+    OBR_ROOM_SET_METADATA: (d) => {
+      assertCleanMetadata("room.setMetadata", d.update);
+      Object.assign(state.roomMeta, clone(d.update));
+      queueMicrotask(() => emit(subs.room, "OBR_ROOM_METADATA_EVENT_CHANGE", { metadata: state.roomMeta }));
+      return {};
+    },
+    OBR_ROOM_METADATA_SUBSCRIBE: (d, src) => { subs.room.add(src); },
     OBR_ASSETS_DOWNLOAD_IMAGES: (d) => {
       state.pickerCalls.push(d);
       state.log.push("PICKER");
@@ -101,7 +110,11 @@
     // The test viewport is unscaled with its origin at (0, 0): screen point = scene point.
     OBR_VIEWPORT_INVERSE_TRANSFORM_POINT: (d) => ({ point: d.point }),
     // Snap to grid-cell centres (150 dpi).
-    OBR_SCENE_GRID_SNAP_POSITION: (d) => ({ position: { x: Math.floor(d.position.x / 150) * 150 + 75, y: Math.floor(d.position.y / 150) * 150 + 75 } }),
+    OBR_SCENE_GRID_SNAP_POSITION: (d) => {
+      (state.snapCalls ??= []).push({ corners: d.useCorners, center: d.useCenter });
+      const snap = (v) => (d.useCorners && d.useCenter === false ? Math.round(v / 150) * 150 : Math.floor(v / 150) * 150 + 75);
+      return { position: { x: snap(d.position.x), y: snap(d.position.y) } };
+    },
     OBR_SCENE_ITEMS_ADD_ITEMS: (d) => {
       for (const i of d.items) assertCleanMetadata("addItems", i.metadata);
       state.items.push(...clone(d.items));
@@ -119,6 +132,11 @@
     OBR_SCENE_ITEMS_GET_ALL_ITEMS: () => ({ items: state.items }),
     OBR_SCENE_ITEMS_GET_ITEM_BOUNDS: (d) => ({ bounds: bounds(d.ids) }),
     OBR_SCENE_ITEMS_SUBSCRIBE: (d, src) => { subs.items.add(src); },
+    OBR_SCENE_ITEMS_DELETE_ITEMS: (d) => {
+      state.items = state.items.filter((i) => !d.ids.includes(i.id));
+      queueMicrotask(() => emit(subs.items, "OBR_SCENE_ITEMS_EVENT_CHANGE", { items: state.items }));
+      return {};
+    },
     OBR_SCENE_ITEMS_UPDATE_ITEMS: (d) => {
       for (const u of d.updates) if ("metadata" in u) assertCleanMetadata("updateItems", u.metadata);
       applyUpdates(state.items, d.updates);

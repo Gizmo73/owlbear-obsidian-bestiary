@@ -4003,15 +4003,16 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {} };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [], downed: [], lair: false, twice: [] };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
+  var LAIR_ID = "x:lair";
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
   function monsterName(creature, n, siblings) {
     return siblings > 1 && n ? `${creature} ${n}` : creature;
   }
-  function nameplate(base, creature, n, siblings) {
-    return siblings > 1 && n ? `${base.trim() || creature} ${n}` : base;
+  function nameplate(base, n, siblings) {
+    return siblings > 1 && n ? base.trim() ? `${base.trim()} ${n}` : `#${n}` : base;
   }
   function withoutNumber(label) {
     return label.replace(/\s+\d+$/, "");
@@ -4025,6 +4026,8 @@
   function buildEntries(monsters, pcTokens, state) {
     const byId = /* @__PURE__ */ new Map();
     const held = new Set(state.held);
+    const downed = new Set(state.downed ?? []);
+    const twice = new Set(state.twice ?? []);
     const initOf = (...ids) => {
       for (const id of ids) if (typeof state.init[id] === "number") return state.init[id];
       return null;
@@ -4038,7 +4041,7 @@
       // Monsters fall back to their group's roll (how 0.2.0 stored it).
       init: initOf(id, group),
       held: held.has(id) || held.has(group),
-      down: false,
+      downed: downed.has(id),
       tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : void 0,
       tokens: []
     });
@@ -4049,12 +4052,29 @@
       const id = tokenEntryId(t.id);
       const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
-      entry.down = t.hp <= 0;
+      entry.shown = t.shown;
       byId.set(id, entry);
+      if (twice.has(id)) {
+        entry.init = 20;
+        entry.fixed = true;
+        const secondId = `${id}+2`;
+        byId.set(secondId, {
+          ...entry,
+          id: secondId,
+          name: `${entry.name} (2nd turn)`,
+          group: secondId,
+          init: 10,
+          tie: typeof state.tiebreak?.[secondId] === "number" ? state.tiebreak[secondId] : void 0,
+          repeat: id,
+          tokens: entry.tokens
+        });
+      }
     }
-    for (const name of state.members) {
-      const id = pcId(name);
-      if (!byId.has(id)) byId.set(id, make(id, "pc", name, 0));
+    if (state.lair) {
+      const id = LAIR_ID;
+      const entry = make(id, "event", "Lair action", 0);
+      entry.init = initOf(id) ?? 20;
+      byId.set(id, entry);
     }
     for (const t of pcTokens) {
       const id = pcId(t.pc);
@@ -4064,6 +4084,7 @@
     }
     return [...byId.values()].sort(compareEntries);
   }
+  var KIND_RANK = { monster: 0, pc: 1, event: 2 };
   function compareEntries(a, b) {
     if (a.init === null || b.init === null) {
       if (a.init !== b.init) return a.init === null ? 1 : -1;
@@ -4073,30 +4094,58 @@
       if (b.tie === void 0) return -1;
       if (a.tie !== b.tie) return a.tie - b.tie;
     }
-    if (a.kind !== b.kind) return a.kind === "monster" ? -1 : 1;
+    if (a.kind !== b.kind) return KIND_RANK[a.kind] - KIND_RANK[b.kind];
     if (a.mod !== b.mod) return b.mod - a.mod;
     return a.name.localeCompare(b.name, void 0, { numeric: true });
   }
-  function displayName(e) {
-    return e.name;
+  function acting(entries) {
+    return entries.filter((e) => e.init !== null && !e.held);
   }
   function publicOrder(entries, state) {
     return {
       round: state.round,
-      entries: entries.filter((e) => e.init !== null && !e.held && !e.down).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: displayName(e), active: e.id === state.turn }))
+      entries: acting(entries).filter((e) => e.kind !== "monster" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "monster" ? e.shown?.trim() || "Creature" : e.name, active: e.id === state.turn }))
+    };
+  }
+  function releaseRevealed(state, visible) {
+    const pending = state.pending ?? [];
+    if (!pending.length) return null;
+    const revealed = new Set(pending.filter((id) => visible.get(id) === true));
+    const stillPending = pending.filter((id) => visible.get(id) !== true);
+    if (!revealed.size && stillPending.length === pending.length) return null;
+    return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending, downed: (state.downed ?? []).filter((id) => !revealed.has(id)) };
+  }
+  function pruneGone(state, tokenIds) {
+    const gone = (id) => id.startsWith("t:") && !tokenIds.has(id);
+    const list = (ids) => (ids ?? []).filter((id) => !gone(id));
+    const rec = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([id]) => !gone(id)));
+    const next = { init: rec(state.init), tiebreak: rec(state.tiebreak), held: list(state.held), pending: list(state.pending), downed: list(state.downed), twice: list(state.twice) };
+    const changed = Object.keys(next.init).length !== Object.keys(state.init).length || Object.keys(next.tiebreak).length !== Object.keys(state.tiebreak ?? {}).length || next.held.length !== state.held.length || next.pending.length !== (state.pending ?? []).length || next.downed.length !== (state.downed ?? []).length || next.twice.length !== (state.twice ?? []).length;
+    return changed ? next : null;
+  }
+
+  // src/shared/theatre.ts
+  var EMPTY_THEATRE = { active: false, rev: 0, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
+  function readTheatre(raw) {
+    const t = raw && typeof raw === "object" ? raw : {};
+    return {
+      active: t.active === true,
+      rev: typeof t.rev === "number" ? t.rev : 0,
+      seq: typeof t.seq === "number" ? t.seq : 0,
+      combatants: Array.isArray(t.combatants) ? t.combatants : [],
+      pcs: Array.isArray(t.pcs) ? t.pcs : [],
+      combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
     };
   }
 
   // src/shared/protocol.ts
-  var PROTOCOL_VERSION = 4;
   var MIN_PROTOCOL_VERSION = 1;
   var DEFAULT_PORT = 27190;
 
   // src/extension/bridge.ts
   var BridgeClient = class {
-    constructor(port, player, handlers) {
+    constructor(port, handlers) {
       this.port = port;
-      this.player = player;
       this.handlers = handlers;
       __publicField(this, "ws", null);
       __publicField(this, "nextId", 1);
@@ -4161,19 +4210,21 @@
       }
       this.ws = ws;
       let opened = false;
+      let failure = null;
       ws.onopen = async () => {
         opened = true;
         this.failures = 0;
         try {
-          const welcome = await this.request({ kind: "hello", protocol: PROTOCOL_VERSION, player: this.player() });
+          const welcome = await this.request({ kind: "hello" });
           if (welcome.protocol < MIN_PROTOCOL_VERSION) {
-            this.handlers.onDisconnected("the Obsidian plugin is too old: update Owlbear Bestiary Bridge");
+            failure = "the Obsidian plugin is too old: update Owlbear Bestiary Bridge";
             ws.close();
             return;
           }
           this.handlers.onConnected(welcome);
         } catch (err) {
-          this.handlers.onDisconnected(err.message);
+          failure = err.message;
+          ws.close();
         }
       };
       ws.onmessage = (e) => {
@@ -4198,14 +4249,14 @@
         this.ws = null;
         for (const w of this.pending.values()) w.reject(new Error("connection closed"));
         this.pending.clear();
-        this.scheduleRetry(opened ? "connection to Obsidian closed" : "Obsidian not reachable");
+        this.scheduleRetry(failure ?? (opened ? "connection to Obsidian closed" : "Obsidian not reachable"));
       };
     }
     scheduleRetry(reason) {
       if (this.stopped) return;
       this.failures++;
       this.handlers.onDisconnected(reason);
-      const delay = Math.min(15e3, 2e3 * this.failures);
+      const delay = Math.min(5e3, 1e3 * this.failures);
       this.retryTimer = setTimeout(() => this.connect(), delay);
     }
   };
@@ -4225,6 +4276,8 @@
   var PC_KEY = `${EXT_ID}/pc`;
   var COMBAT_KEY = `${EXT_ID}/combat`;
   var ORDER_KEY = `${EXT_ID}/order`;
+  var THEATRE_KEY = `${EXT_ID}/theatre`;
+  var THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
   var asset = (file) => new URL(file, location.href).href;
   function clean(value) {
@@ -4271,13 +4324,14 @@
   function readOrder(metadata) {
     return metadata[ORDER_KEY] ?? null;
   }
+  var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
   function combatTokens(items) {
     const monsters = [];
     const pcs = [];
     for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
-        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible });
+        monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
         continue;
       }
       const pc = readPc(item.metadata);
@@ -4295,7 +4349,7 @@
     return out;
   }
   function creatureFromEntry(entry) {
-    const max = entry.hp ?? 1;
+    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
     return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
   }
   var INDEX_KEY = "obsidian-bestiary:index";
@@ -4342,6 +4396,14 @@
     try {
       localStorage.setItem(INDEX_KEY, JSON.stringify(index2));
     } catch {
+    }
+  }
+  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
+  function getUseMaxHp() {
+    try {
+      return localStorage.getItem(MAX_HP_KEY) === "1";
+    } catch {
+      return false;
     }
   }
   function getPort() {
@@ -4562,6 +4624,18 @@
     return b.build();
   }
 
+  // src/shared/tokensize.ts
+  function footprint(art) {
+    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
+  }
+  function fitToSquares(art, squares) {
+    const have = footprint(art);
+    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
+    const factor = squares / have;
+    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
+  }
+  var sitsOnCorners = (squares) => squares % 2 === 0;
+
   // src/extension/insert.ts
   async function insertCreatures(specs, opts) {
     const result = { placed: [], skipped: [], ids: [] };
@@ -4574,7 +4648,7 @@
     });
     for (const item of items) {
       const c = readCreature(item.metadata);
-      if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
     }
     const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
     for (const [i, key] of toPick.entries()) {
@@ -4592,11 +4666,13 @@
     if (!placeable.length) return result;
     const dpi = await lib_default.scene.grid.getDpi();
     const centre = await viewCentre();
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(art[r.key])));
+    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
     const rowHeights = sizes.map((s) => Math.max(dpi, s));
     const total = rowHeights.reduce((a, b) => a + b, 0);
     let y = centre.y - total / 2;
     const tokens = [];
+    const linkedIds = [];
     for (const [i, { spec, entry, key }] of placeable.entries()) {
       const spacing = rowHeights[i];
       const rowY = y + spacing / 2;
@@ -4604,7 +4680,8 @@
       const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
       for (let k = 0; k < spec.count; k++) {
         const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY });
+        const corners = sitsOnCorners(entry?.size ?? 1);
+        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
         let metadata = {};
         if (entry) {
           const base = creatureFromEntry(entry);
@@ -4619,12 +4696,21 @@
           };
           metadata = { [TOKEN_KEY]: clean(creature) };
         }
-        tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
+        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
+        if (entry) linkedIds.push(token.id);
+        tokens.push(token);
       }
       result.placed.push({ name: key, count: spec.count, linked: !!entry });
     }
     await lib_default.scene.items.addItems(tokens);
     result.ids = tokens.map((t) => t.id);
+    if (opts.hidden && linkedIds.length) {
+      const combat = readCombat(await lib_default.scene.getMetadata());
+      const ids = linkedIds.map(tokenEntryId);
+      await lib_default.scene.setMetadata({
+        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
+      });
+    }
     return result;
   }
   function describeInsert(r, hidden) {
@@ -4646,7 +4732,6 @@
   var parties = loadParties();
   var encounters = loadEncounters();
   var bridge = null;
-  var playerName = "";
   var gmStarted = false;
   var channel = openChannel(onChannel);
   function setStatus(next) {
@@ -4710,9 +4795,9 @@
       setStatus({ error: `could not load bestiary: ${err.message}` });
     }
   }
-  var partiesSupported = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
+  var bridgeHas = (protocol = 2) => !!bridge?.connected && (status.protocol ?? 1) >= protocol;
   async function fetchParties() {
-    if (!partiesSupported()) return;
+    if (!bridgeHas()) return;
     try {
       parties = await bridge.request({ kind: "getParties" });
       saveParties(parties);
@@ -4721,7 +4806,7 @@
     }
   }
   async function partyRequest(req, protocol = 2) {
-    if (!partiesSupported(protocol)) {
+    if (!bridgeHas(protocol)) {
       const what = req.kind === "saveTokenArt" ? "remember party tokens" : "save parties";
       channel.post({
         type: "parties",
@@ -4739,7 +4824,7 @@
     }
   }
   async function fetchEncounters() {
-    if (!partiesSupported(4)) return;
+    if (!bridgeHas(4)) return;
     try {
       encounters = await bridge.request({ kind: "getEncounters" });
       saveEncounters(encounters);
@@ -4748,7 +4833,7 @@
     }
   }
   async function encounterRequest(req) {
-    if (!partiesSupported(4)) {
+    if (!bridgeHas(4)) {
       channel.post({
         type: "encounters",
         payload: encounters,
@@ -4785,11 +4870,12 @@
     }
   }
   var lastSelection = "";
+  var theatreOn = false;
   async function onSelection(ids) {
     const key = (ids ?? []).join(",");
     if (key === lastSelection) return;
     lastSelection = key;
-    if (!ids?.length) return;
+    if (!ids?.length || theatreOn) return;
     const items = await lib_default.scene.items.getItems(ids);
     const name = creatureNameFor(items);
     if (name) await showInObsidian(name);
@@ -4801,8 +4887,7 @@
     }
     const only = items.length === 1 ? items[0] : null;
     if (!only || only.layer !== "CHARACTER" || !search || readPc(only.metadata)) return null;
-    const label = isImage(only) ? only.text?.plainText ?? "" : "";
-    const candidates = nameCandidates({ name: only.name, label });
+    const candidates = nameCandidates({ name: only.name, label: labelOf(only) });
     const pcKeys = new Set((parties?.pcs ?? []).map(matchKey));
     if (candidates.some((c) => pcKeys.has(matchKey(c)))) return null;
     for (const candidate of candidates) {
@@ -4861,7 +4946,7 @@
       const current2 = item.text?.plainText ?? "";
       const renamed = c.shown !== void 0 && current2 !== c.shown;
       const label = c.label === void 0 ? current2 : renamed ? withoutNumber(current2) : c.label;
-      const text = nameplate(label, c.name, c.n, siblings.get(c.name) ?? 1);
+      const text = nameplate(label, c.n, siblings.get(c.name) ?? 1);
       if ((text !== current2 || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
     }
     if (!changes.size) return false;
@@ -4882,12 +4967,22 @@
     const metadata = await lib_default.scene.getMetadata();
     const state = readCombat(metadata);
     const { monsters, pcs } = combatTokens(items);
+    const released = releaseRevealed(state, new Map(monsters.map((t) => [tokenEntryId(t.id), t.visible])));
+    if (released) {
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
+      return;
+    }
+    const pruned = state.round === 0 ? pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id)))) : null;
+    if (pruned) {
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...pruned }) });
+      return;
+    }
     const entries = buildEntries(monsters, pcs, state);
     const order = publicOrder(entries, state);
     if (JSON.stringify(order) !== JSON.stringify(readOrder(metadata))) {
       await lib_default.scene.setMetadata({ [ORDER_KEY]: clean(order) });
     }
-    const active = state.round > 0 ? entries.find((e) => e.id === state.turn) : void 0;
+    const active = state.round > 0 && !theatreOn ? entries.find((e) => e.id === state.turn) : void 0;
     await showRings(active ? active.tokens.map((t) => t.id) : []);
   }
   async function createMenu() {
@@ -4900,13 +4995,13 @@
           filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] }
         }
       ],
-      embed: { url: asset("menu.html"), height: 230 }
+      embed: { url: asset("menu.html"), height: 260 }
     });
   }
   function startGm() {
     if (gmStarted) return;
     gmStarted = true;
-    bridge = new BridgeClient(getPort, () => playerName, {
+    bridge = new BridgeClient(getPort, {
       onConnecting: () => setStatus({ state: "connecting", error: void 0 }),
       onConnected: (welcome) => {
         setStatus({
@@ -4933,13 +5028,20 @@
     startLabels();
     lib_default.player.onChange((player) => void onSelection(player.selection));
     void lib_default.player.getSelection().then(onSelection);
+    const setTheatreOn = (metadata) => {
+      const on = readTheatre(metadata[THEATRE_KEY]).active;
+      if (on === theatreOn) return;
+      theatreOn = on;
+      queueCombatUpdate();
+    };
+    void lib_default.room.getMetadata().then(setTheatreOn);
+    lib_default.room.onMetadataChange(setTheatreOn);
     lib_default.scene.items.onChange(queueCombatUpdate);
     lib_default.scene.onMetadataChange(queueCombatUpdate);
     lib_default.scene.onReadyChange((ready) => ready && queueCombatUpdate());
     queueCombatUpdate();
   }
   lib_default.onReady(async () => {
-    playerName = await lib_default.player.getName();
     await createMenu();
     if (await lib_default.player.getRole() === "GM") startGm();
     else setStatus({ state: "player" });

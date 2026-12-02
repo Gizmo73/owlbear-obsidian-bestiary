@@ -1,5 +1,5 @@
 // Unit checks for the shared logic, using real data where the repo has it:
-// - creatures saved in Fantasy Statblocks' data.json (the copy in this repo)
+// - creatures saved in Fantasy Statblocks' data.json (test/fixtures)
 // - every creature name in the vault's Campaign/Statblocks folder, if the vault is checked out next to this repo
 import { build } from "esbuild";
 import { createRequire } from "node:module";
@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts";`,
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -54,13 +54,26 @@ eq("max keeps damage taken", S.applyHp(st, { kind: "max", amount: 30 }), { hp: 2
 eq("bands", [S.hpBand({ hp: 11, maxHp: 20 }), S.hpBand({ hp: 10, maxHp: 20 }), S.hpBand({ hp: 0, maxHp: 20 })], ["healthy", "bloodied", "down"]);
 
 // ------------------------------------------------------------ index entries
-eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "17 (chain shirt)", stats: [10, 14, 10, 10, 8, 10], cr: 1, type: "humanoid" }), {
-  name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1", type: "humanoid",
+eq("entry from strings", S.toEntry({ name: "Goblin Boss", hp: "21 (6d6)", ac: "17 (chain shirt)", stats: [10, 14, 10, 10, 8, 10], cr: 1 }), {
+  name: "Goblin Boss", hp: 21, ac: 17, init: 2, cr: "1", size: 1, maxHp: null,
 });
+eq("sizes in squares across", ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Large beast", "", undefined, "Colossal"].map(S.sizeSquares), [1, 1, 1, 2, 3, 4, 2, 1, 1, 1]);
+eq("max HP: dice at their highest plus CON modifier per die (13d8, CON 14 -> 104 + 26)", [
+  S.maxHpFrom("13d8", 110, 14), S.maxHpFrom("2d6", 7, 10), S.maxHpFrom("8d10", 84, 8), S.maxHpFrom("13d8 + 99", 110, 14), S.maxHpFrom("", 10, 14), S.maxHpFrom(undefined, 10, 14),
+], [130, 12, 72, 130, null, null]);
+eq("without a CON score: the modifier written in the dice, else the one the average HP implies", [
+  S.maxHpFrom("8d10 + 40", 84), S.maxHpFrom("4d8 - 4", 14), S.maxHpFrom("2d6", 7), S.maxHpFrom("13d8", 110), S.maxHpFrom("1d6", null),
+], [120, 28, 12, 13 * 8 + (110 - Math.floor((13 * 9) / 2)), 6]);
+eq("a creature's entry carries size and max HP", S.toEntry({ name: "Ogre", hp: 59, ac: 11, cr: 2, size: "Large", hit_dice: "7d10", stats: [19, 8, 16, 5, 7, 7] }), { name: "Ogre", hp: 59, ac: 11, init: -1, cr: "2", size: 2, maxHp: 70 + 3 * 7 });
+const art = (width, scale) => ({ image: { width }, grid: { dpi: 300 }, scale: { x: scale, y: scale } });
+eq("fitToSquares: Large scales an unscaled token to 2×2, leaves an already 2×2 one alone, never touches 1-square sizes", [
+  S.fitToSquares(art(300, 1), 2).scale, S.fitToSquares(art(300, 2), 2).scale, S.fitToSquares(art(600, 1), 2).scale, S.fitToSquares(art(300, 1), 1).scale, S.fitToSquares(art(300, 1), 3).scale,
+], [{ x: 2, y: 2 }, { x: 2, y: 2 }, { x: 1, y: 1 }, { x: 1, y: 1 }, { x: 3, y: 3 }]);
+eq("even sizes sit on corners", [1, 2, 3, 4].map(S.sitsOnCorners), [false, true, false, true]);
 eq("fractional CR + explicit initiative", S.toEntry({ name: "X", hp: 5, ac: 10, stats: [10, 18], cr: 0.125, initiative: "+7" }).cr + "/" + S.toEntry({ name: "X", stats: [10, 18], initiative: "+7" }).init, "1/8/7");
 eq("players skipped", S.toEntry({ name: "Berald", player: true }), null);
 
-const fsData = JSON.parse(await readFile(join(root, "Fantasy Statblocks", "data.json"), "utf8"));
+const fsData = JSON.parse(await readFile(join(root, "test", "fixtures", "fantasy-statblocks.json"), "utf8"));
 const saved = fsData.monsters.map(([, m]) => S.toEntry(m)).filter(Boolean);
 eq(`all ${fsData.monsters.length} saved Fantasy Statblocks creatures index with numeric HP/AC`, saved.every((e) => Number.isInteger(e.hp) && Number.isInteger(e.ac)), true);
 
@@ -68,7 +81,8 @@ eq(`all ${fsData.monsters.length} saved Fantasy Statblocks creatures index with 
 const mon = (id, creature, n, mod, hp = 10, visible = true) => ({ id, creature, n, mod, hp, maxHp: 10, visible });
 const base = { ...S.EMPTY_COMBAT, members: ["Berald", "Dogg"], init: { "t:g1": 12, "t:g2": 12, "t:o1": 12, "p:berald": 12, "p:dogg": 5 } };
 const scene = [mon("g2", "Goblin", 2, 2), mon("g1", "Goblin", 1, 2), mon("o1", "Orc", 1, 1), mon("w1", "Wolf", 1, 2)];
-let ents = S.buildEntries(scene, [{ id: "t1", pc: "Berald", visible: true }], base);
+const pcTokens = (...names) => names.map((pc, i) => ({ id: `pc${i}`, pc, visible: true }));
+let ents = S.buildEntries(scene, pcTokens("Berald", "Dogg"), base);
 eq("one entry per token, numbered when there are several", ents.map((e) => e.name), ["Goblin 1", "Goblin 2", "Orc", "Berald", "Dogg", "Wolf"]);
 eq("tokens of a creature share a group", ents.filter((e) => e.kind === "monster").map((e) => e.group), ["m:goblin", "m:goblin", "m:orc", "m:wolf"]);
 const run = (state, n) => {
@@ -85,40 +99,110 @@ eq("previous never below round 1", S.step(ents, { ...base, round: 1, turn: "t:g1
 eq("Roll: one d20 per creature, shared by its tokens; joins an existing roll",
   Object.fromEntries(Object.entries(S.rollMissing(S.buildEntries([...scene, mon("g3", "Goblin", 3, 2), mon("h1", "Hobgoblin", 1, 1), mon("h2", "Hobgoblin", 2, 1)], [], { ...S.EMPTY_COMBAT, init: { "t:g1": 15 } }), { "t:g1": 15 }, () => 10)).sort()),
   { "t:g1": 15, "t:g2": 15, "t:g3": 15, "t:h1": 11, "t:h2": 11, "t:o1": 11, "t:w1": 12 });
-ents = S.buildEntries(scene, [], { ...base, held: ["t:o1"] });
+ents = S.buildEntries(scene, pcTokens("Berald", "Dogg"), { ...base, held: ["t:o1"] });
 eq("held token skipped", S.step(ents, { ...base, held: ["t:o1"], round: 1, turn: "t:g2" }, 1), { turn: "p:berald", round: 1 });
 eq("current token held mid-turn: Next moves on from its slot", S.step(ents, { ...base, held: ["t:o1"], round: 1, turn: "t:o1" }, 1), { turn: "p:berald", round: 1 });
-ents = S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], [], base);
-eq("each token goes down on its own", ents.filter((e) => e.kind === "monster").map((e) => `${e.name}:${e.down}`), ["Goblin 1:true", "Goblin 2:false", "Orc:false"]);
-eq("downed token skipped", S.step(ents, { ...base, round: 3, turn: "p:dogg" }, 1), { turn: "t:g2", round: 4 });
+ents = S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], pcTokens("Berald", "Dogg"), base);
+eq("0 HP alone never skips a turn", S.step(ents, { ...base, round: 3, turn: "p:dogg" }, 1), { turn: "t:g1", round: 4 });
+eq("a skulled (held) one is skipped", S.step(S.buildEntries([mon("g1", "Goblin", 1, 2, 0), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)], pcTokens("Berald", "Dogg"), { ...base, held: ["t:g1"] }), { ...base, held: ["t:g1"], round: 3, turn: "p:dogg" }, 1), { turn: "t:g2", round: 4 });
 eq("0.2.0 per-creature rolls and holds still apply", (() => {
   const e = S.buildEntries([mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "m:goblin": 9 }, held: ["m:goblin"] });
   return e.map((x) => `${x.init}/${x.held}`);
 })(), ["9/true", "9/true"]);
-ents = S.buildEntries([mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2, 10, false)], [], { ...base, turn: "t:g1", round: 1 });
+ents = S.buildEntries([{ ...mon("g1", "Goblin", 1, 2), shown: "Goblin 1" }, { ...mon("g2", "Goblin", 2, 2, 10, false), shown: "Goblin 2" }], pcTokens("Berald", "Dogg"), { ...base, turn: "t:g1", round: 1 });
 eq("public order: no HP, hidden-on-map tokens left out", S.publicOrder(ents, { ...base, turn: "t:g1", round: 1 }), {
   round: 1,
   entries: [{ name: "Goblin 1", active: true }, { name: "Berald", active: false }, { name: "Dogg", active: false }],
 });
+eq("public order: monsters go by their name plate, never the bestiary name",
+  S.publicOrder(S.buildEntries([{ ...mon("m1", "Mimic", 1, 0), shown: "Treasure Chest" }, mon("m2", "Mind Flayer", 1, 0)], [], { ...S.EMPTY_COMBAT, init: { "t:m1": 9, "t:m2": 8 } }), S.EMPTY_COMBAT).entries.map((e) => e.name),
+  ["Treasure Chest", "Creature"]);
+eq("party members without a token on the map aren't in the order", S.buildEntries(scene, pcTokens("Berald"), base).filter((e) => e.kind === "pc").map((e) => e.name), ["Berald"]);
 eq("hiding a token on the map doesn't hold it", S.buildEntries([mon("g1", "Goblin", 1, 2, 10, false), mon("g2", "Goblin", 2, 2)], [], S.EMPTY_COMBAT).map((e) => e.held), [false, false]);
 const tieState = { ...S.EMPTY_COMBAT, members: ["Dogg"], init: { "t:g1": 13, "t:g2": 13, "p:dogg": 13, "t:o1": 9 } };
 const tieScene = [mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)];
-let tied = S.buildEntries(tieScene, [], tieState);
+let tied = S.buildEntries(tieScene, pcTokens("Dogg"), tieState);
 eq("ties default to monsters first", tied.map((e) => e.id), ["t:g1", "t:g2", "p:dogg", "t:o1"]);
 eq("arrows only where a neighbour shares the roll", tied.map((_, i) => [S.tiedWith(tied, i, -1), S.tiedWith(tied, i, 1)]), [[false, true], [true, true], [true, false], [false, false]]);
 let tb = S.moveInTie(tied, tieState, "p:dogg", -1);
-tied = S.buildEntries(tieScene, [], { ...tieState, tiebreak: tb });
+tied = S.buildEntries(tieScene, pcTokens("Dogg"), { ...tieState, tiebreak: tb });
 eq("move Dogg up one among the 13s", tied.map((e) => e.id), ["t:g1", "p:dogg", "t:g2", "t:o1"]);
 tb = S.moveInTie(tied, { ...tieState, tiebreak: tb }, "p:dogg", -1);
-tied = S.buildEntries(tieScene, [], { ...tieState, tiebreak: tb });
+tied = S.buildEntries(tieScene, pcTokens("Dogg"), { ...tieState, tiebreak: tb });
 eq("...and to the top of the tie", tied.map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:o1"]);
 eq("can't move past the end of a tie", [S.moveInTie(tied, { ...tieState, tiebreak: tb }, "p:dogg", -1), S.moveInTie(tied, { ...tieState, tiebreak: tb }, "t:o1", 1)], [null, null]);
-eq("a newcomer on the same roll lines up after the hand-placed ones", S.buildEntries([...tieScene, mon("g3", "Goblin", 3, 2)], [], { ...tieState, init: { ...tieState.init, "t:g3": 13 }, tiebreak: tb }).map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:g3", "t:o1"]);
+eq("a newcomer on the same roll lines up after the hand-placed ones", S.buildEntries([...tieScene, mon("g3", "Goblin", 3, 2)], pcTokens("Dogg"), { ...tieState, init: { ...tieState.init, "t:g3": 13 }, tiebreak: tb }).map((e) => e.id), ["p:dogg", "t:g1", "t:g2", "t:g3", "t:o1"]);
 eq("Next follows the hand-made order", [1, 2].reduce((st) => ({ ...st, ...S.step(tied, st, 1) }), { ...tieState, tiebreak: tb, round: 1, turn: "p:dogg" }).turn, "t:g2");
 eq("name plates: numbered only when there are several", [
-  S.nameplate("Goblin", "Goblin", 2, 3), S.nameplate("", "Goblin", 2, 3), S.nameplate("Snarl", "Goblin", 1, 2), S.nameplate("Goblin", "Goblin", 1, 1), S.nameplate("", "Goblin", 1, 1),
-], ["Goblin 2", "Goblin 2", "Snarl 1", "Goblin", ""]);
+  S.nameplate("Goblin", 2, 3), S.nameplate("", 2, 3), S.nameplate("Snarl", 1, 2), S.nameplate("Goblin", 1, 1), S.nameplate("", 1, 1),
+], ["Goblin 2", "#2", "Snarl 1", "Goblin", ""]);
 eq("number stripped from a renamed plate", [S.withoutNumber("Boss 2"), S.withoutNumber("Goblin"), S.withoutNumber("Kuo-Toa 12")], ["Boss", "Goblin", "Kuo-Toa"]);
+{
+  const sc = [mon("g1", "Goblin", 1, 2), mon("g2", "Goblin", 2, 2), mon("o1", "Orc", 1, 1)];
+  const st = { ...S.EMPTY_COMBAT, members: ["Berald"], init: { "t:g1": 5, "t:g2": 5, "t:o1": 7, "p:berald": 18 }, tiebreak: { "t:g1": 1, "p:berald": 0 } };
+  const re = S.rerollMonsters(S.buildEntries(sc, [], st), st, () => 20);
+  eq("reroll: every monster gets a new shared roll, the PC's roll and order stay", [Object.entries(re.init).sort(), re.tiebreak], [[["p:berald", 18], ["t:g1", 22], ["t:g2", 22], ["t:o1", 21]], { "p:berald": 0 }]);
+}
+eq("revealed tokens leave the held list; gone or hidden ones keep waiting (undo can bring a token back)", S.releaseRevealed(
+  { held: ["t:a", "t:b", "t:c", "t:x"], pending: ["t:a", "t:b", "t:c"] }, new Map([["t:a", true], ["t:b", false], ["t:x", false]]),
+), { held: ["t:b", "t:c", "t:x"], pending: ["t:b", "t:c"], downed: [] });
+eq("a revealed token is no longer downed", S.releaseRevealed({ held: ["t:a", "t:b"], pending: ["t:a", "t:b"], downed: ["t:a", "t:b"] }, new Map([["t:a", true], ["t:b", false]])), { held: ["t:b"], pending: ["t:b"], downed: ["t:b"] });
+eq("nothing pending, or nothing changed: no write", [S.releaseRevealed({ held: ["t:a"] }, new Map()), S.releaseRevealed({ held: ["t:a"], pending: ["t:a"] }, new Map([["t:a", false]]))], [null, null]);
+// ------------------------------------------------------------ theatre of the mind
+{
+  const mon2 = (id, creature, n, mod, hp = 7) => ({ id, creature, n, mod, hp, maxHp: 7, visible: true, shown: "" });
+  const tok = [mon2("b", "Dragon", 1, 5, 200), mon2("g1", "Goblin", 1, 2), mon2("g2", "Goblin", 2, 2)];
+  const base = { ...S.EMPTY_COMBAT, init: { "t:g1": 14, "t:g2": 14, "p:berald": 12 } };
+  let e = S.buildEntries(tok, [{ id: "pc1", pc: "Berald", visible: true }], { ...base, twice: ["t:b"], lair: true });
+  eq("a boss that acts twice: counts 20 and 10; the lair action sits at 20 after the boss", e.map((x) => `${x.name}:${x.init}`), ["Dragon:20", "Lair action:20", "Goblin 1:14", "Goblin 2:14", "Berald:12", "Dragon (2nd turn):10"]);
+  eq("the second turn shares the boss's tokens, so HP is one pool", [e[5].tokens === e[0].tokens, e[5].repeat], [true, "t:b"]);
+  eq("Roll: the boss's fixed counts don't become the goblins' shared roll or get rolled", S.rollMissing(S.buildEntries(tok, [], { ...S.EMPTY_COMBAT, twice: ["t:b"] }), {}, () => 5), { "t:g1": 7, "t:g2": 7 });
+  eq("Reroll leaves the repeat and fixed entries alone", Object.keys(S.rerollMonsters(e, base, () => 5).init).sort(), ["p:berald", "t:g1", "t:g2"]);
+  eq("a full round visits the boss twice, then the lair", (() => { let st = { ...base, twice: ["t:b"], lair: true, round: 0, turn: null }; const seen = []; for (let i = 0; i < 7; i++) { const en = S.buildEntries(tok, [{ id: "pc1", pc: "Berald", visible: true }], st); st = { ...st, ...S.step(en, st, 1) }; seen.push(st.turn + "@" + st.round); } return seen; })(), ["t:b@1", "x:lair@1", "t:g1@1", "t:g2@1", "p:berald@1", "t:b+2@1", "t:b@2"]);
+  eq("players see the boss twice and the lair action", S.publicOrder(e, { ...base, turn: "x:lair" }).entries.map((x) => `${x.name}${x.active ? "*" : ""}`), ["Creature", "Lair action*", "Creature", "Creature", "Berald", "Creature"]);
+  eq("skulling the boss (held) takes both turns out", S.acting(S.buildEntries(tok, [], { ...base, twice: ["t:b"], held: ["t:b"] })).map((x) => x.id), ["t:g1", "t:g2"]);
+}
+{
+  const st = { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:gone": 9, "p:x": 3, "m:goblin": 4 }, held: ["t:gone", "t:a"], pending: ["t:gone"], downed: ["t:gone"], tiebreak: { "t:gone": 0, "p:x": 1 } };
+  eq("pruneGone forgets tokens that left the map, keeps PCs and old group keys", S.pruneGone(st, new Set(["t:a"])), { init: { "t:a": 5, "p:x": 3, "m:goblin": 4 }, tiebreak: { "p:x": 1 }, held: ["t:a"], pending: [], downed: [], twice: [] });
+  eq("pruneGone: nothing gone, no write", S.pruneGone({ ...st, init: { "t:a": 5 }, held: ["t:a"], pending: [], downed: [], tiebreak: {} }, new Set(["t:a"])), null);
+  const g = { name: "Goblin", hp: 7, maxHp: 7, ac: 15, init: 2 };
+  let t = S.addCombatants(S.EMPTY_THEATRE, g, 3);
+  eq("players' default names are the lowest free number", t.combatants.map((c) => c.display), ["Creature 1", "Creature 2", "Creature 3"]);
+  t = S.addCombatants(S.removeEntry(t, "t:c2", []), g, 2);
+  eq("...a freed number is reused, the others keep theirs", t.combatants.map((c) => c.display), ["Creature 1", "Creature 3", "Creature 2", "Creature 4"]);
+  t = S.updateCombatant(S.updateCombatant(t, "t:c1", { display: "Cultist" }), "t:c3", { display: "cultist" });
+  eq("a name another creature already has gets a number", t.combatants.map((c) => c.display).slice(0, 2), ["Cultist", "cultist 2"]);
+  eq("renaming a creature to its own name is left alone", S.updateCombatant(t, "t:c1", { display: "Cultist" }).combatants[0].display, "Cultist");
+  eq("stored rev survives a read; missing means 0", [S.readTheatre({ rev: 7 }).rev, S.readTheatre({}).rev], [7, 0]);
+  const d = S.removeEntry({ ...t, combat: { ...t.combat, held: ["t:c1"], pending: ["t:c1"], downed: ["t:c1"] } }, "t:c1", []);
+  eq("removing a creature clears its downed and waiting marks", [d.combat.held, d.combat.pending, d.combat.downed], [[], [], []]);
+}
+{
+  const gob = { name: "Goblin", hp: 7, maxHp: 7, ac: 15, init: 2 };
+  let t = S.addCombatants(S.EMPTY_THEATRE, gob, 2);
+  t = S.addCombatants(t, { name: "Orc", hp: 15, maxHp: 15, ac: null, init: 1 }, 1);
+  t = S.addPcs(S.addPcs(t, ["Berald", "Dogg"]), ["berald", "Zed"]);
+  eq("combatants are numbered per creature, with plain default names for players", [t.combatants.map((c) => `${c.creature} ${c.n}`), t.combatants.map((c) => c.display), t.pcs], [["Goblin 1", "Goblin 2", "Orc 1"], ["Creature 1", "Creature 2", "Creature 3"], ["Berald", "Dogg", "Zed"]]);
+  eq("a later batch fills gaps and keeps counting", S.addCombatants(S.removeEntry(t, "t:c1", S.buildEntries(...Object.values(S.theatreTokens(t)), t.combat)), gob, 2).combatants.map((c) => `${c.id}:${c.creature} ${c.n}`), ["c2:Goblin 2", "c3:Orc 1", "c4:Goblin 1", "c5:Goblin 3"]);
+  const tok = S.theatreTokens(t);
+  const ents = S.buildEntries(tok.monsters, tok.pcs, { ...t.combat, init: { "t:c1": 15, "t:c2": 15, "t:c3": 9, "p:berald": 12, "p:dogg": 4, "p:zed": 20 } });
+  eq("the list builds a turn order like tokens do: one shared roll per creature, PCs by their typed roll", ents.map((e) => `${e.name}:${e.init}`), ["Zed:20", "Goblin 1:15", "Goblin 2:15", "Berald:12", "Orc:9", "Dogg:4"]);
+  eq("players get their display names, PCs by name", S.publicOrder(ents, { ...t.combat, turn: "t:c1", round: 1 }).entries.map((e) => e.name), ["Zed", "Creature 1", "Creature 2", "Berald", "Creature 3", "Dogg"]);
+  eq("renamed for players", S.publicOrder(S.buildEntries(S.theatreTokens(S.updateCombatant(t, "t:c3", { display: "Cloaked figure" })).monsters, [], { ...t.combat, init: { "t:c3": 5 } }), t.combat).entries.map((e) => e.name), ["Cloaked figure"]);
+  eq("hp changes stick to the combatant", S.updateCombatant(t, "t:c1", { hp: 3 }).combatants.map((c) => c.hp), [3, 7, 15]);
+  // removing the one whose turn it is moves the turn back one, so Next carries on without a new round
+  const live = { ...t, combat: { ...t.combat, round: 3, turn: "t:c2", init: { "t:c1": 15, "t:c2": 15, "t:c3": 9 } } };
+  const liveEntries = S.buildEntries(S.theatreTokens(live).monsters, S.theatreTokens(live).pcs, live.combat);
+  const afterRemove = S.removeEntry(live, "t:c2", liveEntries);
+  const nextTurn = S.step(S.buildEntries(S.theatreTokens(afterRemove).monsters, S.theatreTokens(afterRemove).pcs, afterRemove.combat), afterRemove.combat, 1);
+  eq("removing the active combatant: turn goes to the previous one, Next continues in the same round", [afterRemove.combat.turn, nextTurn.round, nextTurn.turn, afterRemove.combatants.length, "t:c2" in afterRemove.combat.init], ["t:c1", 3, "t:c3", 2, false]);
+  const first = S.removeEntry({ ...live, combat: { ...live.combat, turn: "t:c1" } }, "t:c1", liveEntries);
+  eq("removing the first in the order keeps the round", S.step(S.buildEntries(S.theatreTokens(first).monsters, S.theatreTokens(first).pcs, first.combat), first.combat, 1), { turn: "t:c2", round: 3 });
+  eq("removing a PC", S.removeEntry(t, "p:dogg", ents).pcs, ["Berald", "Zed"]);
+  eq("clear keeps only the party choice", S.clearTheatre({ ...live, combat: { ...live.combat, party: "LiS", members: ["Berald"] } }), { ...live, combatants: [], pcs: [], combat: { ...S.EMPTY_COMBAT, party: "LiS", members: ["Berald"] } });
+  eq("stored state with gaps still reads", S.readTheatre({ active: true, combatants: "nope" }), { ...S.EMPTY_THEATRE, active: true });
+}
 eq("numbering fills gaps", [S.nextNumbers([1, 3], 2), S.nextNumbers([], 3)], [[2, 4], [1, 2, 3]]);
 eq("numeric sort: Goblin 2 before Goblin 10", S.buildEntries([mon("a", "Goblin", 10, 2), mon("b", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:b": 5 } }).map((e) => e.name), ["Goblin 2", "Goblin 10"]);
 eq("nothing rolled: no turn", S.step(S.buildEntries([mon("g1", "Goblin", 1, 2)], [], S.EMPTY_COMBAT), S.EMPTY_COMBAT, 1), { turn: null, round: 0 });
@@ -151,8 +235,8 @@ eq("same creature listed twice adds up", S.parseEncounterBlock({ creatures: ["2:
 eq("no name / no creatures is fine", S.parseEncounterBlock(null), { name: undefined, party: undefined, creatures: [] });
 eq("summary", S.summarize([{ name: "Goblin", count: 12 }, { name: "Hobgoblin Iron Chaplain", count: 1 }]), "Goblin ×12, Hobgoblin Iron Chaplain");
 
-// ------------------------------------------------------------ Initiative Tracker import (the copy of its data in this repo)
-const itData = JSON.parse(await readFile(join(root, "Initiative Tracker", "data.json"), "utf8"));
+// ------------------------------------------------------------ Initiative Tracker import (test/fixtures)
+const itData = JSON.parse(await readFile(join(root, "test", "fixtures", "initiative-tracker.json"), "utf8"));
 const imp = S.importInitiativeTracker(itData, 1);
 eq("imports every party and player", [imp.parties.length, imp.players.length], [itData.parties.length, itData.players.filter((p) => p.player !== false).length]);
 eq("LiS party members", imp.parties.find((p) => p.name === "LiS").members, ["Berald", "Dogg", "Malakyr", "Steffan", "Valco", "Ezekiel", "Yorik"]);
@@ -166,7 +250,7 @@ eq("all 7 saved encounters, stable ids", imp.encounters.map((e) => e.id).length 
 const vault = join(root, "..", "campaign-master", "Campaign", "Statblocks");
 if (existsSync(vault)) {
   const names = (await readdir(vault)).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3));
-  const search = new S.BestiarySearch(names.map((name) => ({ name, hp: 1, ac: 10, init: 0, cr: "1", type: "" })));
+  const search = new S.BestiarySearch(names.map((name) => ({ name, hp: 1, ac: 10, init: 0, cr: "1" })));
   const top = (q) => search.search(q, 3).map((e) => e.name)[0];
   eq(`"Kuo Toa" finds Kuo-Toa (${names.length} vault creatures)`, top("Kuo Toa"), "Kuo-Toa");
   eq('"ghoul" finds Ghoul', top("ghoul"), "Ghoul");

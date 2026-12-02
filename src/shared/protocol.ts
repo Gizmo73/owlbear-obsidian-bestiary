@@ -5,8 +5,8 @@
 import type { BestiaryEntry } from "./bestiary";
 import type { StagedEncounter } from "./encounter";
 
-export const PROTOCOL_VERSION = 4;
-/** Oldest plugin protocol the extension still works with (parties need 2, saved party tokens 3, encounters 4). */
+export const PROTOCOL_VERSION = 5;
+/** Oldest plugin protocol the extension still works with (parties need 2, saved party tokens 3, encounters 4, creature sizes and max HP 5). */
 export const MIN_PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 27190;
 
@@ -16,7 +16,7 @@ export const EXTENSION_ORIGINS = ["https://gizmo73.github.io"];
 // ------------------------------------------------------------ requests (extension -> plugin)
 
 export type Request =
-  | { kind: "hello"; protocol: number; player: string }
+  | { kind: "hello" }
   | { kind: "getBestiary" }
   | { kind: "showCreature"; name: string }
   | { kind: "getParties" }
@@ -55,8 +55,6 @@ export interface ShowResult {
 export interface Party {
   name: string;
   members: string[];
-  /** Parties from Initiative Tracker are read-only; the bridge's own can be edited. */
-  source: "initiative-tracker" | "bridge";
 }
 
 /**

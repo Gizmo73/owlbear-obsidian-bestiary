@@ -163,7 +163,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
       new Notice(
         inUse
           ? `Owlbear Bestiary Bridge: port ${this.settings.port} is in use. ` +
-              `Disable the "Owlbear Bridge Test" plugin, or change the port in settings.`
+              `Close whatever is using it, or change the port in settings.`
           : `Owlbear Bestiary Bridge could not start: ${(err as Error).message}`,
         10000,
       );
@@ -280,7 +280,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
       ...this.settings.parties.flatMap((p) => p.members),
     ]);
     return {
-      parties: this.settings.parties.map((p) => ({ ...p, source: "bridge" })),
+      parties: this.settings.parties,
       pcs: [...pcs].sort((a, b) => a.localeCompare(b)),
       art: this.settings.tokenArt,
     };

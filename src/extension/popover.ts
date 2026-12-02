@@ -1,722 +1,128 @@
 // Toolbar panel.
 // GM: turn order (party, rolls, Start / Next / Previous, hold, click to select, HP) + connection details.
 // Players: the turn order only (names and whose turn it is, never HP).
+// The pieces live in ./panel: store (shared state), combat, party, encounters, views, wire.
 
-import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
-import type { EncountersPayload, Party, PartiesPayload, TokenArt } from "../shared/protocol";
-import { summarize, type StagedEncounter } from "../shared/encounter";
-import { BestiarySearch } from "../shared/search";
-import { artFromItem, buildToken, describeError, pickImages, plainText, toArt, viewCentre } from "./assets";
-import { describeInsert, insertCreatures } from "./insert";
-import { matchKey, nameCandidates } from "../shared/names";
-import { matchPicks, rowPositions } from "../shared/party";
-import { applyHp, hpBand, parseHpInput } from "../shared/hp";
-import {
-  EMPTY_COMBAT,
-  buildEntries,
-  displayName,
-  rollD20,
-  moveInTie,
-  rollMissing as rollMissingInit,
-  step,
-  tiedWith,
-  type CombatState,
-  type Entry,
-  type PublicOrder,
-} from "../shared/turns";
-import {
-  COMBAT_KEY,
-  PC_KEY,
-  TOKEN_KEY,
-  clean,
-  combatTokens,
-  getLastParty,
-  getPort,
-  loadEncounters,
-  loadIndex,
-  loadParties,
-  openChannel,
-  readCombat,
-  readCreature,
-  readOrder,
-  readPc,
-  setLastParty,
-  setPort,
-  type BridgeStatus,
-  type ChannelMessage,
-} from "./common";
+import { readTheatre } from "../shared/theatre";
+import { type ChannelMessage, readCombat, readOrder, setLastParty, THEATRE_KEY, THEATRE_ORDER_KEY } from "./common";
+import OBR from "@owlbear-rodeo/sdk";
+import { channel, onMessage } from "./panel/bus";
+import { migrateGroupKeys, save } from "./panel/combat";
+import { syncPartyMembers } from "./panel/party";
+import { root, render, setRenderer, ui } from "./panel/store";
+import { gmHtml, playerHtml } from "./panel/views";
+import { wireGm } from "./panel/wire";
 import { followTheme } from "./theme";
 
-const root = document.getElementById("app")!;
-let role: "GM" | "PLAYER" = "PLAYER";
-let status: BridgeStatus | null = null;
-let parties: PartiesPayload | null = loadParties();
-let partyError = "";
-let state: CombatState = { ...EMPTY_COMBAT };
-let items: Item[] = [];
-let order: PublicOrder | null = null;
-let formOpen: { editing: string | null } | null = null;
-let confirmEnd = false;
-let lastPartyApplied = false;
-/** Entry whose HP box is open. */
-let editingHp: string | null = null;
-let partyNotice = "";
-let inserting = false;
-let encounters: EncountersPayload | null = loadEncounters();
-let encounterId: string | null = null;
-let encounterNotice = "";
-let insertingEncounter = false;
-let confirmRemove = false;
-let hpError = "";
-
-const esc = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
-const ICON = {
-  eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
-  eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
-  up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
-  down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
-  trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
-  dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`,
-};
-
-// ------------------------------------------------------------ background messages
-
-const channel = openChannel((msg: ChannelMessage) => {
+onMessage((msg: ChannelMessage) => {
   if (msg.type === "status") {
-    status = msg.status;
+    ui.status = msg.status;
     render();
   } else if (msg.type === "encounters") {
-    encounters = msg.payload;
-    if (msg.error) encounterNotice = msg.error;
+    ui.encounters = msg.payload;
+    if (msg.error) ui.encounterNotice = msg.error;
     render();
   } else if (msg.type === "parties") {
-    parties = msg.parties;
-    partyError = msg.error ?? "";
-    if (msg.error && !formOpen) partyNotice = msg.error;
-    if (!msg.error && formOpen) formOpen = null;
+    ui.parties = msg.parties;
+    ui.partyError = msg.error ?? "";
+    if (msg.error && !ui.formOpen) ui.partyNotice = msg.error;
+    // Only the reply to our own save closes the form; other updates must not wipe what's typed.
+    if (ui.savingParty) {
+      const saved = ui.savingParty;
+      ui.savingParty = null;
+      if (!msg.error) {
+        ui.formOpen = null;
+        ui.formDraft = null;
+        setLastParty(saved.name);
+        ui.lastPartyApplied = false;
+        void save({ party: saved.name, members: saved.members });
+      }
+    }
     void syncPartyMembers();
     render();
   }
 });
 
-// ------------------------------------------------------------ state
-
-const entries = (): Entry[] => {
-  const { monsters, pcs } = combatTokens(items);
-  return buildEntries(monsters, pcs, state);
-};
-
-async function save(next: Partial<CombatState>) {
-  state = { ...state, ...next };
-  // Unset fields (turn/party = null) are left out; reading fills them back in.
-  await OBR.scene.setMetadata({ [COMBAT_KEY]: clean(state) });
-  render();
-}
-
-const findParty = (name: string | null): Party | undefined => parties?.parties.find((p) => p.name === name);
-
-/** Keep the scene's member list in step with an edited party; apply the remembered party once. */
-async function syncPartyMembers() {
-  if (role !== "GM") return;
-  if (state.party) {
-    const party = findParty(state.party);
-    if (party && JSON.stringify(party.members) !== JSON.stringify(state.members)) await save({ members: party.members });
-    return;
-  }
-  const last = getLastParty();
-  if (!lastPartyApplied && last && findParty(last)) {
-    lastPartyApplied = true;
-    await choose(last);
-  }
-}
-
-async function choose(partyName: string) {
-  const party = findParty(partyName);
-  setLastParty(party ? party.name : null);
-  await save({ party: party?.name ?? null, members: party?.members ?? [] });
-}
-
-// ------------------------------------------------------------ insert party
-
-/**
- * Put the chosen party's PCs on the map, linked. PCs already on the map are skipped (and
- * linked, if they're only named after the PC). Images come from the saved links in the vault;
- * any PC without one, or everyone with `repick`, is chosen in Owlbear's asset picker and
- * matched by name. Picked images that match nobody are placed unlinked.
- */
-async function insertParty(repick: boolean) {
-  const members = state.members;
-  if (!members.length || inserting) return;
-  inserting = true;
-  partyNotice = "";
-  try {
-    const byKey = new Map(members.map((m) => [matchKey(m), m]));
-    const present = new Set<string>();
-    const toLink: { id: string; pc: string }[] = [];
-    const art: Record<string, TokenArt> = { ...(parties?.art ?? {}) };
-    // PCs already on the map teach us their token, so next time they can be inserted.
-    const saved: Record<string, TokenArt> = {};
-    const learn = (m: string, item: Item) => {
-      if (!art[m] && isImage(item) && item.image?.url) saved[m] = art[m] = artFromItem(item);
-    };
-    for (const item of await OBR.scene.items.getItems()) {
-      const pc = readPc(item.metadata);
-      if (pc) {
-        const m = byKey.get(matchKey(pc));
-        if (m) {
-          present.add(m);
-          learn(m, item);
-        }
-        continue;
-      }
-      if (item.layer !== "CHARACTER" || readCreature(item.metadata)) continue;
-      const label = isImage(item) ? (item.text?.plainText ?? "") : "";
-      for (const candidate of nameCandidates({ name: item.name, label })) {
-        const m = byKey.get(matchKey(candidate));
-        if (m && !present.has(m)) {
-          present.add(m);
-          toLink.push({ id: item.id, pc: m });
-          learn(m, item);
-          break;
-        }
-      }
-    }
-
-    const need = repick ? members : members.filter((m) => !present.has(m) && !art[m]);
-    const unmatched: TokenArt[] = [];
-    let pickerError = "";
-    if (need.length) {
-      const { picks, error } = await pickImages(
-        need.length === 1 ? need[0] : "",
-        true,
-        need.length === 1 ? `Choose the token for ${need[0]}` : `Choose the tokens for ${need.join(", ")}`,
-      );
-      pickerError = error ?? "";
-      const result = matchPicks(
-        picks.map((p) => ({ name: p.name, label: plainText(p.text) })),
-        need,
-      );
-      for (const [m, i] of result.matched) saved[m] = art[m] = toArt(picks[i]);
-      for (const i of result.unmatched) unmatched.push(toArt(picks[i]));
-    }
-    if (Object.keys(saved).length) channel.post({ type: "save-art", art: saved });
-
-    const placing = [
-      ...members.filter((m) => !present.has(m) && art[m]).map((m) => ({ pc: m as string | null, art: art[m] })),
-      ...unmatched.map((a) => ({ pc: null, art: a })),
-    ];
-    const missing = members.filter((m) => !present.has(m) && !art[m]);
-
-    if (toLink.length) {
-      const pcFor = new Map(toLink.map((t) => [t.id, t.pc]));
-      await OBR.scene.items.updateItems([...pcFor.keys()], (drafts) => {
-        for (const d of drafts) d.metadata[PC_KEY] = { name: pcFor.get(d.id) };
-      });
-    }
-    if (placing.length) {
-      const dpi = await OBR.scene.grid.getDpi();
-      const size = (a: TokenArt) => (a.image.width / a.grid.dpi) * dpi * Math.abs(a.scale.x);
-      const spacing = Math.max(dpi, ...placing.map((p) => size(p.art)));
-      const center = await viewCentre();
-      const spots = await Promise.all(rowPositions(center, placing.length, spacing).map((p) => OBR.scene.grid.snapPosition(p)));
-      const tokens = placing.map(({ pc, art: a }, i) => buildToken(a, spots[i], pc ? { [PC_KEY]: { name: pc } } : {}));
-      await OBR.scene.items.addItems(tokens);
-    }
-
-    const parts: string[] = [];
-    const placed = placing.filter((p) => p.pc).map((p) => p.pc);
-    if (placed.length) parts.push(`Added ${placed.join(", ")}`);
-    if (toLink.length) parts.push(`linked ${toLink.map((t) => t.pc).join(", ")} already on the map`);
-    if (unmatched.length) parts.push(`placed ${unmatched.map((a) => a.name).join(", ")} unlinked (no PC with that name)`);
-    if (missing.length && !pickerError) parts.push(`no token picked for ${missing.join(", ")}`);
-    if (pickerError) {
-      parts.push(
-        `Owlbear's token picker didn't open (${pickerError}). Drag ${missing.length ? missing.join(", ") : "the party"} ` +
-          "onto the map from your library once and press Insert party again: it will remember them",
-      );
-    }
-    partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
-  } catch (err) {
-    partyNotice = `Couldn't insert the party: ${describeError(err)}`;
-  } finally {
-    inserting = false;
-    render();
-  }
-}
-
-// ------------------------------------------------------------ encounters
-
-function currentEncounter(): StagedEncounter | undefined {
-  const list = encounters?.encounters ?? [];
-  return list.find((e) => e.id === encounterId) ?? list[0];
-}
-
-/** Put the chosen encounter's monsters on the map: hidden, linked, numbered. */
-async function insertEncounter() {
-  const encounter = currentEncounter();
-  if (!encounter || insertingEncounter) return;
-  insertingEncounter = true;
-  encounterNotice = "";
-  render();
-  try {
-    const index = loadIndex();
-    const result = await insertCreatures(encounter.creatures, {
-      search: index ? new BestiarySearch(index.creatures) : null,
-      art: encounters?.art ?? {},
-      saveArt: (art) => channel.post({ type: "save-creature-art", art }),
-      hidden: true,
-    });
-    encounterNotice = describeInsert(result, true);
-    if (result.placed.length) encounterNotice += " Reveal the tokens when players should see them.";
-    if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
-  } catch (err) {
-    encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
-  } finally {
-    insertingEncounter = false;
-    render();
-  }
-}
-
-function encounterHtml(): string {
-  if (status?.state === "connected" && (status.protocol ?? 1) < 4) {
-    return `<div class="section">Encounters</div>
-      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`;
-  }
-  const list = encounters?.encounters ?? [];
-  if (!list.length) {
-    return `<div class="section">Encounters</div>
-      <p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
-      ${encounterNotice ? `<div class="notice">${esc(encounterNotice)}</div>` : ""}`;
-  }
-  const current = currentEncounter()!;
-  const needArt = current.creatures.filter((c) => !encounters?.art[c.name]).map((c) => c.name);
-  return `<div class="section">Encounters</div>
-    <div class="bar">
-      <select id="encounter" aria-label="Encounter">${list
-        .map((e) => `<option value="${esc(e.id)}" ${e.id === current.id ? "selected" : ""}>${esc(e.name)}</option>`)
-        .join("")}</select>
-      <button id="insert-encounter" type="button" ${insertingEncounter ? "disabled" : ""} title="Put these monsters on the map, hidden">Insert</button>
-      <button id="remove-encounter" class="icon danger ${confirmRemove ? "confirm" : ""}" type="button" title="${confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${confirmRemove ? "Delete?" : ICON.trash}</button>
-    </div>
-    <div class="help enc-summary">${esc(summarize(current.creatures))}${current.from ? ` · ${esc(current.from)}` : ""}${
-      needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""
-    }</div>
-    ${encounterNotice ? `<div class="notice">${esc(encounterNotice)}</div>` : ""}`;
-}
-
-async function selectTokens(entry: Entry | undefined) {
-  const ids = entry?.tokens.map((t) => t.id) ?? [];
-  if (ids.length) await OBR.player.select(ids, true);
-}
-
-async function move(dir: 1 | -1) {
-  const list = entries();
-  const next = step(list, state, dir);
-  await save(next);
-  await selectTokens(list.find((e) => e.id === next.turn));
-}
-
-async function rollMissing() {
-  await save({ init: rollMissingInit(entries(), state.init, rollD20) });
-}
-
-/** 0.2.0 kept one roll / hold per creature ("m:goblin"); move them onto each token. */
-async function migrateGroupKeys() {
-  if (role !== "GM") return;
-  const legacy = (id: string) => id.startsWith("m:");
-  if (!Object.keys(state.init).some(legacy) && !state.held.some(legacy)) return;
-  const init: Record<string, number> = {};
-  for (const [id, value] of Object.entries(state.init)) if (!legacy(id)) init[id] = value;
-  const held = state.held.filter((id) => !legacy(id));
-  for (const e of entries()) {
-    if (e.kind !== "monster") continue;
-    if (e.init !== null) init[e.id] = e.init;
-    if (e.held && !held.includes(e.id)) held.push(e.id);
-  }
-  const turn = state.turn && legacy(state.turn) ? (entries().find((e) => e.group === state.turn)?.id ?? null) : state.turn;
-  await save({ init, held, turn });
-}
-
-/** In or out of the fight (turn order only; the token on the map isn't touched). */
-async function toggleHeld(entry: Entry) {
-  const held = entry.held ? state.held.filter((id) => id !== entry.id && id !== entry.group) : [...state.held, entry.id];
-  await save({ held });
-}
-
-/** A changed roll drops any hand-made position among ties. */
-function withoutTie(id: string): Record<string, number> {
-  const tiebreak = { ...(state.tiebreak ?? {}) };
-  delete tiebreak[id];
-  return tiebreak;
-}
-
-async function applyHpTo(entry: Entry, value: string) {
-  const op = parseHpInput(value);
-  if (!op) {
-    hpError = "Try 7, +5, =20 or max 30";
-    return false;
-  }
-  const ids = entry.tokens.map((t) => t.id);
-  await OBR.scene.items.updateItems(ids, (drafts) => {
-    for (const d of drafts) {
-      const c = readCreature(d.metadata);
-      if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
-    }
-  });
-  hpError = "";
-  return true;
-}
-
 // ------------------------------------------------------------ rendering
 
 let renderQueued = false;
 
-function render() {
+function draw() {
   // Don't rebuild the list under the GM's fingers while they type a number.
   const active = document.activeElement as HTMLElement | null;
-  if (active && root.contains(active) && active.tagName === "INPUT") {
+  // Checkboxes can't lose typed text, so only text boxes hold the redraw back.
+  // The add box is kept as typed (and focused) so several creatures can be added in a row.
+  const keep = active?.id === "add-search" ? (active as HTMLInputElement).value : null;
+  if (keep === null && active && root.contains(active) && active.tagName === "INPUT" && (active as HTMLInputElement).type !== "checkbox") {
     renderQueued = true;
     return;
   }
   renderQueued = false;
-  root.innerHTML = role === "GM" ? gmHtml() : playerHtml();
-  if (role === "GM") wireGm();
-}
-
-document.addEventListener("focusout", () => setTimeout(() => renderQueued && render(), 0));
-
-function playerHtml(): string {
-  const list = order?.entries ?? [];
-  return `
-    <header><h1>Initiative</h1>${order && order.round > 0 ? `<span class="round">Round ${order.round}</span>` : ""}</header>
-    ${
-      list.length
-        ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>`
-        : `<p class="help">No turn order yet.</p>`
-    }`;
-}
-
-function connDot(): string {
-  const s = status;
-  const cls = !s ? "pending" : s.state === "connected" ? (s.error ? "warn" : "ok") : s.state === "offline" ? "fail" : "pending";
-  const title =
-    s?.state === "connected"
-      ? `Connected to ${s.vault} · ${s.creatures ?? 0} creatures`
-      : s?.state === "offline"
-        ? `Not connected to Obsidian: ${s.error ?? ""}`
-        : "Connecting to Obsidian…";
-  return `<span class="conn ${cls}" title="${esc(title)}"></span>`;
-}
-
-function partyOptions(): string {
-  const list = parties?.parties ?? [];
-  // Older plugins listed Initiative Tracker's parties separately (read-only).
-  const opt = (p: Party) => `<option value="${esc(p.name)}" ${p.name === state.party ? "selected" : ""}>${esc(p.name)}</option>`;
-  const tracker = list.filter((p) => p.source === "initiative-tracker");
-  const own = list.filter((p) => p.source !== "initiative-tracker");
-  return (
-    `<option value="" ${state.party ? "" : "selected"}>No party</option>` +
-    (tracker.length ? `<optgroup label="Initiative Tracker">${tracker.map(opt).join("")}</optgroup>` : "") +
-    own.map(opt).join("")
-  );
-}
-
-function rowHtml(e: Entry, index: number, all: Entry[]): string {
-  const up = tiedWith(all, index, -1);
-  const down = tiedWith(all, index, 1);
-  const tie =
-    up || down
-      ? `<span class="tie">${up ? `<button class="icon move-up" type="button" title="Act before ${esc(all[index - 1].name)}">${ICON.up}</button>` : "<span></span>"}${
-          down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"
-        }</span>`
-      : `<span class="tie"></span>`;
-  const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : "", e.down ? "down" : ""]
-    .filter(Boolean)
-    .join(" ");
-  const t = e.tokens[0];
-  const hps =
-    e.kind !== "monster"
-      ? `<span class="tag">PC${e.tokens.length ? "" : " · no token"}</span>`
-      : editingHp === e.id
-        ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 · +5 · =20" aria-label="Damage or heal ${esc(e.name)}">`
-        : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
-  return `
-    <li class="${cls}" data-id="${esc(e.id)}">
-      <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="–" aria-label="Initiative for ${esc(e.name)}">
-      ${tie}
-      <button class="name" type="button" title="Select on the map">${esc(displayName(e))}</button>
-      ${hps}
-      ${e.kind === "monster" ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : `<span class="icon-spacer"></span>`}
-      <button class="icon hold" type="button" title="${
-        e.held ? "Not in the fight yet (skipped, hidden from players' list): click to join" : "In the fight: click to hold back"
-      }">${e.held ? ICON.eyeOff : ICON.eye}</button>
-    </li>`;
-}
-
-function gmHtml(): string {
-  const list = entries();
-  const started = state.round > 0;
-  const party = findParty(state.party);
-  const s = status;
-  return `
-    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${state.round}</span>` : ""}</header>
-    <div class="bar">
-      <select id="party" aria-label="Party">${partyOptions()}</select>
-      <button id="new-party" type="button" title="New party">New</button>
-      ${party && party.source !== "initiative-tracker" ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
-    </div>
-    ${formOpen ? partyFormHtml() : ""}
-    ${
-      state.members.length
-        ? `<div class="bar">
-      <button id="insert-party" type="button" title="Put the party's tokens on the map, linked" ${inserting ? "disabled" : ""}>Insert party</button>
-      <button id="repick" type="button" title="Choose the party's token images again">Re-pick tokens</button>
-    </div>`
-        : ""
+  captureForm();
+  root.innerHTML = ui.role === "GM" ? gmHtml() : playerHtml();
+  if (ui.role === "GM") wireGm();
+  if (keep !== null) {
+    const box = document.getElementById("add-search") as HTMLInputElement | null;
+    if (box) {
+      box.value = keep;
+      box.focus();
     }
-    ${partyNotice ? `<div class="notice">${esc(partyNotice)}</div>` : ""}
-    ${encounterHtml()}
-    <div class="section">Initiative</div>
-    <div class="bar">
-      <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
-      ${started ? `<button id="prev" type="button" title="Previous turn">◀</button>` : ""}
-      <button id="next" class="primary" type="button">${started ? "Next ▶" : "Start"}</button>
-      ${started || Object.keys(state.init).length ? `<button id="end" type="button">${confirmEnd ? "End combat?" : "End"}</button>` : ""}
-    </div>
-    ${hpError ? `<div class="error">${esc(hpError)}</div>` : ""}
-    ${
-      list.length
-        ? `<ol class="order">${list.map(rowHtml).join("")}</ol>`
-        : `<p class="help">Link tokens (right-click → <b>Statblock &amp; HP</b>) or pick a party to build the order.</p>`
-    }
-    <details class="conn-details">
-      <summary>Connection</summary>
-      <p class="help">${
-        s?.state === "connected"
-          ? `Connected to “${esc(s.vault ?? "")}” · ${s.creatures ?? 0} creatures${s.syncedAt ? ` · synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}`
-          : s?.state === "offline"
-            ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?`
-            : "Connecting…"
-      }</p>
-      <div class="bar">
-        <button id="reconnect" type="button">Reconnect</button>
-        <button id="refresh" type="button" ${s?.state === "connected" ? "" : "disabled"}>Refresh bestiary</button>
-      </div>
-      <label>Port <input id="port" type="number" min="1024" max="65535" value="${getPort()}"></label>
-      <button id="save-port" type="button">Save port</button>
-    </details>`;
+  }
 }
 
-function partyFormHtml(): string {
-  const editing = formOpen?.editing ? findParty(formOpen.editing) : undefined;
-  const members = new Set(editing?.members ?? []);
-  const known = [...new Set([...(parties?.pcs ?? []), ...members])].sort((a, b) => a.localeCompare(b));
-  return `
-    <form id="party-form" class="party-form">
-      <input id="party-name" type="text" placeholder="Party name" value="${esc(editing?.name ?? "")}" ${editing ? "readonly" : ""}>
-      <div class="members">${
-        known.length
-          ? known
-              .map(
-                (n) =>
-                  `<label class="member"><input type="checkbox" value="${esc(n)}" ${members.has(n) ? "checked" : ""}> ${esc(n)}</label>`,
-              )
-              .join("")
-          : `<span class="help">No PCs known yet: add names below.</span>`
-      }</div>
-      <input id="party-extra" type="text" placeholder="More names, comma separated">
-      ${partyError ? `<div class="error">${esc(partyError)}</div>` : ""}
-      <div class="bar">
-        <button type="submit" class="primary">Save</button>
-        <button id="party-cancel" type="button">Cancel</button>
-        ${editing ? `<button id="party-delete" type="button">Delete</button>` : ""}
-      </div>
-    </form>`;
+function captureForm() {
+  const form = document.getElementById("party-form");
+  if (!form) return;
+  ui.formDraft = {
+    name: (document.getElementById("party-name") as HTMLInputElement).value,
+    checked: [...form.querySelectorAll<HTMLInputElement>(".member input:checked")].map((i) => i.value),
+    extra: (document.getElementById("party-extra") as HTMLInputElement).value,
+  };
 }
 
-// ------------------------------------------------------------ events
-
-function wireGm() {
-  const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
-
-  document.getElementById("party")?.addEventListener("change", (e) => void choose((e.target as HTMLSelectElement).value));
-  on("insert-party", () => void insertParty(false));
-  on("insert-encounter", () => void insertEncounter());
-  on("remove-encounter", () => {
-    const e = currentEncounter();
-    if (!e) return;
-    // Two clicks, so a stray click can't delete an encounter.
-    if (!confirmRemove) {
-      confirmRemove = true;
-      render();
-      setTimeout(() => {
-        confirmRemove = false;
-        render();
-      }, 3000);
-      return;
-    }
-    confirmRemove = false;
-    encounterNotice = `Removed “${e.name}” from the list.`;
-    encounterId = null;
-    channel.post({ type: "remove-encounter", id: e.id });
-  });
-  document.getElementById("encounter")?.addEventListener("change", (e) => {
-    encounterId = (e.target as HTMLSelectElement).value;
-    encounterNotice = "";
-    render();
-  });
-  on("repick", () => void insertParty(true));
-  on("new-party", () => {
-    formOpen = { editing: null };
-    partyError = "";
-    render();
-  });
-  on("edit-party", () => {
-    formOpen = { editing: state.party };
-    partyError = "";
-    render();
-  });
-  on("party-cancel", () => {
-    formOpen = null;
-    render();
-  });
-  on("party-delete", () => {
-    if (formOpen?.editing) channel.post({ type: "delete-party", name: formOpen.editing });
-    void choose("");
-  });
-  document.getElementById("party-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const name = (document.getElementById("party-name") as HTMLInputElement).value.trim();
-    const checked = [...document.querySelectorAll<HTMLInputElement>(".member input:checked")].map((i) => i.value);
-    const extra = (document.getElementById("party-extra") as HTMLInputElement).value
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!name) {
-      partyError = "Give the party a name";
-      render();
-      return;
-    }
-    channel.post({ type: "save-party", name, members: [...checked, ...extra] });
-    setLastParty(name);
-    lastPartyApplied = false;
-    void save({ party: name, members: [...new Set([...checked, ...extra])] });
-  });
-
-  on("roll", () => void rollMissing());
-  on("next", () => void move(1));
-  on("prev", () => void move(-1));
-  on("end", () => {
-    if (!confirmEnd) {
-      confirmEnd = true;
-      render();
-      setTimeout(() => {
-        confirmEnd = false;
-        render();
-      }, 4000);
-      return;
-    }
-    confirmEnd = false;
-    void save({ round: 0, turn: null, init: {}, held: [], tiebreak: {} });
-  });
-
-  const list = entries();
-  root.querySelectorAll<HTMLLIElement>("ol.order li").forEach((li) => {
-    const entry = list.find((e) => e.id === li.dataset.id);
-    if (!entry) return;
-    const input = li.querySelector<HTMLInputElement>("input.init")!;
-    const commit = () => {
-      const init = { ...state.init };
-      const value = input.value.trim();
-      if (value === "") delete init[entry.id];
-      else if (Number.isFinite(Number(value))) init[entry.id] = Math.trunc(Number(value));
-      else return;
-      if (init[entry.id] !== state.init[entry.id]) void save({ init, tiebreak: withoutTie(entry.id) });
-    };
-    input.addEventListener("change", commit);
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") input.blur();
-    });
-    li.querySelector(".name")?.addEventListener("click", () => void selectTokens(entry));
-    li.querySelector(".reroll")?.addEventListener("click", () =>
-      void save({ init: { ...state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) }),
-    );
-    const move = (dir: -1 | 1) => {
-      const tiebreak = moveInTie(list, state, entry.id, dir);
-      if (tiebreak) void save({ tiebreak });
-    };
-    li.querySelector(".move-up")?.addEventListener("click", () => move(-1));
-    li.querySelector(".move-down")?.addEventListener("click", () => move(1));
-    li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
-    li.querySelector(".chip")?.addEventListener("click", () => {
-      editingHp = entry.id;
-      hpError = "";
-      render();
-      root.querySelector<HTMLInputElement>(`li[data-id="${CSS.escape(entry.id)}"] .hp-input`)?.focus();
-    });
-    const hpInput = li.querySelector<HTMLInputElement>(".hp-input");
-    if (hpInput) {
-      const close = () => {
-        editingHp = null;
-        hpInput.blur();
-        render();
-      };
-      hpInput.addEventListener("keydown", async (e) => {
-        if (e.key === "Escape") close();
-        if (e.key !== "Enter") return;
-        if (await applyHpTo(entry, hpInput.value)) close();
-        else {
-          hpInput.select();
-          root.querySelector(".error")?.remove();
-          root.querySelector("ol.order")?.insertAdjacentHTML("beforebegin", `<div class="error">${esc(hpError)}</div>`);
-        }
-      });
-      hpInput.addEventListener("blur", () => {
-        if (editingHp === entry.id) {
-          editingHp = null;
-          setTimeout(render, 0);
-        }
-      });
-    }
-  });
-
-  on("reconnect", () => channel.post({ type: "reconnect" }));
-  on("refresh", () => channel.post({ type: "refresh-bestiary" }));
-  on("save-port", () => {
-    const port = Number((document.getElementById("port") as HTMLInputElement).value);
-    if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
-    setPort(port);
-    channel.post({ type: "reconnect" });
-  });
-}
+document.addEventListener("focusout", () => setTimeout(() => renderQueued && draw(), 0));
 
 // ------------------------------------------------------------ boot
 
+setRenderer(draw);
 render();
 OBR.onReady(async () => {
   void followTheme();
-  role = await OBR.player.getRole();
+  ui.role = await OBR.player.getRole();
   // Installed copies may keep the manifest's old size; set it explicitly.
   void OBR.action.setWidth(360).catch(() => undefined);
-  void OBR.action.setHeight(role === "GM" ? 560 : 320).catch(() => undefined);
+  void OBR.action.setHeight(ui.role === "GM" ? 560 : 320).catch(() => undefined);
+  const applyRoom = (metadata: Record<string, unknown>) => {
+    const next = readTheatre(metadata[THEATRE_KEY]);
+    ui.theatreOrder = (metadata[THEATRE_ORDER_KEY] as typeof ui.theatreOrder) ?? null;
+    // Our own earlier saves echo back after newer edits; only take what isn't older than what we hold.
+    if (ui.role === "GM" && next.rev >= ui.theatre.rev) {
+      ui.theatre = next;
+      ui.state = next.active ? next.combat : ui.sceneState;
+    }
+    render();
+  };
   const load = async () => {
     const metadata = await OBR.scene.getMetadata();
-    state = readCombat(metadata);
-    order = readOrder(metadata);
-    if (role === "GM") items = await OBR.scene.items.getItems();
+    ui.sceneState = readCombat(metadata);
+    ui.state = ui.theatre.active ? ui.theatre.combat : ui.sceneState;
+    ui.order = readOrder(metadata);
+    if (ui.role === "GM") ui.items = await OBR.scene.items.getItems();
     render();
   };
   OBR.scene.onMetadataChange((metadata) => {
-    state = readCombat(metadata);
-    order = readOrder(metadata);
+    ui.sceneState = readCombat(metadata);
+    if (!ui.theatre.active) ui.state = ui.sceneState;
+    ui.order = readOrder(metadata);
     render();
   });
+  // Theatre combat lives in the room, so it works with no map loaded.
+  OBR.room.onMetadataChange(applyRoom);
+  applyRoom(await OBR.room.getMetadata());
   OBR.scene.onReadyChange((ready) => ready && void load());
-  if (role === "GM") {
+  if (ui.role === "GM") {
     OBR.scene.items.onChange((next) => {
-      items = next;
+      ui.items = next;
       render();
     });
     channel.post({ type: "get-status" });
@@ -724,8 +130,8 @@ OBR.onReady(async () => {
     channel.post({ type: "get-encounters" });
   }
   OBR.player.onChange((p) => {
-    if (p.role !== role) {
-      role = p.role;
+    if (p.role !== ui.role) {
+      ui.role = p.role;
       void load();
     }
   });
@@ -733,3 +139,4 @@ OBR.onReady(async () => {
   await migrateGroupKeys();
   await syncPartyMembers();
 });
+

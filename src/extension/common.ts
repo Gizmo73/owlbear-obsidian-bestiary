@@ -1,6 +1,6 @@
 // Shared bits for the extension's pages (background, context-menu embed, popover).
 
-import type { Item } from "@owlbear-rodeo/sdk";
+import { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { BestiaryEntry } from "../shared/bestiary";
 import { DEFAULT_PORT, type EncountersPayload, type PartiesPayload, type TokenArt } from "../shared/protocol";
 import { EMPTY_COMBAT, type CombatState, type MonsterToken, type PcToken, type PublicOrder } from "../shared/turns";
@@ -17,6 +17,10 @@ export const PC_KEY = `${EXT_ID}/pc`;
 export const COMBAT_KEY = `${EXT_ID}/combat`;
 /** Scene metadata: the order players see (names only), written by the GM's background page. */
 export const ORDER_KEY = `${EXT_ID}/order`;
+/** Room metadata: the theatre-of-the-mind combat (a list instead of tokens). */
+export const THEATRE_KEY = `${EXT_ID}/theatre`;
+/** Room metadata: what players see of the theatre combat (names only), and whether it's on. */
+export const THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
 /** Local (GM-only) ring around whoever's turn it is. */
 export const RING_KEY = `${EXT_ID}/turn-ring`;
 
@@ -35,6 +39,8 @@ export interface TokenCreature {
   label?: string;
   /** The label last written by the extension, to notice when the GM renames the token. */
   shown?: string;
+  /** Changed from another creature: a stand-in whose picture mustn't be saved for this creature. */
+  reskin?: boolean;
 }
 
 /**
@@ -98,6 +104,13 @@ export function readOrder(metadata: Record<string, unknown>): PublicOrder | null
   return (metadata[ORDER_KEY] as PublicOrder | undefined) ?? null;
 }
 
+/** Escape text for innerHTML. */
+export const esc = (s: string) =>
+  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** The text on an image token's name plate ("" if it has none or isn't an image). */
+export const labelOf = (item: Item): string => (isImage(item) ? (item.text?.plainText ?? "") : "");
+
 /** Linked monster tokens and PC tokens in the scene, in the shape the turn logic wants. */
 export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: PcToken[] } {
   const monsters: MonsterToken[] = [];
@@ -105,7 +118,7 @@ export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: Pc
   for (const item of items) {
     const c = readCreature(item.metadata);
     if (c) {
-      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible });
+      monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
       continue;
     }
     const pc = readPc(item.metadata);
@@ -126,7 +139,8 @@ export function usedNumbers(items: Item[], creature: string, except: Set<string>
 }
 
 export function creatureFromEntry(entry: BestiaryEntry): TokenCreature {
-  const max = entry.hp ?? 1;
+  // "Max HP" starts creatures on their highest possible HP (when the statblock has hit dice).
+  const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
   return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
 }
 
@@ -143,6 +157,7 @@ const INDEX_KEY = "obsidian-bestiary:index";
 const PORT_KEY = "obsidian-bestiary:port";
 const PARTIES_KEY = "obsidian-bestiary:parties";
 const ENCOUNTERS_KEY = "obsidian-bestiary:encounters";
+const LAST_PARTY_KEY = "obsidian-bestiary:last-party";
 
 export function loadEncounters(): EncountersPayload | null {
   try {
@@ -160,7 +175,6 @@ export function saveEncounters(payload: EncountersPayload) {
     /* ignore */
   }
 }
-const LAST_PARTY_KEY = "obsidian-bestiary:last-party";
 
 export function loadParties(): PartiesPayload | null {
   try {
@@ -210,6 +224,65 @@ export function saveIndex(index: CachedIndex) {
     localStorage.setItem(INDEX_KEY, JSON.stringify(index));
   } catch {
     /* storage unavailable: the background keeps it in memory */
+  }
+}
+
+const UNTICKED_KEY = "obsidian-bestiary:unticked-members";
+
+/** Party members the GM has unticked (not at the table tonight), per party. */
+export function getUnticked(party: string): string[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}") as Record<string, string[]>;
+    return Array.isArray(all[party]) ? all[party] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setUnticked(party: string, members: string[]) {
+  try {
+    const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}") as Record<string, string[]>;
+    if (members.length) all[party] = members;
+    else delete all[party];
+    localStorage.setItem(UNTICKED_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Which collapsible panel sections the GM left open (closed unless opened once). */
+export function getSectionOpen(id: string): boolean {
+  try {
+    return localStorage.getItem(`obsidian-bestiary:open:${id}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSectionOpen(id: string, open: boolean) {
+  try {
+    localStorage.setItem(`obsidian-bestiary:open:${id}`, open ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+}
+
+const MAX_HP_KEY = "obsidian-bestiary:max-hp";
+
+/** Whether new creatures start at their maximum HP instead of the average. */
+export function getUseMaxHp(): boolean {
+  try {
+    return localStorage.getItem(MAX_HP_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setUseMaxHp(on: boolean) {
+  try {
+    localStorage.setItem(MAX_HP_KEY, on ? "1" : "0");
+  } catch {
+    /* ignore */
   }
 }
 

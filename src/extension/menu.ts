@@ -13,6 +13,8 @@ import {
   TOKEN_KEY,
   clean,
   creatureFromEntry,
+  esc,
+  labelOf,
   loadIndex,
   loadParties,
   openChannel,
@@ -30,6 +32,8 @@ let ids: string[] = [];
 let items: Item[] = [];
 let search: BestiarySearch | null = null;
 let mode: "assign" | "hp" = "assign";
+/** Stand-in: this assignment doesn't save the token's picture as the creature's token. */
+let temporary = false;
 let message = "";
 let pcs: string[] = loadParties()?.pcs ?? [];
 
@@ -66,12 +70,8 @@ async function getIndex(): Promise<CachedIndex | null> {
 
 // ------------------------------------------------------------ helpers
 
-const esc = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
 function tokenLabel(item: Item) {
-  const text = isImage(item) ? (item.text?.plainText ?? "") : "";
-  return text || item.name || "token";
+  return labelOf(item) || item.name || "token";
 }
 
 async function refreshItems() {
@@ -107,6 +107,7 @@ function renderAssign(prefill: string) {
     <div class="assign">
       <input id="q" type="search" placeholder="Search bestiary…" autocomplete="off" spellcheck="false" value="${esc(prefill)}">
       <ul id="results" role="listbox"></ul>
+      <label class="opt" title="Use this statblock for this token only: the token's picture isn't saved as this creature's token for future encounters"><input id="temp" type="checkbox" ${temporary ? "checked" : ""}> Temporary (don't save this token's image)</label>
       <div class="hint">${
         search
           ? `Enter links ${count === 1 ? "this token" : `all ${count} tokens`}`
@@ -114,6 +115,10 @@ function renderAssign(prefill: string) {
       }</div>
     </div>`;
   const input = document.getElementById("q") as HTMLInputElement;
+  document.getElementById("temp")!.addEventListener("change", (e) => {
+    temporary = (e.target as HTMLInputElement).checked;
+    input.focus();
+  });
   input.addEventListener("input", () => {
     highlighted = 0;
     renderResults();
@@ -173,6 +178,9 @@ async function assign(result: Result) {
   if (result.kind === "pc") {
     await OBR.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
+        // A creature's numbered name plate goes back to the token's own label.
+        const c = readCreature(d.metadata);
+        if (c?.label !== undefined && isImage(d) && d.text) setLabel(d.text, c.label);
         delete d.metadata[TOKEN_KEY];
         d.metadata[PC_KEY] = { name: result.name };
       }
@@ -199,9 +207,11 @@ async function assign(result: Result) {
         // Re-picking the same creature keeps HP; a different one starts fresh.
         // Keep the token's original label (and what we last showed) when switching creature.
         const plate = current ? { label: current.label, shown: current.shown } : {};
-        d.metadata[TOKEN_KEY] = clean(
-          current?.name === creature.name ? { ...current, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) },
-        );
+        const next = current?.name === creature.name ? { ...current, n: numbers.get(d.id) } : { ...creature, ...plate, n: numbers.get(d.id) };
+        // A temporary assignment is a stand-in: its picture isn't saved as this creature's token.
+        if (temporary) next.reskin = true;
+        else delete next.reskin;
+        d.metadata[TOKEN_KEY] = clean(next);
       }
     });
     channel.post({ type: "show", name: result.entry.name });
@@ -220,7 +230,7 @@ function renderHp() {
     .map((item) => ({ item, c: readCreature(item.metadata), pc: readPc(item.metadata) }))
     .filter((r) => r.c || r.pc)
     .slice(0, 4)
-    .map(({ item, c, pc }) =>
+    .map(({ c, pc }) =>
       c
         ? `
       <div class="row ${hpBand(c)}">
@@ -248,7 +258,8 @@ function renderHp() {
       ${pcOnly ? "" : `<input id="hp" type="text" inputmode="numeric" placeholder="7 dmg · +5 heal · =20 set" autocomplete="off">`}
       <div class="msg" id="msg">${esc(message)}</div>
       <div class="actions">
-        <button id="change" type="button">Change</button>
+        <button id="change" type="button" title="Give the token another statblock, and remember its picture for that creature">Change</button>
+        <button id="change-temp" type="button" title="Give the token another statblock for now, without remembering its picture">Temporary</button>
         <button id="unlink" type="button">Unlink</button>
       </div>
     </div>`;
@@ -256,8 +267,15 @@ function renderHp() {
   input?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") void applyInput(input.value);
   });
+  document.getElementById("change-temp")!.addEventListener("click", () => {
+    mode = "assign";
+    temporary = true;
+    message = "";
+    render();
+  });
   document.getElementById("change")!.addEventListener("click", () => {
     mode = "assign";
+    temporary = false;
     message = "";
     render();
   });

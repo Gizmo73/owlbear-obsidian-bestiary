@@ -22,6 +22,10 @@ Two parts work together:
 - **Track HP**: right-click linked tokens and type `7` (damage), `+5` (heal), `=20` (set)
   or `max 30`. It applies to every selected token, so AoE damage is one step. HP can go
   below 0, and healing stops at max.
+- **Changing a token's statblock:** *Change* in the same menu gives a linked token another creature
+  (a thug that becomes the bandit captain) with that creature's HP, AC and initiative, and the token's
+  picture is remembered for that creature in future encounters. *Temporary* does the same for this
+  token only: its picture isn't saved. (The *Temporary* box can also be ticked when first linking.)
 - **Numbered tokens**: several of the same creature become Goblin 1, Goblin 2, … (copy-pasted
   tokens get the next free number). Players see the number in the token's name plate
   ("Goblin 2"), so they can say which one they're attacking; a lone creature keeps its own
@@ -32,9 +36,16 @@ Two parts work together:
   opens in Fantasy Statblocks' Creature pane in Obsidian. Spell `[[wikilinks]]` work as usual.
 
 **Turn order** (toolbar icon → panel)
+- The panel has two tabs: **Map** (the tokens on the map are the fight) and **Theatre** (see below). Party,
+  Add creature, Encounters and Options are collapsible sections, closed until you open them; the turn order
+  is always visible below, and your open/closed choices are remembered.
 - Pick a party, or make or edit one in the panel (saved in the bridge plugin's settings in your
   vault). The last party is remembered.
-- *Insert party* puts the party's tokens on the map in a row at the centre of your view,
+- Each character in the party has a checkbox (everyone ticked); untick anyone who isn't playing and
+  *Insert party* and *Re-pick tokens* leave them out. The ticks are remembered per party in your browser.
+  Only PCs with a token on the map appear in the turn order, so tick another character and insert
+  whenever someone joins.
+- *Insert party* puts the ticked characters' tokens on the map in a row at the centre of your view,
   already linked. The first time, Owlbear's asset picker opens: tick your PC tokens and they're
   matched to PCs by name ("Berald" or "Berald Barclay" → Berald). The link from PC to image is
   saved in your vault, so after that it's one click. PCs already on the map are skipped (a token
@@ -43,18 +54,46 @@ Two parts work together:
   once is another way to set it up.
 - Every token has its own row and turn, but *Roll* gives each creature type one shared roll
   (d20 + Dex), so Goblin 1, 2 and 3 act back to back. A goblin added mid-fight joins their roll.
-  Type the PCs' rolls; any number can be edited. Ties go to monsters, but rows on the same
+  *Reroll* rolls again for every monster and keeps the PCs' rolls. Type the PCs' rolls; any number can be edited. Ties go to monsters, but rows on the same
   initiative get small up/down arrows to put them in any order (players' list follows).
-- Click a monster's HP in the panel to damage or heal it: `7`, `+5`, `=20` or `max 30`.
+- Click a monster's HP in the panel to damage or heal it: `7`, `+5`, `=20` or `max 30`. Its
+  statblock opens in the Creature pane at the same time, so resistances and immunities are in view.
 - *Start* / *Next* / *Previous*: the active token gets a gold ring (only you see it), is
   selected so you can move it straight away, and its statblock opens in the Creature pane.
   Rounds are counted. Clicking a row's name selects its token too.
 - The eye button holds a creature or PC back (not in the fight yet): it's skipped and left out of
   the players' list. It doesn't touch the token on the map. Hiding a token on the map only keeps
-  it out of the players' list; it still takes its turn. Monsters at 0 HP or below are greyed out
-  and skipped.
+  it out of the players' list; it still takes its turn. HP never takes anyone out of the fight by itself:
+  a monster at 0 HP or below keeps its turn until you press its skull.
+- The skull button marks a monster as downed: it's greyed out, taken out of the turn order and the
+  players' list, and its token is hidden on the map, so you can reuse the same token later. The heart that
+  replaces the skull brings it back and asks *Full HP* or *Keep HP* (revealing the token or pressing its eye
+  also brings it back, keeping its HP). The bin button removes it from combat entirely and deletes its token
+  (two clicks; if Owlbear won't delete it, it's still out of the order). Both work on the Theatre tab too,
+  where there are no tokens. During a fight a deleted token's initiative and marks are kept, so Owlbear's undo brings
+  it back whole (its HP lives on the token); they're tidied up once the fight ends.
 - **Players** see the same panel as a plain list: names and whose turn it is, never HP.
-  Held, downed and hidden-on-the-map monsters are left out.
+  Held, skulled and hidden-on-the-map monsters are left out.
+
+- **Add creature** (search box and count, in both tabs; a partial name is completed to its best match first, press Enter or *Add* again to add it): on the Map tab the creature arrives as a hidden,
+  linked, numbered token held out of the turn order until you reveal it, exactly like an encounter insert
+  (the first time, Owlbear's asset picker opens for its image). On the Theatre tab it goes into the list.
+- **Theatre tab**: run a fight with no tokens (a map doesn't even have to be loaded). The list is built from
+  statblocks and characters: *Add creature*, *Add party* for the ticked characters, or *Add* on an encounter.
+  Tokens and the map are ignored entirely: no turn ring, and selecting a token doesn't open its statblock.
+  Switching back to Map leaves the map's order as you left it. Rolling, turns, holding back and HP work as
+  usual (the HP chip opens the statblock, and so does clicking a name or pressing Next). The ⋯ menu changes
+  the name players see (until you do, "Creature 1", "Creature 2", …; a name another creature already has gets
+  a number); the bin removes a row; *Clear list* empties it (click twice). The list is stored in the room, so
+  it's there next session. Players get the same names-only panel. *End* ends the fight and clears the list.
+- **One fight at a time:** a Map fight and a Theatre fight don't run together. Players see whichever is running, and
+  pressing *Start* on one tab while the other hasn't ended says so. Switching tabs to look is fine.
+- **Lair action:** *+ Lair* adds a "Lair action" row at count 20 (it loses ties, so it comes after anything else on
+  20; use the arrows to change that). Players see it in their list; the eye holds it back, the bin removes it, and
+  *End* clears it on the Map tab.
+- **Acts twice:** the ⋯ button on a creature's row has *Acts twice a round*, for solo bosses: it takes turns at count
+  20 and count 10 whatever it rolled, the second turn shares its HP, and players see it twice. On the Theatre tab
+  the same menu has the name players see.
 
 Players otherwise only see token positions: HP text and turn rings are local to your browser.
 The extension keeps a copy of the bestiary and parties, so linking, HP and turns keep working
@@ -68,13 +107,23 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   "Note › Heading". The command *Send encounter under cursor to Owlbear* does the same from the editor.
 - In the panel, pick an encounter and press **Insert**: its monsters arrive **hidden**, one row
   per creature at the centre of your view, linked and numbered (Goblin 4, 5, … if some are already
-  there). They're in your turn order (unrolled until you press *Roll*) but players don't see them
-  until you reveal the tokens; use the eye to hold any back.
+  there). They're **held** (skipped, and not in the players' list) until you reveal
+  the token on the map, which brings just that monster into the fight; you can also click the eye
+  to bring one in early. *End* keeps monsters that are still waiting hidden held.
   The first time a creature is used, Owlbear's asset picker opens, searched by its name, with a
   notification saying which creature it's for ("Choose the token for Hobgoblin (2 of 3)"); the
   image is saved in your vault after that. Creatures not in your bestiary are placed
   as unlinked tokens. The bin button removes an encounter from the list (click twice); otherwise
   it stays for reuse.
+- **Sizes:** Large creatures get a 2×2 token, Huge 3×3 and Gargantuan 4×4 (from the statblock's
+  size). A token already that size, e.g. one you scaled in Owlbear's asset panel, is left alone.
+  Even-sized tokens sit on grid corners and odd-sized ones in the middle of a square. Tiny, Small and
+  Medium keep whatever scale the image has.
+- **Max HP** checkbox (panel): new creatures start on their highest possible HP (all hit dice at their
+  maximum, plus the Constitution modifier once per die: 13d8 with CON +2 is 104 + 26) instead of the average. It applies to encounter inserts,
+  *Add to Owlbear* and linking tokens from the right-click menu; creatures without hit dice keep their
+  average. A `Goblin, 10`-style HP in an encounter block still wins. Sizes and Max HP need the
+  updated Owlbear Bestiary Bridge plugin.
 - **Add to Owlbear** button on statblocks (see Install): drops one hidden, linked token of that
   creature into the current scene, handy for reinforcements.
 
@@ -103,7 +152,8 @@ web viewer (tested with Obsidian 1.13.7).
    and delete the old Initiative Tracker action buttons. The plugin's settings have a Copy button
    for this line.
 
-The toolbar icon opens the turn-order panel; connection details are at the bottom of it.
+The toolbar icon opens the turn-order panel. If Obsidian isn't reachable, a banner at the top says so
+(with a Reconnect button); full connection details and the port are at the bottom of the panel.
 
 ## Development
 
@@ -121,5 +171,3 @@ on GitHub (Releases → *Draft a new release* → new tag `0.1.2` on the branch 
 *Release Obsidian plugin* workflow builds it and attaches `main.js` and `manifest.json`, which is
 what BRAT installs. Tags with a suffix (`0.2.0-beta.1`) become pre-releases. The Owlbear
 extension updates separately: GitHub Pages serves whatever is in `docs/` on the Pages branch.
-
-`Fantasy Statblocks/` and `Initiative Tracker/` hold copies of those plugins for reference.

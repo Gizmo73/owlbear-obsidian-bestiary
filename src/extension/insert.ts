@@ -7,9 +7,10 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { CreatureSpec } from "../shared/encounter";
 import type { TokenArt } from "../shared/protocol";
 import type { BestiarySearch } from "../shared/search";
-import { nextNumbers } from "../shared/turns";
+import { nextNumbers, tokenEntryId } from "../shared/turns";
 import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
-import { TOKEN_KEY, clean, creatureFromEntry, readCreature, usedNumbers, type TokenCreature } from "./common";
+import { fitToSquares, sitsOnCorners } from "../shared/tokensize";
+import { COMBAT_KEY, TOKEN_KEY, clean, creatureFromEntry, readCombat, readCreature, usedNumbers, type TokenCreature } from "./common";
 
 export interface InsertOptions {
   search: BestiarySearch | null;
@@ -43,10 +44,10 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
       return { spec: s, entry, key: entry?.name ?? s.name };
     });
 
-  // Tokens of these creatures already on the map teach us their image.
+  // Tokens of these creatures already on the map teach us their image (stand-ins don't).
   for (const item of items) {
     const c = readCreature(item.metadata);
-    if (c && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+    if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
   }
 
   // Anything still without an image: ask once per creature, searched by its name.
@@ -69,12 +70,15 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
   // One row per creature, the block centred on the view, snapped to the grid.
   const dpi = await OBR.scene.grid.getDpi();
   const centre = await viewCentre();
-  const sizes = await Promise.all(placeable.map((r) => tokenSize(art[r.key])));
+  // Large and bigger creatures get a token covering 2×2, 3×3, ... squares (unless it already does).
+  const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+  const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key)!)));
   const rowHeights = sizes.map((s) => Math.max(dpi, s));
   const total = rowHeights.reduce((a, b) => a + b, 0);
   let y = centre.y - total / 2;
 
   const tokens: Item[] = [];
+  const linkedIds: string[] = [];
   for (const [i, { spec, entry, key }] of placeable.entries()) {
     const spacing = rowHeights[i];
     const rowY = y + spacing / 2;
@@ -82,7 +86,9 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
     const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
     for (let k = 0; k < spec.count; k++) {
       const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-      const position = await OBR.scene.grid.snapPosition({ x, y: rowY });
+      // Even-sized tokens sit on grid corners, odd-sized ones in the middle of a square.
+      const corners = sitsOnCorners(entry?.size ?? 1);
+      const position = await OBR.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
       let metadata: Record<string, unknown> = {};
       if (entry) {
         const base = creatureFromEntry(entry);
@@ -97,12 +103,22 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
         };
         metadata = { [TOKEN_KEY]: clean(creature) };
       }
-      tokens.push(buildToken(art[key], position, metadata, !opts.hidden));
+      const token = buildToken(fitted.get(key)!, position, metadata, !opts.hidden);
+      if (entry) linkedIds.push(token.id);
+      tokens.push(token);
     }
     result.placed.push({ name: key, count: spec.count, linked: !!entry });
   }
   await OBR.scene.items.addItems(tokens);
   result.ids = tokens.map((t) => t.id);
+  // Hidden arrivals aren't in the fight yet: hold them until the GM reveals the tokens.
+  if (opts.hidden && linkedIds.length) {
+    const combat = readCombat(await OBR.scene.getMetadata());
+    const ids = linkedIds.map(tokenEntryId);
+    await OBR.scene.setMetadata({
+      [COMBAT_KEY]: clean({ ...combat, held: [...new Set([...combat.held, ...ids])], pending: [...new Set([...(combat.pending ?? []), ...ids])] }),
+    });
+  }
   return result;
 }
 

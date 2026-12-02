@@ -9,7 +9,35 @@ export interface BestiaryEntry {
   /** Initiative modifier (Dex modifier unless the statblock sets one). */
   init: number;
   cr: string;
-  type: string;
+  /** Squares across (Large 2, Huge 3, Gargantuan 4; everything smaller is 1). Absent from older plugins. */
+  size?: number;
+  /** HP if every hit die rolls its maximum. Absent when the statblock has no hit dice. */
+  maxHp?: number | null;
+}
+
+const SIZE_SQUARES: Record<string, number> = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+
+/** "Large", "Large beast", "Huge or smaller" -> squares across; anything unrecognised is 1. */
+export function sizeSquares(size: unknown): number {
+  const word = typeof size === "string" ? /[a-z]+/i.exec(size)?.[0].toLowerCase() : undefined;
+  return (word && SIZE_SQUARES[word]) || 1;
+}
+
+/**
+ * Maximum HP: every hit die at its highest, plus the Constitution modifier once per die
+ * (13d8 with CON +2 -> 104 + 26). Without a CON score, a modifier written in the hit dice
+ * ("13d8 + 26") is used, and failing that the one implied by the average HP.
+ * Null when there are no usable hit dice.
+ */
+export function maxHpFrom(hitDice: unknown, hp: number | null, con: number | null = null): number | null {
+  if (typeof hitDice !== "string") return null;
+  const m = /(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?/i.exec(hitDice);
+  if (!m) return null;
+  const [dice, sides] = [Number(m[1]), Number(m[2])];
+  const explicit = m[3] ? (m[3] === "-" ? -1 : 1) * Number(m[4]) : null;
+  const modifier =
+    con !== null ? Math.floor((con - 10) / 2) * dice : (explicit ?? (hp === null ? 0 : hp - Math.floor((dice * (sides + 1)) / 2)));
+  return Math.max(1, dice * sides + modifier);
 }
 
 const CR_FRACTIONS: Record<string, string> = { "0.125": "1/8", "0.25": "1/4", "0.5": "1/2" };
@@ -46,7 +74,8 @@ export function toEntry(creature: Record<string, unknown>): BestiaryEntry | null
     ac: leadingInt(creature.ac),
     init,
     cr,
-    type: typeof creature.type === "string" ? creature.type : "",
+    size: sizeSquares(creature.size),
+    maxHp: maxHpFrom(creature.hit_dice, leadingInt(creature.hp), leadingInt(stats[2])),
   };
 }
 
