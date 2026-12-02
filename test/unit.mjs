@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts";`,
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -147,6 +147,32 @@ eq("revealed tokens leave the held list; gone tokens are forgotten; hidden ones 
   { held: ["t:a", "t:b", "t:c", "t:x"], pending: ["t:a", "t:b", "t:c"] }, new Map([["t:a", true], ["t:b", false], ["t:x", false]]),
 ), { held: ["t:b", "t:c", "t:x"], pending: ["t:b"] });
 eq("nothing pending, or nothing changed: no write", [S.releaseRevealed({ held: ["t:a"] }, new Map()), S.releaseRevealed({ held: ["t:a"], pending: ["t:a"] }, new Map([["t:a", false]]))], [null, null]);
+// ------------------------------------------------------------ theatre of the mind
+{
+  const gob = { name: "Goblin", hp: 7, maxHp: 7, ac: 15, init: 2 };
+  let t = S.addCombatants(S.EMPTY_THEATRE, gob, 2);
+  t = S.addCombatants(t, { name: "Orc", hp: 15, maxHp: 15, ac: null, init: 1 }, 1);
+  t = S.addPcs(S.addPcs(t, ["Berald", "Dogg"]), ["berald", "Zed"]);
+  eq("combatants are numbered per creature, with plain default names for players", [t.combatants.map((c) => `${c.creature} ${c.n}`), t.combatants.map((c) => c.display), t.pcs], [["Goblin 1", "Goblin 2", "Orc 1"], ["Creature 1", "Creature 2", "Creature 3"], ["Berald", "Dogg", "Zed"]]);
+  eq("a later batch fills gaps and keeps counting", S.addCombatants(S.removeEntry(t, "t:c1", S.buildEntries(...Object.values(S.theatreTokens(t)), t.combat)), gob, 2).combatants.map((c) => `${c.id}:${c.creature} ${c.n}`), ["c2:Goblin 2", "c3:Orc 1", "c4:Goblin 1", "c5:Goblin 3"]);
+  const tok = S.theatreTokens(t);
+  const ents = S.buildEntries(tok.monsters, tok.pcs, { ...t.combat, init: { "t:c1": 15, "t:c2": 15, "t:c3": 9, "p:berald": 12, "p:dogg": 4, "p:zed": 20 } });
+  eq("the list builds a turn order like tokens do: one shared roll per creature, PCs by their typed roll", ents.map((e) => `${e.name}:${e.init}`), ["Zed:20", "Goblin 1:15", "Goblin 2:15", "Berald:12", "Orc:9", "Dogg:4"]);
+  eq("players get their display names, PCs by name", S.publicOrder(ents, { ...t.combat, turn: "t:c1", round: 1 }).entries.map((e) => e.name), ["Zed", "Creature 1", "Creature 2", "Berald", "Creature 3", "Dogg"]);
+  eq("renamed for players", S.publicOrder(S.buildEntries(S.theatreTokens(S.updateCombatant(t, "t:c3", { display: "Cloaked figure" })).monsters, [], { ...t.combat, init: { "t:c3": 5 } }), t.combat).entries.map((e) => e.name), ["Cloaked figure"]);
+  eq("hp changes stick to the combatant", S.updateCombatant(t, "t:c1", { hp: 3 }).combatants.map((c) => c.hp), [3, 7, 15]);
+  // removing the one whose turn it is moves the turn back one, so Next carries on without a new round
+  const live = { ...t, combat: { ...t.combat, round: 3, turn: "t:c2", init: { "t:c1": 15, "t:c2": 15, "t:c3": 9 } } };
+  const liveEntries = S.buildEntries(S.theatreTokens(live).monsters, S.theatreTokens(live).pcs, live.combat);
+  const afterRemove = S.removeEntry(live, "t:c2", liveEntries);
+  const nextTurn = S.step(S.buildEntries(S.theatreTokens(afterRemove).monsters, S.theatreTokens(afterRemove).pcs, afterRemove.combat), afterRemove.combat, 1);
+  eq("removing the active combatant: turn goes to the previous one, Next continues in the same round", [afterRemove.combat.turn, nextTurn.round, nextTurn.turn, afterRemove.combatants.length, "t:c2" in afterRemove.combat.init], ["t:c1", 3, "t:c3", 2, false]);
+  const first = S.removeEntry({ ...live, combat: { ...live.combat, turn: "t:c1" } }, "t:c1", liveEntries);
+  eq("removing the first in the order keeps the round", S.step(S.buildEntries(S.theatreTokens(first).monsters, S.theatreTokens(first).pcs, first.combat), first.combat, 1), { turn: "t:c2", round: 3 });
+  eq("removing a PC", S.removeEntry(t, "p:dogg", ents).pcs, ["Berald", "Zed"]);
+  eq("clear keeps only the party choice", S.clearTheatre({ ...live, combat: { ...live.combat, party: "LiS", members: ["Berald"] } }), { ...live, combatants: [], pcs: [], combat: { ...S.EMPTY_COMBAT, party: "LiS", members: ["Berald"] } });
+  eq("stored state with gaps still reads", S.readTheatre({ active: true, combatants: "nope" }), { ...S.EMPTY_THEATRE, active: true });
+}
 eq("numbering fills gaps", [S.nextNumbers([1, 3], 2), S.nextNumbers([], 3)], [[2, 4], [1, 2, 3]]);
 eq("numeric sort: Goblin 2 before Goblin 10", S.buildEntries([mon("a", "Goblin", 10, 2), mon("b", "Goblin", 2, 2)], [], { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:b": 5 } }).map((e) => e.name), ["Goblin 2", "Goblin 10"]);
 eq("nothing rolled: no turn", S.step(S.buildEntries([mon("g1", "Goblin", 1, 2)], [], S.EMPTY_COMBAT), S.EMPTY_COMBAT, 1), { turn: null, round: 0 });

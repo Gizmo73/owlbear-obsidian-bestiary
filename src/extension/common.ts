@@ -17,6 +17,10 @@ export const PC_KEY = `${EXT_ID}/pc`;
 export const COMBAT_KEY = `${EXT_ID}/combat`;
 /** Scene metadata: the order players see (names only), written by the GM's background page. */
 export const ORDER_KEY = `${EXT_ID}/order`;
+/** Room metadata: the theatre-of-the-mind combat (a list instead of tokens). */
+export const THEATRE_KEY = `${EXT_ID}/theatre`;
+/** Room metadata: what players see of the theatre combat (names only), and whether it's on. */
+export const THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
 /** Local (GM-only) ring around whoever's turn it is. */
 export const RING_KEY = `${EXT_ID}/turn-ring`;
 

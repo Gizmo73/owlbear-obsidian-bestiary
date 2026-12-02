@@ -3988,7 +3988,7 @@
   function step(entries2, state2, dir) {
     const order2 = acting(entries2);
     if (!order2.length) return { turn: null, round: state2.round };
-    if (state2.round === 0 || state2.turn === null) return { turn: order2[0].id, round: 1 };
+    if (state2.round === 0 || state2.turn === null) return { turn: order2[0].id, round: Math.max(1, state2.round) };
     let idx = order2.findIndex((e) => e.id === state2.turn);
     if (idx === -1) {
       const all = entries2.findIndex((e) => e.id === state2.turn);
@@ -4020,6 +4020,12 @@
       next[e.id] = groupRoll.get(e.group);
     }
     return next;
+  }
+  function publicOrder(entries2, state2) {
+    return {
+      round: state2.round,
+      entries: acting(entries2).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state2.turn }))
+    };
   }
   function rollD20(random = Math.random) {
     return 1 + Math.floor(random() * 20);
@@ -4054,6 +4060,8 @@
   var PC_KEY = `${EXT_ID}/pc`;
   var COMBAT_KEY = `${EXT_ID}/combat`;
   var ORDER_KEY = `${EXT_ID}/order`;
+  var THEATRE_KEY = `${EXT_ID}/theatre`;
+  var THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
   function clean(value) {
     if (Array.isArray(value)) return value.map(clean);
@@ -4361,6 +4369,70 @@
     return "healthy";
   }
 
+  // src/shared/theatre.ts
+  var EMPTY_THEATRE = { active: false, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
+  function readTheatre(raw) {
+    const t = raw && typeof raw === "object" ? raw : {};
+    return {
+      active: t.active === true,
+      seq: typeof t.seq === "number" ? t.seq : 0,
+      combatants: Array.isArray(t.combatants) ? t.combatants : [],
+      pcs: Array.isArray(t.pcs) ? t.pcs : [],
+      combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
+    };
+  }
+  function addCombatants(t, creature, count) {
+    const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
+    const numbers = nextNumbers(used, count);
+    const added = numbers.map((n, i) => {
+      const seq = t.seq + i + 1;
+      const c = { id: `c${seq}`, creature: creature.name, n, display: `Creature ${seq}`, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+      if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
+      return c;
+    });
+    return { ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] };
+  }
+  function addPcs(t, names) {
+    const have = new Set(t.pcs.map(matchKey));
+    const fresh = names.filter((n) => {
+      const key = matchKey(n);
+      if (!key || have.has(key)) return false;
+      have.add(key);
+      return true;
+    });
+    return fresh.length ? { ...t, pcs: [...t.pcs, ...fresh] } : t;
+  }
+  function removeEntry(t, entryId, entries2) {
+    const combat = { ...t.combat };
+    if (combat.turn === entryId) {
+      const order2 = acting(entries2);
+      const at = order2.findIndex((e) => e.id === entryId);
+      combat.turn = at > 0 ? order2[at - 1].id : null;
+    }
+    const without = (rec) => Object.fromEntries(Object.entries(rec ?? {}).filter(([id]) => id !== entryId));
+    combat.init = without(combat.init);
+    combat.tiebreak = without(combat.tiebreak);
+    combat.held = combat.held.filter((id) => id !== entryId);
+    return {
+      ...t,
+      combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),
+      pcs: t.pcs.filter((n) => pcId(n) !== entryId),
+      combat
+    };
+  }
+  function updateCombatant(t, entryId, change) {
+    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...change } : c) };
+  }
+  function clearTheatre(t) {
+    return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
+  }
+  function theatreTokens(t) {
+    return {
+      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
+      pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
+    };
+  }
+
   // src/extension/theme.ts
   function apply(theme) {
     const root2 = document.documentElement;
@@ -4385,6 +4457,11 @@
   var parties = loadParties();
   var partyError = "";
   var state = { ...EMPTY_COMBAT };
+  var sceneState = { ...EMPTY_COMBAT };
+  var theatre = { ...EMPTY_THEATRE };
+  var theatreOrder = null;
+  var editingName = null;
+  var confirmClear = false;
   var items = [];
   var order = null;
   var formOpen = null;
@@ -4408,6 +4485,7 @@
     up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
     down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
     trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
+    pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
     dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
   };
   var channel = openChannel((msg) => {
@@ -4438,13 +4516,76 @@
     }
   });
   var entries = () => {
-    const { monsters, pcs } = combatTokens(items);
+    const { monsters, pcs } = theatre.active ? theatreTokens(theatre) : combatTokens(items);
     return buildEntries(monsters, pcs, state);
   };
   async function save(next) {
     state = { ...state, ...next };
-    await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean(state) });
+    if (theatre.active) {
+      theatre = { ...theatre, combat: state };
+      await writeTheatre();
+    } else {
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean(state) });
+    }
     render();
+  }
+  async function writeTheatre() {
+    const order2 = publicOrder(entries(), theatre.combat);
+    await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(theatre), [THEATRE_ORDER_KEY]: clean({ active: theatre.active, ...order2 }) });
+  }
+  async function changeTheatre(next) {
+    theatre = next;
+    state = next.combat;
+    await writeTheatre();
+    render();
+  }
+  async function setTheatre(on) {
+    theatre = { ...theatre, active: on };
+    state = on ? theatre.combat : sceneState;
+    lastPartyApplied = false;
+    await writeTheatre();
+    render();
+    await syncPartyMembers();
+  }
+  var combatantOf = (entry) => theatre.combatants.find((c) => c.id === entry.tokens[0]?.id);
+  function creatureNameOf(entry) {
+    if (theatre.active) return combatantOf(entry)?.creature ?? null;
+    const token = items.find((i) => i.id === entry.tokens[0]?.id);
+    return token ? readCreature(token.metadata)?.name ?? null : null;
+  }
+  var theatreSearch = null;
+  function searchBestiary(query) {
+    const index = loadIndex();
+    if (!index) return [];
+    if (theatreSearch?.version !== index.version) theatreSearch = { version: index.version, search: new BestiarySearch(index.creatures) };
+    return theatreSearch.search.search(query, 6);
+  }
+  function addToTheatre(entry, count) {
+    const known = loadIndex()?.creatures.find((c) => c.name === entry.name);
+    if (!known) return;
+    encounterNotice = "";
+    partyNotice = `Added ${count > 1 ? `${known.name} \xD7${count}` : known.name}.`;
+    void changeTheatre(addCombatants(theatre, creatureFromEntry(known), count));
+  }
+  function insertEncounterToTheatre(encounter) {
+    const index = loadIndex();
+    const search = index ? new BestiarySearch(index.creatures) : null;
+    let next = theatre;
+    const added = [];
+    const unknown = [];
+    for (const spec of encounter.creatures) {
+      const entry = search?.find(spec.name);
+      if (!entry) {
+        unknown.push(spec.name);
+        continue;
+      }
+      const base = creatureFromEntry(entry);
+      const maxHp = spec.hp ?? base.maxHp;
+      next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+      added.push(spec.count > 1 ? `${entry.name} \xD7${spec.count}` : entry.name);
+    }
+    encounterNotice = (added.length ? `Added ${added.join(", ")}.` : "Nothing added.") + (unknown.length ? ` Not in your bestiary: ${unknown.join(", ")}.` : "");
+    void changeTheatre(next);
   }
   var findParty = (name) => parties?.parties.find((p) => p.name === name);
   async function syncPartyMembers() {
@@ -4472,6 +4613,13 @@
   async function insertParty(repick) {
     const members = selectedMembers();
     if (!members.length || inserting) return;
+    if (theatre.active) {
+      const next = addPcs(theatre, members);
+      const added = next.pcs.filter((p) => !theatre.pcs.includes(p));
+      partyNotice = added.length ? `Added ${added.join(", ")}.` : "They're all in the list already.";
+      await changeTheatre(next);
+      return;
+    }
     inserting = true;
     partyNotice = "";
     try {
@@ -4567,6 +4715,11 @@
   async function insertEncounter() {
     const encounter = currentEncounter();
     if (!encounter || insertingEncounter) return;
+    if (theatre.active) {
+      insertEncounterToTheatre(encounter);
+      if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
+      return;
+    }
     insertingEncounter = true;
     encounterNotice = "";
     render();
@@ -4612,6 +4765,11 @@
     ${encounterNotice ? `<div class="notice">${esc(encounterNotice)}</div>` : ""}`;
   }
   async function selectTokens(entry) {
+    if (theatre.active) {
+      const name = entry ? creatureNameOf(entry) : null;
+      if (name) channel.post({ type: "show", name });
+      return;
+    }
     const ids = entry?.tokens.map((t) => t.id) ?? [];
     if (ids.length) await lib_default.player.select(ids, true);
   }
@@ -4657,6 +4815,12 @@
       hpError = "Try 7, +5, =20 or max 30";
       return false;
     }
+    if (theatre.active) {
+      const c = combatantOf(entry);
+      if (c) await changeTheatre(updateCombatant(theatre, entry.id, applyHp(c, op)));
+      hpError = "";
+      return true;
+    }
     const ids = entry.tokens.map((t) => t.id);
     await lib_default.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
@@ -4670,7 +4834,8 @@
   var renderQueued = false;
   function render() {
     const active = document.activeElement;
-    if (active && root.contains(active) && active.tagName === "INPUT" && active.type !== "checkbox") {
+    const keep = active?.id === "theatre-search" ? active.value : null;
+    if (keep === null && active && root.contains(active) && active.tagName === "INPUT" && active.type !== "checkbox") {
       renderQueued = true;
       return;
     }
@@ -4678,6 +4843,13 @@
     captureForm();
     root.innerHTML = role === "GM" ? gmHtml() : playerHtml();
     if (role === "GM") wireGm();
+    if (keep !== null) {
+      const box = document.getElementById("theatre-search");
+      if (box) {
+        box.value = keep;
+        box.focus();
+      }
+    }
   }
   function captureForm() {
     const form = document.getElementById("party-form");
@@ -4690,9 +4862,10 @@
   }
   document.addEventListener("focusout", () => setTimeout(() => renderQueued && render(), 0));
   function playerHtml() {
-    const list = order?.entries ?? [];
+    const shown = theatreOrder?.active ? theatreOrder : order;
+    const list = shown?.entries ?? [];
     return `
-    <header><h1>Initiative</h1>${order && order.round > 0 ? `<span class="round">Round ${order.round}</span>` : ""}</header>
+    <header><h1>Initiative</h1>${shown && shown.round > 0 ? `<span class="round">Round ${shown.round}</span>` : ""}</header>
     ${list.length ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>` : `<p class="help">No turn order yet.</p>`}`;
   }
   function connDot() {
@@ -4713,14 +4886,18 @@
     const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : "", e.down ? "down" : ""].filter(Boolean).join(" ");
     const t = e.tokens[0];
     const hps = e.kind !== "monster" ? `<span class="tag">PC</span>` : editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
+    const combatant = theatre.active && e.kind === "monster" ? combatantOf(e) : void 0;
+    const nameCell = editingName === e.id ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">` : `<button class="name" type="button" title="${theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
+    const theatreButtons = theatre.active ? `${combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>`}<button class="icon remove" type="button" title="Remove from the list">${ICON.trash}</button>` : "";
     return `
-    <li class="${cls}" data-id="${esc(e.id)}">
+    <li class="${cls}${theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
       ${tie}
-      <button class="name" type="button" title="Select on the map">${esc(e.name)}</button>
+      ${nameCell}
       ${hps}
       ${e.kind === "monster" ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : `<span class="icon-spacer"></span>`}
       <button class="icon hold" type="button" title="${e.held ? "Not in the fight yet (skipped, hidden from players' list): click to join" : "In the fight: click to hold back"}">${e.held ? ICON.eyeOff : ICON.eye}</button>
+      ${theatreButtons}
     </li>`;
   }
   function gmHtml() {
@@ -4731,6 +4908,7 @@
     return `
     <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${state.round}</span>` : ""}</header>
     ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
+    <label class="opt" title="Run the fight as a list of statblocks and characters: no map or tokens needed"><input id="theatre-mode" type="checkbox" ${theatre.active ? "checked" : ""}> Theatre of the mind</label>
     <div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
@@ -4741,10 +4919,11 @@
       (m) => `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`
     ).join("")}</div>
     <div class="bar">
-      <button id="insert-party" type="button" title="Put the ticked characters' tokens on the map, linked" ${inserting || !selectedMembers().length ? "disabled" : ""}>Insert party</button>
-      <button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>
+      <button id="insert-party" type="button" title="${theatre.active ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${inserting || !selectedMembers().length ? "disabled" : ""}>${theatre.active ? "Add party" : "Insert party"}</button>
+      ${theatre.active ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
     </div>` : ""}
     ${partyNotice ? `<div class="notice">${esc(partyNotice)}</div>` : ""}
+    ${theatre.active ? theatreAddHtml() : ""}
     ${encounterHtml()}
     <label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>
     <div class="section">Initiative</div>
@@ -4756,7 +4935,8 @@
       ${started || Object.keys(state.init).length ? `<button id="end" type="button">${confirmEnd ? "End combat?" : "End"}</button>` : ""}
     </div>
     ${hpError ? `<div class="error">${esc(hpError)}</div>` : ""}
-    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
+    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : theatre.active ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
+    ${theatre.active && (theatre.combatants.length || theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
     <details class="conn-details" ${connOpen ? "open" : ""}>
       <summary>Connection</summary>
       <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
@@ -4767,6 +4947,16 @@
       <label>Port <input id="port" type="number" min="1024" max="65535" value="${getPort()}"></label>
       <button id="save-port" type="button">Save port</button>
     </details>`;
+  }
+  function theatreAddHtml() {
+    const hasIndex = !!loadIndex();
+    return `<div class="section">Add creatures</div>
+    ${hasIndex ? `<div class="bar">
+      <input id="theatre-search" type="text" list="theatre-matches" placeholder="Search your bestiary" autocomplete="off" aria-label="Creature to add">
+      <datalist id="theatre-matches"></datalist>
+      <input id="theatre-count" type="number" min="1" max="50" value="1" aria-label="How many">
+      <button id="theatre-add" type="button">Add</button>
+    </div>` : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`}`;
   }
   function partyFormHtml() {
     const editing = formOpen?.editing ? findParty(formOpen.editing) : void 0;
@@ -4798,6 +4988,41 @@
         for (const id of ["insert-party", "repick"]) document.getElementById(id)?.toggleAttribute("disabled", !ticked.size);
       })
     );
+    document.getElementById("theatre-mode")?.addEventListener("change", (e) => void setTheatre(e.target.checked));
+    on("clear-theatre", () => {
+      if (!confirmClear) {
+        confirmClear = true;
+        render();
+        setTimeout(() => {
+          confirmClear = false;
+          render();
+        }, 3e3);
+        return;
+      }
+      confirmClear = false;
+      partyNotice = "";
+      void changeTheatre(clearTheatre(theatre));
+    });
+    const search = document.getElementById("theatre-search");
+    if (search) {
+      const fill = () => {
+        const list2 = document.getElementById("theatre-matches");
+        if (list2) list2.innerHTML = searchBestiary(search.value).map((c) => `<option value="${esc(c.name)}"></option>`).join("");
+      };
+      const add = () => {
+        const known = loadIndex()?.creatures.find((c) => c.name.toLowerCase() === search.value.trim().toLowerCase()) ?? searchBestiary(search.value)[0];
+        const count = Math.max(1, Math.min(50, Math.trunc(Number(document.getElementById("theatre-count").value)) || 1));
+        if (known) {
+          search.value = "";
+          addToTheatre(known, count);
+        }
+      };
+      search.addEventListener("input", fill);
+      search.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") add();
+      });
+      on("theatre-add", add);
+    }
     on("insert-party", () => void insertParty(false));
     on("insert-encounter", () => void insertEncounter());
     on("remove-encounter", () => {
@@ -4909,9 +5134,34 @@
       li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
       li.querySelector(".move-down")?.addEventListener("click", () => moveTie(1));
       li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
+      li.querySelector(".remove")?.addEventListener("click", () => void changeTheatre(removeEntry(theatre, entry.id, list)));
+      li.querySelector(".rename")?.addEventListener("click", () => {
+        editingName = entry.id;
+        render();
+        root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .name-input`)?.select();
+      });
+      const nameInput = li.querySelector(".name-input");
+      if (nameInput) {
+        nameInput.focus();
+        let done = false;
+        const finish = (keep) => {
+          if (done) return;
+          done = true;
+          editingName = null;
+          const display = nameInput.value.trim();
+          nameInput.blur();
+          if (keep && display) void changeTheatre(updateCombatant(theatre, entry.id, { display }));
+          else render();
+        };
+        nameInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") finish(true);
+          if (e.key === "Escape") finish(false);
+        });
+        nameInput.addEventListener("blur", () => finish(true));
+      }
       li.querySelector(".chip")?.addEventListener("click", () => {
-        const creature = readCreature(items.find((i) => i.id === entry.tokens[0]?.id)?.metadata ?? {});
-        if (creature) channel.post({ type: "show", name: creature.name });
+        const creature = creatureNameOf(entry);
+        if (creature) channel.post({ type: "show", name: creature });
         editingHp = entry.id;
         hpError = "";
         render();
@@ -4958,18 +5208,31 @@
     role = await lib_default.player.getRole();
     void lib_default.action.setWidth(360).catch(() => void 0);
     void lib_default.action.setHeight(role === "GM" ? 560 : 320).catch(() => void 0);
+    const applyRoom = (metadata) => {
+      const next = readTheatre(metadata[THEATRE_KEY]);
+      theatreOrder = metadata[THEATRE_ORDER_KEY] ?? null;
+      if (role === "GM") {
+        theatre = next;
+        if (theatre.active) state = theatre.combat;
+      }
+      render();
+    };
     const load = async () => {
       const metadata = await lib_default.scene.getMetadata();
-      state = readCombat(metadata);
+      sceneState = readCombat(metadata);
+      state = theatre.active ? theatre.combat : sceneState;
       order = readOrder(metadata);
       if (role === "GM") items = await lib_default.scene.items.getItems();
       render();
     };
     lib_default.scene.onMetadataChange((metadata) => {
-      state = readCombat(metadata);
+      sceneState = readCombat(metadata);
+      if (!theatre.active) state = sceneState;
       order = readOrder(metadata);
       render();
     });
+    lib_default.room.onMetadataChange(applyRoom);
+    applyRoom(await lib_default.room.getMetadata());
     lib_default.scene.onReadyChange((ready) => ready && void load());
     if (role === "GM") {
       lib_default.scene.items.onChange((next) => {

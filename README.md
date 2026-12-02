@@ -65,6 +65,16 @@ Two parts work together:
 - **Players** see the same panel as a plain list: names and whose turn it is, never HP.
   Held, downed and hidden-on-the-map monsters are left out.
 
+- **Theatre of the mind**: tick *Theatre of the mind* in the panel to run a fight with no tokens (a map
+  doesn't even have to be loaded). The list is built from statblocks and characters instead: search your
+  bestiary and *Add* (with a count), press *Add party* to bring in the ticked characters, or *Insert* an
+  encounter, which adds its creatures to the list. The tokens and the map are ignored entirely, and
+  unticking the box brings the map's order back as you left it. Rolling, turns, holding back and HP work
+  as usual (the HP chip opens the statblock, and so does clicking a name or pressing Next). The pencil
+  changes the name players see for a creature (until you do, they see a neutral "Creature 3"); the bin
+  removes a row; *Clear list* empties it (click twice). Downed creatures are greyed out and skipped.
+  The list is stored in the room, so it's there next session. Players get the same names-only panel.
+
 Players otherwise only see token positions: HP text and turn rings are local to your browser.
 The extension keeps a copy of the bestiary and parties, so linking, HP and turns keep working
 if Obsidian disconnects; only the Creature pane needs the live connection.

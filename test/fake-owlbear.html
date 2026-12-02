@@ -25,6 +25,7 @@
     local: [],
     menus: {},
     sceneMeta: {},
+    roomMeta: {},
     nextPicks: [],
     pickerCalls: [],
     /** When set, the asset picker rejects with this (Owlbear sent a non-Error object). */
@@ -36,7 +37,7 @@
     metadataErrors: [],
     log: [],
   };
-  const subs = { player: new Set(), items: new Set(), local: new Set(), meta: new Set() };
+  const subs = { player: new Set(), items: new Set(), local: new Set(), meta: new Set(), room: new Set() };
   const frames = {};
 
   const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -88,6 +89,14 @@
       return {};
     },
     OBR_SCENE_METADATA_SUBSCRIBE: (d, src) => { subs.meta.add(src); },
+    OBR_ROOM_GET_METADATA: () => ({ metadata: state.roomMeta }),
+    OBR_ROOM_SET_METADATA: (d) => {
+      assertCleanMetadata("room.setMetadata", d.update);
+      Object.assign(state.roomMeta, clone(d.update));
+      queueMicrotask(() => emit(subs.room, "OBR_ROOM_METADATA_EVENT_CHANGE", { metadata: state.roomMeta }));
+      return {};
+    },
+    OBR_ROOM_METADATA_SUBSCRIBE: (d, src) => { subs.room.add(src); },
     OBR_ASSETS_DOWNLOAD_IMAGES: (d) => {
       state.pickerCalls.push(d);
       state.log.push("PICKER");

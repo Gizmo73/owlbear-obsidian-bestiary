@@ -4230,6 +4230,8 @@
   var PC_KEY = `${EXT_ID}/pc`;
   var COMBAT_KEY = `${EXT_ID}/combat`;
   var ORDER_KEY = `${EXT_ID}/order`;
+  var THEATRE_KEY = `${EXT_ID}/theatre`;
+  var THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
   var asset = (file) => new URL(file, location.href).href;
   function clean(value) {

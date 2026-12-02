@@ -214,7 +214,7 @@ export function acting(entries: Entry[]): Entry[] {
 export function step(entries: Entry[], state: CombatState, dir: 1 | -1): Pick<CombatState, "turn" | "round"> {
   const order = acting(entries);
   if (!order.length) return { turn: null, round: state.round };
-  if (state.round === 0 || state.turn === null) return { turn: order[0].id, round: 1 };
+  if (state.round === 0 || state.turn === null) return { turn: order[0].id, round: Math.max(1, state.round) };
 
   let idx = order.findIndex((e) => e.id === state.turn);
   if (idx === -1) {
