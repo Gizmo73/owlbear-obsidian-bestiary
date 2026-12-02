@@ -123,14 +123,14 @@
           err.context = er;
           throw err;
         }
-        var handler = events[type];
-        if (handler === void 0)
+        var handler2 = events[type];
+        if (handler2 === void 0)
           return false;
-        if (typeof handler === "function") {
-          ReflectApply(handler, this, args);
+        if (typeof handler2 === "function") {
+          ReflectApply(handler2, this, args);
         } else {
-          var len = handler.length;
-          var listeners = arrayClone(handler, len);
+          var len = handler2.length;
+          var listeners = arrayClone(handler2, len);
           for (var i = 0; i < len; ++i)
             ReflectApply(listeners[i], this, args);
         }
@@ -197,10 +197,10 @@
         }
       }
       function _onceWrap(target, type, listener) {
-        var state2 = { fired: false, wrapFn: void 0, target, type, listener };
-        var wrapped = onceWrapper.bind(state2);
+        var state = { fired: false, wrapFn: void 0, target, type, listener };
+        var wrapped = onceWrapper.bind(state);
         wrapped.listener = listener;
-        state2.wrapFn = wrapped;
+        state.wrapFn = wrapped;
         return wrapped;
       }
       EventEmitter2.prototype.once = function once2(type, listener) {
@@ -371,9 +371,9 @@
           }
         });
       }
-      function addErrorHandlerIfEventEmitter(emitter, handler, flags) {
+      function addErrorHandlerIfEventEmitter(emitter, handler2, flags) {
         if (typeof emitter.on === "function") {
-          eventTargetAgnosticAddListener(emitter, "error", handler, flags);
+          eventTargetAgnosticAddListener(emitter, "error", handler2, flags);
         }
       }
       function eventTargetAgnosticAddListener(emitter, name, listener, flags) {
@@ -396,6 +396,226 @@
       }
     }
   });
+
+  // src/shared/names.ts
+  function matchKey(name) {
+    return name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  function stripTokenSuffix(name) {
+    return name.trim().replace(/\s+(?:#?\d+|\(\d+\)|[A-Z]\d*)$/, "").trim();
+  }
+  function nameCandidates(token) {
+    const out = [];
+    for (const raw of [token.label, token.name]) {
+      const s = (raw ?? "").trim();
+      if (!s) continue;
+      out.push(s);
+      const stripped = stripTokenSuffix(s);
+      if (stripped && stripped !== s) out.push(stripped);
+    }
+    return [...new Set(out)];
+  }
+
+  // src/shared/turns.ts
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
+  var monsterId = (creature) => `m:${matchKey(creature)}`;
+  var tokenEntryId = (tokenId) => `t:${tokenId}`;
+  var pcId = (name) => `p:${matchKey(name)}`;
+  function monsterName(creature, n, siblings) {
+    return siblings > 1 && n ? `${creature} ${n}` : creature;
+  }
+  function nextNumbers(used, count) {
+    const taken = new Set(used);
+    const out = [];
+    for (let n = 1; out.length < count; n++) if (!taken.has(n)) out.push(n);
+    return out;
+  }
+  function buildEntries(monsters, pcTokens, state) {
+    const byId = /* @__PURE__ */ new Map();
+    const held = new Set(state.held);
+    const initOf = (...ids) => {
+      for (const id of ids) if (typeof state.init[id] === "number") return state.init[id];
+      return null;
+    };
+    const make = (id, kind, name, mod, group = id) => ({
+      id,
+      kind,
+      name,
+      group,
+      mod,
+      // Monsters fall back to their group's roll (how 0.2.0 stored it).
+      init: initOf(id, group),
+      held: held.has(id) || held.has(group),
+      tie: typeof state.tiebreak?.[id] === "number" ? state.tiebreak[id] : void 0,
+      tokens: []
+    });
+    const siblings = /* @__PURE__ */ new Map();
+    for (const t of monsters) siblings.set(monsterId(t.creature), (siblings.get(monsterId(t.creature)) ?? 0) + 1);
+    for (const t of monsters) {
+      const group = monsterId(t.creature);
+      const id = tokenEntryId(t.id);
+      const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
+      entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
+      entry.shown = t.shown;
+      byId.set(id, entry);
+    }
+    for (const t of pcTokens) {
+      const id = pcId(t.pc);
+      const entry = byId.get(id) ?? make(id, "pc", t.pc, 0);
+      entry.tokens.push({ id: t.id, visible: t.visible });
+      byId.set(id, entry);
+    }
+    return [...byId.values()].sort(compareEntries);
+  }
+  function compareEntries(a, b) {
+    if (a.init === null || b.init === null) {
+      if (a.init !== b.init) return a.init === null ? 1 : -1;
+    } else if (a.init !== b.init) return b.init - a.init;
+    if (a.init !== null && (a.tie !== void 0 || b.tie !== void 0)) {
+      if (a.tie === void 0) return 1;
+      if (b.tie === void 0) return -1;
+      if (a.tie !== b.tie) return a.tie - b.tie;
+    }
+    if (a.kind !== b.kind) return a.kind === "monster" ? -1 : 1;
+    if (a.mod !== b.mod) return b.mod - a.mod;
+    return a.name.localeCompare(b.name, void 0, { numeric: true });
+  }
+  function moveInTie(entries2, state, id, dir) {
+    const me = entries2.find((e) => e.id === id);
+    if (!me || me.init === null) return null;
+    const tied = entries2.filter((e) => e.init === me.init);
+    const i = tied.findIndex((e) => e.id === id);
+    const j = i + dir;
+    if (j < 0 || j >= tied.length) return null;
+    const order = tied.map((e) => e.id);
+    [order[i], order[j]] = [order[j], order[i]];
+    const tiebreak = { ...state.tiebreak ?? {} };
+    order.forEach((tid, k) => tiebreak[tid] = k);
+    return tiebreak;
+  }
+  function tiedWith(entries2, index, dir) {
+    const me = entries2[index];
+    const other = entries2[index + dir];
+    return !!me && !!other && me.init !== null && me.init === other.init;
+  }
+  function acting(entries2) {
+    return entries2.filter((e) => e.init !== null && !e.held);
+  }
+  function step(entries2, state, dir) {
+    const order = acting(entries2);
+    if (!order.length) return { turn: null, round: state.round };
+    if (state.round === 0 || state.turn === null) return { turn: order[0].id, round: Math.max(1, state.round) };
+    let idx = order.findIndex((e) => e.id === state.turn);
+    if (idx === -1) {
+      const all = entries2.findIndex((e) => e.id === state.turn);
+      const after = all === -1 ? -1 : order.findIndex((e) => entries2.indexOf(e) > all);
+      if (dir === 1) {
+        if (after === -1) return { turn: order[0].id, round: state.round + 1 };
+        return { turn: order[after].id, round: state.round };
+      }
+      idx = after === -1 ? order.length : after;
+    }
+    let next = idx + dir;
+    let round = state.round;
+    if (next >= order.length) {
+      next = 0;
+      round++;
+    } else if (next < 0) {
+      next = order.length - 1;
+      round = Math.max(1, round - 1);
+    }
+    return { turn: order[next].id, round };
+  }
+  function rollMissing(entries2, init, d20) {
+    const next = { ...init };
+    const groupRoll = /* @__PURE__ */ new Map();
+    for (const e of entries2) if (e.kind === "monster" && e.init !== null && !groupRoll.has(e.group)) groupRoll.set(e.group, e.init);
+    for (const e of entries2) {
+      if (e.kind !== "monster" || e.init !== null) continue;
+      if (!groupRoll.has(e.group)) groupRoll.set(e.group, d20() + e.mod);
+      next[e.id] = groupRoll.get(e.group);
+    }
+    return next;
+  }
+  function publicOrder(entries2, state) {
+    return {
+      round: state.round,
+      entries: acting(entries2).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state.turn }))
+    };
+  }
+  function rollD20(random = Math.random) {
+    return 1 + Math.floor(random() * 20);
+  }
+  function rerollMonsters(entries2, state, d20) {
+    const monsterIds = new Set(entries2.filter((e) => e.kind === "monster").flatMap((e) => [e.id, e.group]));
+    const keep = (rec) => Object.fromEntries(Object.entries(rec).filter(([id]) => !monsterIds.has(id)));
+    const cleared = entries2.map((e) => e.kind === "monster" ? { ...e, init: null } : e);
+    return { init: rollMissing(cleared, keep(state.init), d20), tiebreak: keep(state.tiebreak ?? {}) };
+  }
+
+  // src/shared/theatre.ts
+  var EMPTY_THEATRE = { active: false, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
+  function readTheatre(raw) {
+    const t = raw && typeof raw === "object" ? raw : {};
+    return {
+      active: t.active === true,
+      seq: typeof t.seq === "number" ? t.seq : 0,
+      combatants: Array.isArray(t.combatants) ? t.combatants : [],
+      pcs: Array.isArray(t.pcs) ? t.pcs : [],
+      combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
+    };
+  }
+  function addCombatants(t, creature, count) {
+    const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
+    const numbers = nextNumbers(used, count);
+    const added = numbers.map((n, i) => {
+      const seq = t.seq + i + 1;
+      const c = { id: `c${seq}`, creature: creature.name, n, display: `Creature ${seq}`, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+      if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
+      return c;
+    });
+    return { ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] };
+  }
+  function addPcs(t, names) {
+    const have = new Set(t.pcs.map(matchKey));
+    const fresh = names.filter((n) => {
+      const key = matchKey(n);
+      if (!key || have.has(key)) return false;
+      have.add(key);
+      return true;
+    });
+    return fresh.length ? { ...t, pcs: [...t.pcs, ...fresh] } : t;
+  }
+  function removeEntry(t, entryId, entries2) {
+    const combat = { ...t.combat };
+    if (combat.turn === entryId) {
+      const order = acting(entries2);
+      const at = order.findIndex((e) => e.id === entryId);
+      combat.turn = at > 0 ? order[at - 1].id : null;
+    }
+    const without = (rec) => Object.fromEntries(Object.entries(rec ?? {}).filter(([id]) => id !== entryId));
+    combat.init = without(combat.init);
+    combat.tiebreak = without(combat.tiebreak);
+    combat.held = combat.held.filter((id) => id !== entryId);
+    return {
+      ...t,
+      combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),
+      pcs: t.pcs.filter((n) => pcId(n) !== entryId),
+      combat
+    };
+  }
+  function updateCombatant(t, entryId, change) {
+    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...change } : c) };
+  }
+  function clearTheatre(t) {
+    return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
+  }
+  function theatreTokens(t) {
+    return {
+      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
+      pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
+    };
+  }
 
   // node_modules/@owlbear-rodeo/sdk/lib/api/PlayerApi.js
   var __awaiter = function(thisArg, _arguments, P, generator) {
@@ -441,14 +661,14 @@
         return selection;
       });
     }
-    select(items2, replace) {
+    select(items, replace) {
       return __awaiter(this, void 0, void 0, function* () {
-        yield this.messageBus.sendAsync("OBR_PLAYER_SELECT", { items: items2, replace });
+        yield this.messageBus.sendAsync("OBR_PLAYER_SELECT", { items, replace });
       });
     }
-    deselect(items2) {
+    deselect(items) {
       return __awaiter(this, void 0, void 0, function* () {
-        yield this.messageBus.sendAsync("OBR_PLAYER_DESELECT", { items: items2 });
+        yield this.messageBus.sendAsync("OBR_PLAYER_DESELECT", { items });
       });
     }
     getName() {
@@ -492,8 +712,8 @@
     }
     getRole() {
       return __awaiter(this, void 0, void 0, function* () {
-        const { role: role2 } = yield this.messageBus.sendAsync("OBR_PLAYER_GET_ROLE", {});
-        return role2;
+        const { role } = yield this.messageBus.sendAsync("OBR_PLAYER_GET_ROLE", {});
+        return role;
       });
     }
     getMetadata() {
@@ -509,8 +729,8 @@
     }
     hasPermission(permission) {
       return __awaiter(this, void 0, void 0, function* () {
-        const role2 = yield this.getRole();
-        if (role2 === "GM") {
+        const role = yield this.getRole();
+        if (role === "GM") {
           return true;
         }
         const { permissions } = yield this.messageBus.sendAsync("OBR_ROOM_GET_PERMISSIONS", {});
@@ -1179,8 +1399,8 @@
     }
   }
   function getArchtype(thing) {
-    const state2 = thing[DRAFT_STATE];
-    return state2 ? state2.type_ : Array.isArray(thing) ? 1 : isMap(thing) ? 2 : isSet(thing) ? 3 : 0;
+    const state = thing[DRAFT_STATE];
+    return state ? state.type_ : Array.isArray(thing) ? 1 : isMap(thing) ? 2 : isSet(thing) ? 3 : 0;
   }
   function has(thing, prop) {
     return getArchtype(thing) === 2 ? thing.has(prop) : Object.prototype.hasOwnProperty.call(thing, prop);
@@ -1210,8 +1430,8 @@
   function isSet(target) {
     return target instanceof Set;
   }
-  function latest(state2) {
-    return state2.copy_ || state2.base_;
+  function latest(state) {
+    return state.copy_ || state.base_;
   }
   function shallowCopy(base, strict) {
     if (isMap(base)) {
@@ -1329,11 +1549,11 @@
     return currentScope = createScope(currentScope, immer2);
   }
   function revokeDraft(draft) {
-    const state2 = draft[DRAFT_STATE];
-    if (state2.type_ === 0 || state2.type_ === 1)
-      state2.revoke_();
+    const state = draft[DRAFT_STATE];
+    if (state.type_ === 0 || state.type_ === 1)
+      state.revoke_();
     else
-      state2.revoked_ = true;
+      state.revoked_ = true;
   }
   function processResult(result, scope) {
     scope.unfinalizedDrafts_ = scope.drafts_.length;
@@ -1370,28 +1590,28 @@
     if (isFrozen(value))
       return value;
     const useStrictIteration = rootScope.immer_.shouldUseStrictIteration();
-    const state2 = value[DRAFT_STATE];
-    if (!state2) {
+    const state = value[DRAFT_STATE];
+    if (!state) {
       each(
         value,
-        (key, childValue) => finalizeProperty(rootScope, state2, value, key, childValue, path),
+        (key, childValue) => finalizeProperty(rootScope, state, value, key, childValue, path),
         useStrictIteration
       );
       return value;
     }
-    if (state2.scope_ !== rootScope)
+    if (state.scope_ !== rootScope)
       return value;
-    if (!state2.modified_) {
-      maybeFreeze(rootScope, state2.base_, true);
-      return state2.base_;
+    if (!state.modified_) {
+      maybeFreeze(rootScope, state.base_, true);
+      return state.base_;
     }
-    if (!state2.finalized_) {
-      state2.finalized_ = true;
-      state2.scope_.unfinalizedDrafts_--;
-      const result = state2.copy_;
+    if (!state.finalized_) {
+      state.finalized_ = true;
+      state.scope_.unfinalizedDrafts_--;
+      const result = state.copy_;
       let resultEach = result;
       let isSet2 = false;
-      if (state2.type_ === 3) {
+      if (state.type_ === 3) {
         resultEach = new Set(result);
         result.clear();
         isSet2 = true;
@@ -1400,7 +1620,7 @@
         resultEach,
         (key, childValue) => finalizeProperty(
           rootScope,
-          state2,
+          state,
           result,
           key,
           childValue,
@@ -1412,14 +1632,14 @@
       maybeFreeze(rootScope, result, false);
       if (path && rootScope.patches_) {
         getPlugin("Patches").generatePatches_(
-          state2,
+          state,
           path,
           rootScope.patches_,
           rootScope.inversePatches_
         );
       }
     }
-    return state2.copy_;
+    return state.copy_;
   }
   function finalizeProperty(rootScope, parentState, targetObject, prop, childValue, rootPath, targetIsSet) {
     if (childValue == null) {
@@ -1465,7 +1685,7 @@
   }
   function createProxyProxy(base, parent) {
     const isArray = Array.isArray(base);
-    const state2 = {
+    const state = {
       type_: isArray ? 1 : 0,
       // Track which produce call this is associated with.
       scope_: parent ? parent.scope_ : getCurrentScope(),
@@ -1488,91 +1708,91 @@
       revoke_: null,
       isManual_: false
     };
-    let target = state2;
+    let target = state;
     let traps = objectTraps;
     if (isArray) {
-      target = [state2];
+      target = [state];
       traps = arrayTraps;
     }
     const { revoke, proxy } = Proxy.revocable(target, traps);
-    state2.draft_ = proxy;
-    state2.revoke_ = revoke;
+    state.draft_ = proxy;
+    state.revoke_ = revoke;
     return proxy;
   }
   var objectTraps = {
-    get(state2, prop) {
+    get(state, prop) {
       if (prop === DRAFT_STATE)
-        return state2;
-      const source = latest(state2);
+        return state;
+      const source = latest(state);
       if (!has(source, prop)) {
-        return readPropFromProto(state2, source, prop);
+        return readPropFromProto(state, source, prop);
       }
       const value = source[prop];
-      if (state2.finalized_ || !isDraftable(value)) {
+      if (state.finalized_ || !isDraftable(value)) {
         return value;
       }
-      if (value === peek(state2.base_, prop)) {
-        prepareCopy(state2);
-        return state2.copy_[prop] = createProxy(value, state2);
+      if (value === peek(state.base_, prop)) {
+        prepareCopy(state);
+        return state.copy_[prop] = createProxy(value, state);
       }
       return value;
     },
-    has(state2, prop) {
-      return prop in latest(state2);
+    has(state, prop) {
+      return prop in latest(state);
     },
-    ownKeys(state2) {
-      return Reflect.ownKeys(latest(state2));
+    ownKeys(state) {
+      return Reflect.ownKeys(latest(state));
     },
-    set(state2, prop, value) {
-      const desc = getDescriptorFromProto(latest(state2), prop);
+    set(state, prop, value) {
+      const desc = getDescriptorFromProto(latest(state), prop);
       if (desc?.set) {
-        desc.set.call(state2.draft_, value);
+        desc.set.call(state.draft_, value);
         return true;
       }
-      if (!state2.modified_) {
-        const current2 = peek(latest(state2), prop);
+      if (!state.modified_) {
+        const current2 = peek(latest(state), prop);
         const currentState = current2?.[DRAFT_STATE];
         if (currentState && currentState.base_ === value) {
-          state2.copy_[prop] = value;
-          state2.assigned_[prop] = false;
+          state.copy_[prop] = value;
+          state.assigned_[prop] = false;
           return true;
         }
-        if (is(value, current2) && (value !== void 0 || has(state2.base_, prop)))
+        if (is(value, current2) && (value !== void 0 || has(state.base_, prop)))
           return true;
-        prepareCopy(state2);
-        markChanged(state2);
+        prepareCopy(state);
+        markChanged(state);
       }
-      if (state2.copy_[prop] === value && // special case: handle new props with value 'undefined'
-      (value !== void 0 || prop in state2.copy_) || // special case: NaN
-      Number.isNaN(value) && Number.isNaN(state2.copy_[prop]))
+      if (state.copy_[prop] === value && // special case: handle new props with value 'undefined'
+      (value !== void 0 || prop in state.copy_) || // special case: NaN
+      Number.isNaN(value) && Number.isNaN(state.copy_[prop]))
         return true;
-      state2.copy_[prop] = value;
-      state2.assigned_[prop] = true;
+      state.copy_[prop] = value;
+      state.assigned_[prop] = true;
       return true;
     },
-    deleteProperty(state2, prop) {
-      if (peek(state2.base_, prop) !== void 0 || prop in state2.base_) {
-        state2.assigned_[prop] = false;
-        prepareCopy(state2);
-        markChanged(state2);
+    deleteProperty(state, prop) {
+      if (peek(state.base_, prop) !== void 0 || prop in state.base_) {
+        state.assigned_[prop] = false;
+        prepareCopy(state);
+        markChanged(state);
       } else {
-        delete state2.assigned_[prop];
+        delete state.assigned_[prop];
       }
-      if (state2.copy_) {
-        delete state2.copy_[prop];
+      if (state.copy_) {
+        delete state.copy_[prop];
       }
       return true;
     },
     // Note: We never coerce `desc.value` into an Immer draft, because we can't make
     // the same guarantee in ES5 mode.
-    getOwnPropertyDescriptor(state2, prop) {
-      const owner = latest(state2);
+    getOwnPropertyDescriptor(state, prop) {
+      const owner = latest(state);
       const desc = Reflect.getOwnPropertyDescriptor(owner, prop);
       if (!desc)
         return desc;
       return {
         writable: true,
-        configurable: state2.type_ !== 1 || prop !== "length",
+        configurable: state.type_ !== 1 || prop !== "length",
         enumerable: desc.enumerable,
         value: owner[prop]
       };
@@ -1580,8 +1800,8 @@
     defineProperty() {
       die(11);
     },
-    getPrototypeOf(state2) {
-      return getPrototypeOf(state2.base_);
+    getPrototypeOf(state) {
+      return getPrototypeOf(state.base_);
     },
     setPrototypeOf() {
       die(12);
@@ -1594,27 +1814,27 @@
       return fn.apply(this, arguments);
     };
   });
-  arrayTraps.deleteProperty = function(state2, prop) {
+  arrayTraps.deleteProperty = function(state, prop) {
     if (isNaN(parseInt(prop)))
       die(13);
-    return arrayTraps.set.call(this, state2, prop, void 0);
+    return arrayTraps.set.call(this, state, prop, void 0);
   };
-  arrayTraps.set = function(state2, prop, value) {
+  arrayTraps.set = function(state, prop, value) {
     if (prop !== "length" && isNaN(parseInt(prop)))
       die(14);
-    return objectTraps.set.call(this, state2[0], prop, value, state2[0]);
+    return objectTraps.set.call(this, state[0], prop, value, state[0]);
   };
   function peek(draft, prop) {
-    const state2 = draft[DRAFT_STATE];
-    const source = state2 ? latest(state2) : draft;
+    const state = draft[DRAFT_STATE];
+    const source = state ? latest(state) : draft;
     return source[prop];
   }
-  function readPropFromProto(state2, source, prop) {
+  function readPropFromProto(state, source, prop) {
     const desc = getDescriptorFromProto(source, prop);
     return desc ? `value` in desc ? desc.value : (
       // This is a very special case, if the prop is a getter defined by the
       // prototype, we should invoke it with the draft as context!
-      desc.get?.call(state2.draft_)
+      desc.get?.call(state.draft_)
     ) : void 0;
   }
   function getDescriptorFromProto(source, prop) {
@@ -1629,19 +1849,19 @@
     }
     return void 0;
   }
-  function markChanged(state2) {
-    if (!state2.modified_) {
-      state2.modified_ = true;
-      if (state2.parent_) {
-        markChanged(state2.parent_);
+  function markChanged(state) {
+    if (!state.modified_) {
+      state.modified_ = true;
+      if (state.parent_) {
+        markChanged(state.parent_);
       }
     }
   }
-  function prepareCopy(state2) {
-    if (!state2.copy_) {
-      state2.copy_ = shallowCopy(
-        state2.base_,
-        state2.scope_.immer_.useStrictShallowCopy_
+  function prepareCopy(state) {
+    if (!state.copy_) {
+      state.copy_ = shallowCopy(
+        state.base_,
+        state.scope_.immer_.useStrictShallowCopy_
       );
     }
   }
@@ -1699,7 +1919,7 @@
       };
       this.produceWithPatches = (base, recipe) => {
         if (typeof base === "function") {
-          return (state2, ...args) => this.produceWithPatches(state2, (draft) => base(draft, ...args));
+          return (state, ...args) => this.produceWithPatches(state, (draft) => base(draft, ...args));
         }
         let patches, inversePatches;
         const result = this.produce(base, recipe, (p, ip) => {
@@ -1727,10 +1947,10 @@
       return proxy;
     }
     finishDraft(draft, patchListener) {
-      const state2 = draft && draft[DRAFT_STATE];
-      if (!state2 || !state2.isManual_)
+      const state = draft && draft[DRAFT_STATE];
+      if (!state || !state.isManual_)
         die(9);
-      const { scope_: scope } = state2;
+      const { scope_: scope } = state;
       usePatchesInScope(scope, patchListener);
       return processResult(void 0, scope);
     }
@@ -1798,15 +2018,15 @@
   function currentImpl(value) {
     if (!isDraftable(value) || isFrozen(value))
       return value;
-    const state2 = value[DRAFT_STATE];
+    const state = value[DRAFT_STATE];
     let copy;
     let strict = true;
-    if (state2) {
-      if (!state2.modified_)
-        return state2.base_;
-      state2.finalized_ = true;
-      copy = shallowCopy(value, state2.scope_.immer_.useStrictShallowCopy_);
-      strict = state2.scope_.immer_.shouldUseStrictIteration();
+    if (state) {
+      if (!state.modified_)
+        return state.base_;
+      state.finalized_ = true;
+      copy = shallowCopy(value, state.scope_.immer_.useStrictShallowCopy_);
+      strict = state.scope_.immer_.shouldUseStrictIteration();
     } else {
       copy = shallowCopy(value, true);
     }
@@ -1817,8 +2037,8 @@
       },
       strict
     );
-    if (state2) {
-      state2.finalized_ = false;
+    if (state) {
+      state.finalized_ = false;
     }
     return copy;
   }
@@ -1839,30 +2059,30 @@
     const REPLACE = "replace";
     const ADD = "add";
     const REMOVE = "remove";
-    function generatePatches_(state2, basePath, patches, inversePatches) {
-      switch (state2.type_) {
+    function generatePatches_(state, basePath, patches, inversePatches) {
+      switch (state.type_) {
         case 0:
         case 2:
           return generatePatchesFromAssigned(
-            state2,
+            state,
             basePath,
             patches,
             inversePatches
           );
         case 1:
-          return generateArrayPatches(state2, basePath, patches, inversePatches);
+          return generateArrayPatches(state, basePath, patches, inversePatches);
         case 3:
           return generateSetPatches(
-            state2,
+            state,
             basePath,
             patches,
             inversePatches
           );
       }
     }
-    function generateArrayPatches(state2, basePath, patches, inversePatches) {
-      let { base_, assigned_ } = state2;
-      let copy_ = state2.copy_;
+    function generateArrayPatches(state, basePath, patches, inversePatches) {
+      let { base_, assigned_ } = state;
+      let copy_ = state.copy_;
       if (copy_.length < base_.length) {
         ;
         [base_, copy_] = [copy_, base_];
@@ -1903,9 +2123,9 @@
         });
       }
     }
-    function generatePatchesFromAssigned(state2, basePath, patches, inversePatches) {
-      const { base_, copy_ } = state2;
-      each(state2.assigned_, (key, assignedValue) => {
+    function generatePatchesFromAssigned(state, basePath, patches, inversePatches) {
+      const { base_, copy_ } = state;
+      each(state.assigned_, (key, assignedValue) => {
         const origValue = get(base_, key);
         const value = get(copy_, key);
         const op = !assignedValue ? REMOVE : has(base_, key) ? REPLACE : ADD;
@@ -1918,8 +2138,8 @@
         );
       });
     }
-    function generateSetPatches(state2, basePath, patches, inversePatches) {
-      let { base_, copy_ } = state2;
+    function generateSetPatches(state, basePath, patches, inversePatches) {
+      let { base_, copy_ } = state;
       let i = 0;
       base_.forEach((value) => {
         if (!copy_.has(value)) {
@@ -2098,14 +2318,14 @@
     getItems(filter) {
       return __awaiter7(this, void 0, void 0, function* () {
         if (Array.isArray(filter)) {
-          const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ITEMS", { ids: filter });
-          return items2;
+          const { items } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ITEMS", { ids: filter });
+          return items;
         } else if (filter) {
-          const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ALL_ITEMS", {});
-          return items2.filter(filter);
+          const { items } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ALL_ITEMS", {});
+          return items.filter(filter);
         } else {
-          const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ALL_ITEMS", {});
-          return items2;
+          const { items } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ALL_ITEMS", {});
+          return items;
         }
       });
     }
@@ -2114,13 +2334,13 @@
     }
     updateItems(filterOrItems, update) {
       return __awaiter7(this, void 0, void 0, function* () {
-        let items2;
+        let items;
         if (this.isItemArray(filterOrItems)) {
-          items2 = filterOrItems;
+          items = filterOrItems;
         } else {
-          items2 = yield this.getItems(filterOrItems);
+          items = yield this.getItems(filterOrItems);
         }
-        const [nextState, patches] = produceWithPatches(items2, update);
+        const [nextState, patches] = produceWithPatches(items, update);
         const nextUpdates = nextState.map((item) => ({
           id: item.id,
           type: item.type
@@ -2143,10 +2363,10 @@
         });
       });
     }
-    addItems(items2) {
+    addItems(items) {
       return __awaiter7(this, void 0, void 0, function* () {
         yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_ADD_ITEMS", {
-          items: items2
+          items
         });
       });
     }
@@ -2159,8 +2379,8 @@
     }
     getItemAttachments(ids) {
       return __awaiter7(this, void 0, void 0, function* () {
-        const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ITEM_ATTACHMENTS", { ids });
-        return items2;
+        const { items } = yield this.messageBus.sendAsync("OBR_SCENE_ITEMS_GET_ITEM_ATTACHMENTS", { ids });
+        return items;
       });
     }
     getItemBounds(ids) {
@@ -2219,14 +2439,14 @@
     getItems(filter) {
       return __awaiter8(this, void 0, void 0, function* () {
         if (Array.isArray(filter)) {
-          const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ITEMS", { ids: filter });
-          return items2;
+          const { items } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ITEMS", { ids: filter });
+          return items;
         } else if (filter) {
-          const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ALL_ITEMS", {});
-          return items2.filter(filter);
+          const { items } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ALL_ITEMS", {});
+          return items.filter(filter);
         } else {
-          const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ALL_ITEMS", {});
-          return items2;
+          const { items } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ALL_ITEMS", {});
+          return items;
         }
       });
     }
@@ -2235,13 +2455,13 @@
     }
     updateItems(filterOrItems, update, fastUpdate) {
       return __awaiter8(this, void 0, void 0, function* () {
-        let items2;
+        let items;
         if (this.isItemArray(filterOrItems)) {
-          items2 = filterOrItems;
+          items = filterOrItems;
         } else {
-          items2 = yield this.getItems(filterOrItems);
+          items = yield this.getItems(filterOrItems);
         }
-        const [nextState, patches] = produceWithPatches(items2, update);
+        const [nextState, patches] = produceWithPatches(items, update);
         const nextUpdates = nextState.map((item) => ({
           id: item.id,
           type: item.type
@@ -2265,10 +2485,10 @@
         });
       });
     }
-    addItems(items2) {
+    addItems(items) {
       return __awaiter8(this, void 0, void 0, function* () {
         yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_ADD_ITEMS", {
-          items: items2
+          items
         });
       });
     }
@@ -2281,8 +2501,8 @@
     }
     getItemAttachments(ids) {
       return __awaiter8(this, void 0, void 0, function* () {
-        const { items: items2 } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ITEM_ATTACHMENTS", { ids });
-        return items2;
+        const { items } = yield this.messageBus.sendAsync("OBR_SCENE_LOCAL_GET_ITEM_ATTACHMENTS", { ids });
+        return items;
       });
     }
     getItemBounds(ids) {
@@ -3762,291 +3982,6 @@
   }
   var lib_default = OBR;
 
-  // src/shared/encounter.ts
-  function summarize(creatures) {
-    return creatures.map((c) => c.count > 1 ? `${c.name} \xD7${c.count}` : c.name).join(", ");
-  }
-
-  // src/shared/names.ts
-  function matchKey(name) {
-    return name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
-  }
-  function stripTokenSuffix(name) {
-    return name.trim().replace(/\s+(?:#?\d+|\(\d+\)|[A-Z]\d*)$/, "").trim();
-  }
-  function nameCandidates(token) {
-    const out = [];
-    for (const raw of [token.label, token.name]) {
-      const s = (raw ?? "").trim();
-      if (!s) continue;
-      out.push(s);
-      const stripped = stripTokenSuffix(s);
-      if (stripped && stripped !== s) out.push(stripped);
-    }
-    return [...new Set(out)];
-  }
-
-  // src/shared/search.ts
-  var words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  var BestiarySearch = class {
-    constructor(entries2) {
-      __publicField(this, "items");
-      this.items = entries2.map((entry) => ({ entry, key: matchKey(entry.name), words: words(entry.name) })).sort((a, b) => a.entry.name.localeCompare(b.entry.name));
-    }
-    get size() {
-      return this.items.length;
-    }
-    /** Exact match on the loose key ("Kuo Toa" finds "Kuo-Toa"). */
-    find(name) {
-      const key = matchKey(name);
-      return this.items.find((i) => i.key === key)?.entry ?? null;
-    }
-    search(query, limit = 8) {
-      const q = matchKey(query);
-      if (!q) return this.items.slice(0, limit).map((i) => i.entry);
-      const qWords = words(query);
-      const scored = [];
-      for (const item of this.items) {
-        let score;
-        if (item.key === q) score = 0;
-        else if (item.key.startsWith(q)) score = 1;
-        else if (qWords.length && qWords.every((w) => item.words.some((nw) => nw.startsWith(w)))) score = 2;
-        else if (item.key.includes(q)) score = 3;
-        else if (isSubsequence(q, item.key)) score = 4;
-        else continue;
-        scored.push({ item, score });
-      }
-      scored.sort(
-        (a, b) => a.score - b.score || a.item.entry.name.length - b.item.entry.name.length || a.item.entry.name.localeCompare(b.item.entry.name)
-      );
-      return scored.slice(0, limit).map((s) => s.item.entry);
-    }
-  };
-  function isSubsequence(needle, hay) {
-    let i = 0;
-    for (let j = 0; j < hay.length && i < needle.length; j++) if (hay[j] === needle[i]) i++;
-    return i === needle.length;
-  }
-
-  // src/extension/assets.ts
-  function describeError(err) {
-    if (err instanceof Error) return err.message;
-    if (typeof err === "string") return err;
-    const message = err?.message ?? err?.error;
-    if (typeof message === "string") return message;
-    try {
-      return JSON.stringify(err) ?? String(err);
-    } catch {
-      return String(err);
-    }
-  }
-  var plainText = (text) => text?.plainText ?? "";
-  function toArt(d) {
-    return {
-      name: d.name,
-      image: { url: d.image.url, mime: d.image.mime, width: d.image.width, height: d.image.height },
-      grid: { dpi: d.grid.dpi, offset: { x: d.grid.offset.x, y: d.grid.offset.y } },
-      scale: { x: d.scale.x, y: d.scale.y },
-      rotation: d.rotation,
-      text: d.text,
-      textItemType: d.textItemType,
-      description: d.description
-    };
-  }
-  function artFromItem(item) {
-    return toArt({ ...item, type: "CHARACTER" });
-  }
-  async function pickImages(search, multiple = true, prompt) {
-    let note = null;
-    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
-    try {
-      return await pickImagesInner(search, multiple);
-    } finally {
-      if (note) await lib_default.notification.close(note).catch(() => void 0);
-    }
-  }
-  async function pickImagesInner(search, multiple) {
-    const attempts = [
-      () => lib_default.assets.downloadImages(multiple, search || void 0, "CHARACTER"),
-      () => lib_default.assets.downloadImages(multiple),
-      () => lib_default.assets.downloadImages()
-    ];
-    let error = "";
-    for (const attempt of attempts) {
-      try {
-        return { picks: await attempt() ?? [] };
-      } catch (err) {
-        error = describeError(err);
-        console.warn("[obsidian-bestiary] asset picker failed:", err);
-      }
-    }
-    return { picks: [], error };
-  }
-  async function tokenSize(art) {
-    const dpi = await lib_default.scene.grid.getDpi();
-    return art.image.width / art.grid.dpi * dpi * Math.abs(art.scale.x);
-  }
-  async function viewCentre() {
-    const [w, h] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
-    return lib_default.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
-  }
-  function buildToken(art, position, metadata, visible = true) {
-    let b = buildImage(art.image, art.grid).name(art.name).scale(art.scale).rotation(art.rotation).layer("CHARACTER").position(position).visible(visible).metadata(metadata);
-    if (art.text) b = b.text(art.text);
-    if (art.textItemType) b = b.textItemType(art.textItemType);
-    if (art.description) b = b.description(art.description);
-    return b.build();
-  }
-
-  // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [] };
-  var monsterId = (creature) => `m:${matchKey(creature)}`;
-  var tokenEntryId = (tokenId) => `t:${tokenId}`;
-  var pcId = (name) => `p:${matchKey(name)}`;
-  function monsterName(creature, n, siblings) {
-    return siblings > 1 && n ? `${creature} ${n}` : creature;
-  }
-  function nextNumbers(used, count) {
-    const taken = new Set(used);
-    const out = [];
-    for (let n = 1; out.length < count; n++) if (!taken.has(n)) out.push(n);
-    return out;
-  }
-  function buildEntries(monsters, pcTokens, state2) {
-    const byId = /* @__PURE__ */ new Map();
-    const held = new Set(state2.held);
-    const initOf = (...ids) => {
-      for (const id of ids) if (typeof state2.init[id] === "number") return state2.init[id];
-      return null;
-    };
-    const make = (id, kind, name, mod, group = id) => ({
-      id,
-      kind,
-      name,
-      group,
-      mod,
-      // Monsters fall back to their group's roll (how 0.2.0 stored it).
-      init: initOf(id, group),
-      held: held.has(id) || held.has(group),
-      tie: typeof state2.tiebreak?.[id] === "number" ? state2.tiebreak[id] : void 0,
-      tokens: []
-    });
-    const siblings = /* @__PURE__ */ new Map();
-    for (const t of monsters) siblings.set(monsterId(t.creature), (siblings.get(monsterId(t.creature)) ?? 0) + 1);
-    for (const t of monsters) {
-      const group = monsterId(t.creature);
-      const id = tokenEntryId(t.id);
-      const entry = make(id, "monster", monsterName(t.creature, t.n, siblings.get(group)), t.mod, group);
-      entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
-      entry.shown = t.shown;
-      byId.set(id, entry);
-    }
-    for (const t of pcTokens) {
-      const id = pcId(t.pc);
-      const entry = byId.get(id) ?? make(id, "pc", t.pc, 0);
-      entry.tokens.push({ id: t.id, visible: t.visible });
-      byId.set(id, entry);
-    }
-    return [...byId.values()].sort(compareEntries);
-  }
-  function compareEntries(a, b) {
-    if (a.init === null || b.init === null) {
-      if (a.init !== b.init) return a.init === null ? 1 : -1;
-    } else if (a.init !== b.init) return b.init - a.init;
-    if (a.init !== null && (a.tie !== void 0 || b.tie !== void 0)) {
-      if (a.tie === void 0) return 1;
-      if (b.tie === void 0) return -1;
-      if (a.tie !== b.tie) return a.tie - b.tie;
-    }
-    if (a.kind !== b.kind) return a.kind === "monster" ? -1 : 1;
-    if (a.mod !== b.mod) return b.mod - a.mod;
-    return a.name.localeCompare(b.name, void 0, { numeric: true });
-  }
-  function moveInTie(entries2, state2, id, dir) {
-    const me = entries2.find((e) => e.id === id);
-    if (!me || me.init === null) return null;
-    const tied = entries2.filter((e) => e.init === me.init);
-    const i = tied.findIndex((e) => e.id === id);
-    const j = i + dir;
-    if (j < 0 || j >= tied.length) return null;
-    const order2 = tied.map((e) => e.id);
-    [order2[i], order2[j]] = [order2[j], order2[i]];
-    const tiebreak = { ...state2.tiebreak ?? {} };
-    order2.forEach((tid, k) => tiebreak[tid] = k);
-    return tiebreak;
-  }
-  function tiedWith(entries2, index, dir) {
-    const me = entries2[index];
-    const other = entries2[index + dir];
-    return !!me && !!other && me.init !== null && me.init === other.init;
-  }
-  function acting(entries2) {
-    return entries2.filter((e) => e.init !== null && !e.held);
-  }
-  function step(entries2, state2, dir) {
-    const order2 = acting(entries2);
-    if (!order2.length) return { turn: null, round: state2.round };
-    if (state2.round === 0 || state2.turn === null) return { turn: order2[0].id, round: Math.max(1, state2.round) };
-    let idx = order2.findIndex((e) => e.id === state2.turn);
-    if (idx === -1) {
-      const all = entries2.findIndex((e) => e.id === state2.turn);
-      const after = all === -1 ? -1 : order2.findIndex((e) => entries2.indexOf(e) > all);
-      if (dir === 1) {
-        if (after === -1) return { turn: order2[0].id, round: state2.round + 1 };
-        return { turn: order2[after].id, round: state2.round };
-      }
-      idx = after === -1 ? order2.length : after;
-    }
-    let next = idx + dir;
-    let round = state2.round;
-    if (next >= order2.length) {
-      next = 0;
-      round++;
-    } else if (next < 0) {
-      next = order2.length - 1;
-      round = Math.max(1, round - 1);
-    }
-    return { turn: order2[next].id, round };
-  }
-  function rollMissing(entries2, init, d20) {
-    const next = { ...init };
-    const groupRoll = /* @__PURE__ */ new Map();
-    for (const e of entries2) if (e.kind === "monster" && e.init !== null && !groupRoll.has(e.group)) groupRoll.set(e.group, e.init);
-    for (const e of entries2) {
-      if (e.kind !== "monster" || e.init !== null) continue;
-      if (!groupRoll.has(e.group)) groupRoll.set(e.group, d20() + e.mod);
-      next[e.id] = groupRoll.get(e.group);
-    }
-    return next;
-  }
-  function publicOrder(entries2, state2) {
-    return {
-      round: state2.round,
-      entries: acting(entries2).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state2.turn }))
-    };
-  }
-  function rollD20(random = Math.random) {
-    return 1 + Math.floor(random() * 20);
-  }
-  function rerollMonsters(entries2, state2, d20) {
-    const monsterIds = new Set(entries2.filter((e) => e.kind === "monster").flatMap((e) => [e.id, e.group]));
-    const keep = (rec) => Object.fromEntries(Object.entries(rec).filter(([id]) => !monsterIds.has(id)));
-    const cleared = entries2.map((e) => e.kind === "monster" ? { ...e, init: null } : e);
-    return { init: rollMissing(cleared, keep(state2.init), d20), tiebreak: keep(state2.tiebreak ?? {}) };
-  }
-
-  // src/shared/tokensize.ts
-  function footprint(art) {
-    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
-  }
-  function fitToSquares(art, squares) {
-    const have = footprint(art);
-    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
-    const factor = squares / have;
-    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
-  }
-  var sitsOnCorners = (squares) => squares % 2 === 0;
-
   // src/shared/protocol.ts
   var DEFAULT_PORT = 27190;
 
@@ -4089,10 +4024,10 @@
   }
   var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var labelOf = (item) => isImage(item) ? item.text?.plainText ?? "" : "";
-  function combatTokens(items2) {
+  function combatTokens(items) {
     const monsters = [];
     const pcs = [];
-    for (const item of items2) {
+    for (const item of items) {
       const c = readCreature(item.metadata);
       if (c) {
         monsters.push({ id: item.id, creature: c.name, n: c.n, mod: c.init, hp: c.hp, maxHp: c.maxHp, visible: item.visible, shown: labelOf(item) });
@@ -4103,9 +4038,9 @@
     }
     return { monsters, pcs };
   }
-  function usedNumbers(items2, creature, except = /* @__PURE__ */ new Set()) {
+  function usedNumbers(items, creature, except = /* @__PURE__ */ new Set()) {
     const out = [];
-    for (const item of items2) {
+    for (const item of items) {
       if (except.has(item.id)) continue;
       const c = readCreature(item.metadata);
       if (c && c.name === creature && c.n) out.push(c.n);
@@ -4205,102 +4140,169 @@
     } catch {
     }
   }
-  function openChannel(onMessage) {
+  function openChannel(onMessage2) {
     const channel2 = new BroadcastChannel("obsidian-bestiary");
-    channel2.onmessage = (e) => onMessage(e.data);
+    channel2.onmessage = (e) => onMessage2(e.data);
     return {
       post: (msg) => channel2.postMessage(msg),
       close: () => channel2.close()
     };
   }
 
-  // src/extension/insert.ts
-  async function insertCreatures(specs, opts) {
-    const result = { placed: [], skipped: [], ids: [] };
-    const items2 = await lib_default.scene.items.getItems();
-    const art = { ...opts.art };
-    const learned = {};
-    const rows = specs.filter((s) => s.count > 0).map((s) => {
-      const entry = opts.search?.find(s.name) ?? null;
-      return { spec: s, entry, key: entry?.name ?? s.name };
-    });
-    for (const item of items2) {
-      const c = readCreature(item.metadata);
-      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
-    }
-    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    for (const [i, key] of toPick.entries()) {
-      if (art[key] || result.pickerError !== void 0) continue;
-      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
-      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
-      if (error) result.pickerError = error;
-      else if (picks[0]) {
-        learned[key] = art[key] = toArt(picks[0]);
-      }
-    }
-    if (Object.keys(learned).length) opts.saveArt(learned);
-    const placeable = rows.filter((r) => art[r.key]);
-    result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    if (!placeable.length) return result;
-    const dpi = await lib_default.scene.grid.getDpi();
-    const centre = await viewCentre();
-    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
-    const rowHeights = sizes.map((s) => Math.max(dpi, s));
-    const total = rowHeights.reduce((a, b) => a + b, 0);
-    let y = centre.y - total / 2;
-    const tokens = [];
-    const linkedIds = [];
-    for (const [i, { spec, entry, key }] of placeable.entries()) {
-      const spacing = rowHeights[i];
-      const rowY = y + spacing / 2;
-      y += spacing;
-      const numbers = entry ? nextNumbers(usedNumbers(items2, entry.name), spec.count) : [];
-      for (let k = 0; k < spec.count; k++) {
-        const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-        const corners = sitsOnCorners(entry?.size ?? 1);
-        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
-        let metadata = {};
-        if (entry) {
-          const base = creatureFromEntry(entry);
-          const maxHp = spec.hp ?? base.maxHp;
-          const creature = {
-            ...base,
-            hp: maxHp,
-            maxHp,
-            ac: spec.ac ?? base.ac,
-            init: spec.mod ?? base.init,
-            n: numbers[k]
-          };
-          metadata = { [TOKEN_KEY]: clean(creature) };
-        }
-        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
-        if (entry) linkedIds.push(token.id);
-        tokens.push(token);
-      }
-      result.placed.push({ name: key, count: spec.count, linked: !!entry });
-    }
-    await lib_default.scene.items.addItems(tokens);
-    result.ids = tokens.map((t) => t.id);
-    if (opts.hidden && linkedIds.length) {
-      const combat = readCombat(await lib_default.scene.getMetadata());
-      const ids = linkedIds.map(tokenEntryId);
-      await lib_default.scene.setMetadata({
-        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
-      });
-    }
-    return result;
+  // src/extension/panel/bus.ts
+  var handler = () => void 0;
+  var onMessage = (fn) => handler = fn;
+  var channel = openChannel((msg) => handler(msg));
+
+  // src/shared/hp.ts
+  function parseHpInput(input) {
+    const s = input.trim().toLowerCase().replace(/\s+/g, "");
+    if (!s) return null;
+    let m = /^(?:max|m)=?(\d+)$/.exec(s);
+    if (m) return { kind: "max", amount: Number(m[1]) };
+    m = /^=(-?\d+)$/.exec(s);
+    if (m) return { kind: "set", amount: Number(m[1]) };
+    m = /^\+(\d+)$/.exec(s);
+    if (m) return { kind: "heal", amount: Number(m[1]) };
+    m = /^-?(\d+)$/.exec(s);
+    if (m) return { kind: "damage", amount: Number(m[1]) };
+    return null;
   }
-  function describeInsert(r, hidden) {
-    const parts = [];
-    const linked = r.placed.filter((p) => p.linked);
-    const unlinked = r.placed.filter((p) => !p.linked);
-    const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
-    if (linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
-    if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
-    if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
-    else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
-    return parts.length ? `${parts.join("; ")}.` : "Nothing to add.";
+  function applyHp(state, op) {
+    switch (op.kind) {
+      case "damage":
+        return { ...state, hp: state.hp - op.amount };
+      case "heal":
+        return { ...state, hp: Math.min(state.maxHp, Math.max(state.hp, 0) + op.amount) };
+      case "set":
+        return { ...state, hp: op.amount };
+      case "max": {
+        const taken = state.maxHp - state.hp;
+        const maxHp = Math.max(1, op.amount);
+        return { hp: maxHp - taken, maxHp };
+      }
+    }
+  }
+  function hpBand(state) {
+    if (state.hp <= 0) return "down";
+    if (state.hp <= state.maxHp / 2) return "bloodied";
+    return "healthy";
+  }
+
+  // src/extension/panel/store.ts
+  var root = document.getElementById("app");
+  var ui = {
+    role: "PLAYER",
+    status: null,
+    parties: loadParties(),
+    partyError: "",
+    state: { ...EMPTY_COMBAT },
+    sceneState: { ...EMPTY_COMBAT },
+    theatre: { ...EMPTY_THEATRE },
+    theatreOrder: null,
+    editingName: null,
+    confirmClear: false,
+    confirmBin: null,
+    items: [],
+    order: null,
+    formOpen: null,
+    formDraft: null,
+    savingParty: null,
+    confirmEnd: false,
+    lastPartyApplied: false,
+    editingHp: null,
+    partyNotice: "",
+    inserting: false,
+    encounters: loadEncounters(),
+    encounterId: null,
+    encounterNotice: "",
+    insertingEncounter: false,
+    confirmRemove: false,
+    hpError: "",
+    connOpen: false
+  };
+  var renderer = () => void 0;
+  var setRenderer = (fn) => renderer = fn;
+  var render = () => renderer();
+  var entries = () => {
+    const { monsters, pcs } = ui.theatre.active ? theatreTokens(ui.theatre) : combatTokens(ui.items);
+    return buildEntries(monsters, pcs, ui.state);
+  };
+  var combatantOf = (entry) => ui.theatre.combatants.find((c) => c.id === entry.tokens[0]?.id);
+  var findParty = (name) => ui.parties?.parties.find((p) => p.name === name);
+  function selectedMembers() {
+    const out = new Set(ui.state.party ? getUnticked(ui.state.party) : []);
+    return ui.state.members.filter((m) => !out.has(m));
+  }
+
+  // src/extension/assets.ts
+  function describeError(err) {
+    if (err instanceof Error) return err.message;
+    if (typeof err === "string") return err;
+    const message = err?.message ?? err?.error;
+    if (typeof message === "string") return message;
+    try {
+      return JSON.stringify(err) ?? String(err);
+    } catch {
+      return String(err);
+    }
+  }
+  var plainText = (text) => text?.plainText ?? "";
+  function toArt(d) {
+    return {
+      name: d.name,
+      image: { url: d.image.url, mime: d.image.mime, width: d.image.width, height: d.image.height },
+      grid: { dpi: d.grid.dpi, offset: { x: d.grid.offset.x, y: d.grid.offset.y } },
+      scale: { x: d.scale.x, y: d.scale.y },
+      rotation: d.rotation,
+      text: d.text,
+      textItemType: d.textItemType,
+      description: d.description
+    };
+  }
+  function artFromItem(item) {
+    return toArt({ ...item, type: "CHARACTER" });
+  }
+  async function pickImages(search, multiple = true, prompt) {
+    let note = null;
+    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
+    try {
+      return await pickImagesInner(search, multiple);
+    } finally {
+      if (note) await lib_default.notification.close(note).catch(() => void 0);
+    }
+  }
+  async function pickImagesInner(search, multiple) {
+    const attempts = [
+      () => lib_default.assets.downloadImages(multiple, search || void 0, "CHARACTER"),
+      () => lib_default.assets.downloadImages(multiple),
+      () => lib_default.assets.downloadImages()
+    ];
+    let error = "";
+    for (const attempt of attempts) {
+      try {
+        return { picks: await attempt() ?? [] };
+      } catch (err) {
+        error = describeError(err);
+        console.warn("[obsidian-bestiary] asset picker failed:", err);
+      }
+    }
+    return { picks: [], error };
+  }
+  async function tokenSize(art) {
+    const dpi = await lib_default.scene.grid.getDpi();
+    return art.image.width / art.grid.dpi * dpi * Math.abs(art.scale.x);
+  }
+  async function viewCentre() {
+    const [w, h] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
+    return lib_default.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
+  }
+  function buildToken(art, position, metadata, visible = true) {
+    let b = buildImage(art.image, art.grid).name(art.name).scale(art.scale).rotation(art.rotation).layer("CHARACTER").position(position).visible(visible).metadata(metadata);
+    if (art.text) b = b.text(art.text);
+    if (art.textItemType) b = b.textItemType(art.textItemType);
+    if (art.description) b = b.description(art.description);
+    return b.build();
   }
 
   // src/shared/party.ts
@@ -4332,272 +4334,17 @@
     return Array.from({ length: count }, (_, i) => ({ x: center.x + (i - (count - 1) / 2) * spacing, y: center.y }));
   }
 
-  // src/shared/hp.ts
-  function parseHpInput(input) {
-    const s = input.trim().toLowerCase().replace(/\s+/g, "");
-    if (!s) return null;
-    let m = /^(?:max|m)=?(\d+)$/.exec(s);
-    if (m) return { kind: "max", amount: Number(m[1]) };
-    m = /^=(-?\d+)$/.exec(s);
-    if (m) return { kind: "set", amount: Number(m[1]) };
-    m = /^\+(\d+)$/.exec(s);
-    if (m) return { kind: "heal", amount: Number(m[1]) };
-    m = /^-?(\d+)$/.exec(s);
-    if (m) return { kind: "damage", amount: Number(m[1]) };
-    return null;
-  }
-  function applyHp(state2, op) {
-    switch (op.kind) {
-      case "damage":
-        return { ...state2, hp: state2.hp - op.amount };
-      case "heal":
-        return { ...state2, hp: Math.min(state2.maxHp, Math.max(state2.hp, 0) + op.amount) };
-      case "set":
-        return { ...state2, hp: op.amount };
-      case "max": {
-        const taken = state2.maxHp - state2.hp;
-        const maxHp = Math.max(1, op.amount);
-        return { hp: maxHp - taken, maxHp };
-      }
-    }
-  }
-  function hpBand(state2) {
-    if (state2.hp <= 0) return "down";
-    if (state2.hp <= state2.maxHp / 2) return "bloodied";
-    return "healthy";
-  }
-
-  // src/shared/theatre.ts
-  var EMPTY_THEATRE = { active: false, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
-  function readTheatre(raw) {
-    const t = raw && typeof raw === "object" ? raw : {};
-    return {
-      active: t.active === true,
-      seq: typeof t.seq === "number" ? t.seq : 0,
-      combatants: Array.isArray(t.combatants) ? t.combatants : [],
-      pcs: Array.isArray(t.pcs) ? t.pcs : [],
-      combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
-    };
-  }
-  function addCombatants(t, creature, count) {
-    const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
-    const numbers = nextNumbers(used, count);
-    const added = numbers.map((n, i) => {
-      const seq = t.seq + i + 1;
-      const c = { id: `c${seq}`, creature: creature.name, n, display: `Creature ${seq}`, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
-      if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
-      return c;
-    });
-    return { ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] };
-  }
-  function addPcs(t, names) {
-    const have = new Set(t.pcs.map(matchKey));
-    const fresh = names.filter((n) => {
-      const key = matchKey(n);
-      if (!key || have.has(key)) return false;
-      have.add(key);
-      return true;
-    });
-    return fresh.length ? { ...t, pcs: [...t.pcs, ...fresh] } : t;
-  }
-  function removeEntry(t, entryId, entries2) {
-    const combat = { ...t.combat };
-    if (combat.turn === entryId) {
-      const order2 = acting(entries2);
-      const at = order2.findIndex((e) => e.id === entryId);
-      combat.turn = at > 0 ? order2[at - 1].id : null;
-    }
-    const without = (rec) => Object.fromEntries(Object.entries(rec ?? {}).filter(([id]) => id !== entryId));
-    combat.init = without(combat.init);
-    combat.tiebreak = without(combat.tiebreak);
-    combat.held = combat.held.filter((id) => id !== entryId);
-    return {
-      ...t,
-      combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),
-      pcs: t.pcs.filter((n) => pcId(n) !== entryId),
-      combat
-    };
-  }
-  function updateCombatant(t, entryId, change) {
-    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...change } : c) };
-  }
-  function clearTheatre(t) {
-    return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
-  }
-  function theatreTokens(t) {
-    return {
-      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
-      pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
-    };
-  }
-
-  // src/extension/theme.ts
-  function apply(theme) {
-    const root2 = document.documentElement;
-    root2.dataset.theme = theme.mode === "LIGHT" ? "light" : "dark";
-    root2.style.setProperty("--obr-text", theme.text.primary);
-    root2.style.setProperty("--obr-text-2", theme.text.secondary);
-    root2.style.setProperty("--obr-primary", theme.primary.main);
-    root2.style.setProperty("--obr-paper", theme.background.paper);
-  }
-  async function followTheme() {
-    try {
-      apply(await lib_default.theme.getTheme());
-      lib_default.theme.onChange(apply);
-    } catch {
-    }
-  }
-
-  // src/extension/popover.ts
-  var root = document.getElementById("app");
-  var role = "PLAYER";
-  var status = null;
-  var parties = loadParties();
-  var partyError = "";
-  var state = { ...EMPTY_COMBAT };
-  var sceneState = { ...EMPTY_COMBAT };
-  var theatre = { ...EMPTY_THEATRE };
-  var theatreOrder = null;
-  var editingName = null;
-  var confirmClear = false;
-  var confirmBin = null;
-  var items = [];
-  var order = null;
-  var formOpen = null;
-  var formDraft = null;
-  var savingParty = null;
-  var confirmEnd = false;
-  var lastPartyApplied = false;
-  var editingHp = null;
-  var partyNotice = "";
-  var inserting = false;
-  var encounters = loadEncounters();
-  var encounterId = null;
-  var encounterNotice = "";
-  var insertingEncounter = false;
-  var confirmRemove = false;
-  var hpError = "";
-  var connOpen = false;
-  var ICON = {
-    eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
-    eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
-    up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
-    down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
-    trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
-    skull: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.4 3 5.6V20h10v-3.4c1.8-1.2 3-3 3-5.6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><path d="M10 20v-2.5M14 20v-2.5"/></svg>`,
-    pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
-    dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
-  };
-  var channel = openChannel((msg) => {
-    if (msg.type === "status") {
-      status = msg.status;
-      render();
-    } else if (msg.type === "encounters") {
-      encounters = msg.payload;
-      if (msg.error) encounterNotice = msg.error;
-      render();
-    } else if (msg.type === "parties") {
-      parties = msg.parties;
-      partyError = msg.error ?? "";
-      if (msg.error && !formOpen) partyNotice = msg.error;
-      if (savingParty) {
-        const saved = savingParty;
-        savingParty = null;
-        if (!msg.error) {
-          formOpen = null;
-          formDraft = null;
-          setLastParty(saved.name);
-          lastPartyApplied = false;
-          void save({ party: saved.name, members: saved.members });
-        }
-      }
-      void syncPartyMembers();
-      render();
-    }
-  });
-  var entries = () => {
-    const { monsters, pcs } = theatre.active ? theatreTokens(theatre) : combatTokens(items);
-    return buildEntries(monsters, pcs, state);
-  };
-  async function save(next) {
-    state = { ...state, ...next };
-    if (theatre.active) {
-      theatre = { ...theatre, combat: state };
-      await writeTheatre();
-    } else {
-      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean(state) });
-    }
-    render();
-  }
-  async function writeTheatre() {
-    const order2 = publicOrder(entries(), theatre.combat);
-    await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(theatre), [THEATRE_ORDER_KEY]: clean({ active: theatre.active, ...order2 }) });
-  }
-  async function changeTheatre(next) {
-    theatre = next;
-    state = next.combat;
-    await writeTheatre();
-    render();
-  }
-  async function setTheatre(on) {
-    theatre = { ...theatre, active: on };
-    state = on ? theatre.combat : sceneState;
-    lastPartyApplied = false;
-    await writeTheatre();
-    render();
-    await syncPartyMembers();
-  }
-  var combatantOf = (entry) => theatre.combatants.find((c) => c.id === entry.tokens[0]?.id);
-  function creatureNameOf(entry) {
-    if (theatre.active) return combatantOf(entry)?.creature ?? null;
-    const token = items.find((i) => i.id === entry.tokens[0]?.id);
-    return token ? readCreature(token.metadata)?.name ?? null : null;
-  }
-  var theatreSearch = null;
-  function searchBestiary(query) {
-    const index = loadIndex();
-    if (!index) return [];
-    if (theatreSearch?.version !== index.version) theatreSearch = { version: index.version, search: new BestiarySearch(index.creatures) };
-    return theatreSearch.search.search(query, 6);
-  }
-  function addToTheatre(entry, count) {
-    const known = loadIndex()?.creatures.find((c) => c.name === entry.name);
-    if (!known) return;
-    encounterNotice = "";
-    partyNotice = `Added ${count > 1 ? `${known.name} \xD7${count}` : known.name}.`;
-    void changeTheatre(addCombatants(theatre, creatureFromEntry(known), count));
-  }
-  function insertEncounterToTheatre(encounter) {
-    const index = loadIndex();
-    const search = index ? new BestiarySearch(index.creatures) : null;
-    let next = theatre;
-    const added = [];
-    const unknown = [];
-    for (const spec of encounter.creatures) {
-      const entry = search?.find(spec.name);
-      if (!entry) {
-        unknown.push(spec.name);
-        continue;
-      }
-      const base = creatureFromEntry(entry);
-      const maxHp = spec.hp ?? base.maxHp;
-      next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-      added.push(spec.count > 1 ? `${entry.name} \xD7${spec.count}` : entry.name);
-    }
-    encounterNotice = (added.length ? `Added ${added.join(", ")}.` : "Nothing added.") + (unknown.length ? ` Not in your bestiary: ${unknown.join(", ")}.` : "");
-    void changeTheatre(next);
-  }
-  var findParty = (name) => parties?.parties.find((p) => p.name === name);
+  // src/extension/panel/party.ts
   async function syncPartyMembers() {
-    if (role !== "GM") return;
-    if (state.party) {
-      const party = findParty(state.party);
-      if (party && JSON.stringify(party.members) !== JSON.stringify(state.members)) await save({ members: party.members });
+    if (ui.role !== "GM") return;
+    if (ui.state.party) {
+      const party = findParty(ui.state.party);
+      if (party && JSON.stringify(party.members) !== JSON.stringify(ui.state.members)) await save({ members: party.members });
       return;
     }
     const last = getLastParty();
-    if (!lastPartyApplied && last && findParty(last)) {
-      lastPartyApplied = true;
+    if (!ui.lastPartyApplied && last && findParty(last)) {
+      ui.lastPartyApplied = true;
       await choose(last);
     }
   }
@@ -4606,27 +4353,23 @@
     setLastParty(party ? party.name : null);
     await save({ party: party?.name ?? null, members: party?.members ?? [] });
   }
-  function selectedMembers() {
-    const out = new Set(state.party ? getUnticked(state.party) : []);
-    return state.members.filter((m) => !out.has(m));
-  }
   async function insertParty(repick) {
     const members = selectedMembers();
-    if (!members.length || inserting) return;
-    if (theatre.active) {
-      const next = addPcs(theatre, members);
-      const added = next.pcs.filter((p) => !theatre.pcs.includes(p));
-      partyNotice = added.length ? `Added ${added.join(", ")}.` : "They're all in the list already.";
+    if (!members.length || ui.inserting) return;
+    if (ui.theatre.active) {
+      const next = addPcs(ui.theatre, members);
+      const added = next.pcs.filter((p) => !ui.theatre.pcs.includes(p));
+      ui.partyNotice = added.length ? `Added ${added.join(", ")}.` : "They're all in the list already.";
       await changeTheatre(next);
       return;
     }
-    inserting = true;
-    partyNotice = "";
+    ui.inserting = true;
+    ui.partyNotice = "";
     try {
       const byKey = new Map(members.map((m) => [matchKey(m), m]));
       const present = /* @__PURE__ */ new Set();
       const toLink = [];
-      const art = { ...parties?.art ?? {} };
+      const art = { ...ui.parties?.art ?? {} };
       const saved = {};
       const learn = (m, item) => {
         if (!art[m] && isImage(item) && item.image?.url) saved[m] = art[m] = artFromItem(item);
@@ -4700,72 +4443,51 @@
           `Owlbear's token picker didn't open (${pickerError}). Drag ${missing.length ? missing.join(", ") : "the party"} onto the map from your library once and press Insert party again: it will remember them`
         );
       }
-      partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
+      ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
     } catch (err) {
-      partyNotice = `Couldn't insert the party: ${describeError(err)}`;
+      ui.partyNotice = `Couldn't insert the party: ${describeError(err)}`;
     } finally {
-      inserting = false;
+      ui.inserting = false;
       render();
     }
   }
-  function currentEncounter() {
-    const list = encounters?.encounters ?? [];
-    return list.find((e) => e.id === encounterId) ?? list[0];
-  }
-  async function insertEncounter() {
-    const encounter = currentEncounter();
-    if (!encounter || insertingEncounter) return;
-    if (theatre.active) {
-      insertEncounterToTheatre(encounter);
-      if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
-      return;
+
+  // src/extension/panel/combat.ts
+  async function save(next) {
+    ui.state = { ...ui.state, ...next };
+    if (ui.theatre.active) {
+      ui.theatre = { ...ui.theatre, combat: ui.state };
+      await writeTheatre();
+    } else {
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean(ui.state) });
     }
-    insertingEncounter = true;
-    encounterNotice = "";
     render();
-    try {
-      const index = loadIndex();
-      const result = await insertCreatures(encounter.creatures, {
-        search: index ? new BestiarySearch(index.creatures) : null,
-        art: encounters?.art ?? {},
-        saveArt: (art) => channel.post({ type: "save-creature-art", art }),
-        hidden: true
-      });
-      encounterNotice = describeInsert(result, true);
-      if (result.placed.length) encounterNotice += " They're held out of the turn order until you reveal them.";
-      state = readCombat(await lib_default.scene.getMetadata());
-      if (encounter.party && findParty(encounter.party) && state.party !== encounter.party) await choose(encounter.party);
-    } catch (err) {
-      encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
-    } finally {
-      insertingEncounter = false;
-      render();
-    }
   }
-  function encounterHtml() {
-    if (status?.state === "connected" && (status.protocol ?? 1) < 4) {
-      return `<div class="section">Encounters</div>
-      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`;
-    }
-    const list = encounters?.encounters ?? [];
-    if (!list.length) {
-      return `<div class="section">Encounters</div>
-      <p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
-      ${encounterNotice ? `<div class="notice">${esc(encounterNotice)}</div>` : ""}`;
-    }
-    const current2 = currentEncounter();
-    const needArt = current2.creatures.filter((c) => !encounters?.art[c.name]).map((c) => c.name);
-    return `<div class="section">Encounters</div>
-    <div class="bar">
-      <select id="encounter" aria-label="Encounter">${list.map((e) => `<option value="${esc(e.id)}" ${e.id === current2.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
-      <button id="insert-encounter" type="button" ${insertingEncounter ? "disabled" : ""} title="Put these monsters on the map, hidden">Insert</button>
-      <button id="remove-encounter" class="icon danger ${confirmRemove ? "confirm" : ""}" type="button" title="${confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${confirmRemove ? "Delete?" : ICON.trash}</button>
-    </div>
-    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>
-    ${encounterNotice ? `<div class="notice">${esc(encounterNotice)}</div>` : ""}`;
+  async function writeTheatre() {
+    const published = publicOrder(entries(), ui.theatre.combat);
+    await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean({ active: ui.theatre.active, ...published }) });
+  }
+  async function changeTheatre(next) {
+    ui.theatre = next;
+    ui.state = next.combat;
+    await writeTheatre();
+    render();
+  }
+  async function setTheatre(on) {
+    ui.theatre = { ...ui.theatre, active: on };
+    ui.state = on ? ui.theatre.combat : ui.sceneState;
+    ui.lastPartyApplied = false;
+    await writeTheatre();
+    render();
+    await syncPartyMembers();
+  }
+  function creatureNameOf(entry) {
+    if (ui.theatre.active) return combatantOf(entry)?.creature ?? null;
+    const token = ui.items.find((i) => i.id === entry.tokens[0]?.id);
+    return token ? readCreature(token.metadata)?.name ?? null : null;
   }
   async function selectTokens(entry) {
-    if (theatre.active) {
+    if (ui.theatre.active) {
       const name = entry ? creatureNameOf(entry) : null;
       if (name) channel.post({ type: "show", name });
       return;
@@ -4775,77 +4497,77 @@
   }
   async function move(dir) {
     const list = entries();
-    const next = step(list, state, dir);
+    const next = step(list, ui.state, dir);
     await save(next);
     await selectTokens(list.find((e) => e.id === next.turn));
   }
   async function rollMissing2() {
-    await save({ init: rollMissing(entries(), state.init, rollD20) });
+    await save({ init: rollMissing(entries(), ui.state.init, rollD20) });
   }
   async function rerollMonsters2() {
-    await save(rerollMonsters(entries(), state, rollD20));
+    await save(rerollMonsters(entries(), ui.state, rollD20));
   }
   async function migrateGroupKeys() {
-    if (role !== "GM") return;
+    if (ui.role !== "GM") return;
     const legacy = (id) => id.startsWith("m:");
-    if (!Object.keys(state.init).some(legacy) && !state.held.some(legacy)) return;
+    if (!Object.keys(ui.state.init).some(legacy) && !ui.state.held.some(legacy)) return;
     const init = {};
-    for (const [id, value] of Object.entries(state.init)) if (!legacy(id)) init[id] = value;
-    const held = state.held.filter((id) => !legacy(id));
+    for (const [id, value] of Object.entries(ui.state.init)) if (!legacy(id)) init[id] = value;
+    const held = ui.state.held.filter((id) => !legacy(id));
     for (const e of entries()) {
       if (e.kind !== "monster") continue;
       if (e.init !== null) init[e.id] = e.init;
       if (e.held && !held.includes(e.id)) held.push(e.id);
     }
-    const turn = state.turn && legacy(state.turn) ? entries().find((e) => e.group === state.turn)?.id ?? null : state.turn;
+    const turn = ui.state.turn && legacy(ui.state.turn) ? entries().find((e) => e.group === ui.state.turn)?.id ?? null : ui.state.turn;
     await save({ init, held, turn });
   }
   async function toggleHeld(entry) {
-    const held = entry.held ? state.held.filter((id) => id !== entry.id && id !== entry.group) : [...state.held, entry.id];
-    if (entry.held && !theatre.active && (state.pending ?? []).includes(entry.id)) await setVisible(entry, true);
-    await save(entry.held ? { held, pending: (state.pending ?? []).filter((id) => id !== entry.id) } : { held });
+    const held = entry.held ? ui.state.held.filter((id) => id !== entry.id && id !== entry.group) : [...ui.state.held, entry.id];
+    if (entry.held && !ui.theatre.active && (ui.state.pending ?? []).includes(entry.id)) await setVisible(entry, true);
+    await save(entry.held ? { held, pending: (ui.state.pending ?? []).filter((id) => id !== entry.id) } : { held });
   }
   async function setVisible(entry, visible) {
     const ids = entry.tokens.map((t) => t.id);
     if (ids.length) await lib_default.scene.items.updateItems(ids, (drafts) => void drafts.forEach((d) => d.visible = visible));
   }
   async function markDowned(entry) {
-    if (theatre.active) {
-      await save({ held: [.../* @__PURE__ */ new Set([...state.held, entry.id])] });
+    if (ui.theatre.active) {
+      await save({ held: [.../* @__PURE__ */ new Set([...ui.state.held, entry.id])] });
       return;
     }
     await setVisible(entry, false);
-    await save({ held: [.../* @__PURE__ */ new Set([...state.held, entry.id])], pending: [.../* @__PURE__ */ new Set([...state.pending ?? [], entry.id])] });
+    await save({ held: [.../* @__PURE__ */ new Set([...ui.state.held, entry.id])], pending: [.../* @__PURE__ */ new Set([...ui.state.pending ?? [], entry.id])] });
   }
   async function removeFromCombat(entry, all) {
-    if (theatre.active) {
-      await changeTheatre(removeEntry(theatre, entry.id, all));
+    if (ui.theatre.active) {
+      await changeTheatre(removeEntry(ui.theatre, entry.id, all));
       return;
     }
-    const next = removeEntry({ ...EMPTY_THEATRE, combat: state }, entry.id, all).combat;
-    const waiting = (state.pending ?? []).filter((id) => id !== entry.id);
+    const next = removeEntry({ ...EMPTY_THEATRE, combat: ui.state }, entry.id, all).combat;
+    const waiting = (ui.state.pending ?? []).filter((id) => id !== entry.id);
     try {
       await lib_default.scene.items.deleteItems(entry.tokens.map((t) => t.id));
     } catch {
-      hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
+      ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn ui.order; delete it by hand.";
     }
     await save({ ...next, pending: waiting });
   }
   function withoutTie(id) {
-    const tiebreak = { ...state.tiebreak ?? {} };
+    const tiebreak = { ...ui.state.tiebreak ?? {} };
     delete tiebreak[id];
     return tiebreak;
   }
   async function applyHpTo(entry, value) {
     const op = parseHpInput(value);
     if (!op) {
-      hpError = "Try 7, +5, =20 or max 30";
+      ui.hpError = "Try 7, +5, =20 or max 30";
       return false;
     }
-    if (theatre.active) {
+    if (ui.theatre.active) {
       const c = combatantOf(entry);
-      if (c) await changeTheatre(updateCombatant(theatre, entry.id, applyHp(c, op)));
-      hpError = "";
+      if (c) await changeTheatre(updateCombatant(ui.theatre, entry.id, applyHp(c, op)));
+      ui.hpError = "";
       return true;
     }
     const ids = entry.tokens.map((t) => t.id);
@@ -4855,71 +4577,295 @@
         if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
       }
     });
-    hpError = "";
+    ui.hpError = "";
     return true;
   }
-  var renderQueued = false;
-  function render() {
-    const active = document.activeElement;
-    const keep = active?.id === "theatre-search" ? active.value : null;
-    if (keep === null && active && root.contains(active) && active.tagName === "INPUT" && active.type !== "checkbox") {
-      renderQueued = true;
-      return;
+
+  // src/extension/panel/icons.ts
+  var ICON = {
+    eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
+    up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
+    down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
+    skull: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.4 3 5.6V20h10v-3.4c1.8-1.2 3-3 3-5.6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><path d="M10 20v-2.5M14 20v-2.5"/></svg>`,
+    pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
+    dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
+  };
+
+  // src/shared/encounter.ts
+  function summarize(creatures) {
+    return creatures.map((c) => c.count > 1 ? `${c.name} \xD7${c.count}` : c.name).join(", ");
+  }
+
+  // src/shared/search.ts
+  var words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  var BestiarySearch = class {
+    constructor(entries2) {
+      __publicField(this, "items");
+      this.items = entries2.map((entry) => ({ entry, key: matchKey(entry.name), words: words(entry.name) })).sort((a, b) => a.entry.name.localeCompare(b.entry.name));
     }
-    renderQueued = false;
-    captureForm();
-    root.innerHTML = role === "GM" ? gmHtml() : playerHtml();
-    if (role === "GM") wireGm();
-    if (keep !== null) {
-      const box = document.getElementById("theatre-search");
-      if (box) {
-        box.value = keep;
-        box.focus();
+    get size() {
+      return this.items.length;
+    }
+    /** Exact match on the loose key ("Kuo Toa" finds "Kuo-Toa"). */
+    find(name) {
+      const key = matchKey(name);
+      return this.items.find((i) => i.key === key)?.entry ?? null;
+    }
+    search(query, limit = 8) {
+      const q = matchKey(query);
+      if (!q) return this.items.slice(0, limit).map((i) => i.entry);
+      const qWords = words(query);
+      const scored = [];
+      for (const item of this.items) {
+        let score;
+        if (item.key === q) score = 0;
+        else if (item.key.startsWith(q)) score = 1;
+        else if (qWords.length && qWords.every((w) => item.words.some((nw) => nw.startsWith(w)))) score = 2;
+        else if (item.key.includes(q)) score = 3;
+        else if (isSubsequence(q, item.key)) score = 4;
+        else continue;
+        scored.push({ item, score });
+      }
+      scored.sort(
+        (a, b) => a.score - b.score || a.item.entry.name.length - b.item.entry.name.length || a.item.entry.name.localeCompare(b.item.entry.name)
+      );
+      return scored.slice(0, limit).map((s) => s.item.entry);
+    }
+  };
+  function isSubsequence(needle, hay) {
+    let i = 0;
+    for (let j = 0; j < hay.length && i < needle.length; j++) if (hay[j] === needle[i]) i++;
+    return i === needle.length;
+  }
+
+  // src/shared/tokensize.ts
+  function footprint(art) {
+    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
+  }
+  function fitToSquares(art, squares) {
+    const have = footprint(art);
+    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
+    const factor = squares / have;
+    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
+  }
+  var sitsOnCorners = (squares) => squares % 2 === 0;
+
+  // src/extension/insert.ts
+  async function insertCreatures(specs, opts) {
+    const result = { placed: [], skipped: [], ids: [] };
+    const items = await lib_default.scene.items.getItems();
+    const art = { ...opts.art };
+    const learned = {};
+    const rows = specs.filter((s) => s.count > 0).map((s) => {
+      const entry = opts.search?.find(s.name) ?? null;
+      return { spec: s, entry, key: entry?.name ?? s.name };
+    });
+    for (const item of items) {
+      const c = readCreature(item.metadata);
+      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+    }
+    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
+    for (const [i, key] of toPick.entries()) {
+      if (art[key] || result.pickerError !== void 0) continue;
+      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
+      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
+      if (error) result.pickerError = error;
+      else if (picks[0]) {
+        learned[key] = art[key] = toArt(picks[0]);
       }
     }
+    if (Object.keys(learned).length) opts.saveArt(learned);
+    const placeable = rows.filter((r) => art[r.key]);
+    result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
+    if (!placeable.length) return result;
+    const dpi = await lib_default.scene.grid.getDpi();
+    const centre = await viewCentre();
+    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
+    const rowHeights = sizes.map((s) => Math.max(dpi, s));
+    const total = rowHeights.reduce((a, b) => a + b, 0);
+    let y = centre.y - total / 2;
+    const tokens = [];
+    const linkedIds = [];
+    for (const [i, { spec, entry, key }] of placeable.entries()) {
+      const spacing = rowHeights[i];
+      const rowY = y + spacing / 2;
+      y += spacing;
+      const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
+      for (let k = 0; k < spec.count; k++) {
+        const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
+        const corners = sitsOnCorners(entry?.size ?? 1);
+        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
+        let metadata = {};
+        if (entry) {
+          const base = creatureFromEntry(entry);
+          const maxHp = spec.hp ?? base.maxHp;
+          const creature = {
+            ...base,
+            hp: maxHp,
+            maxHp,
+            ac: spec.ac ?? base.ac,
+            init: spec.mod ?? base.init,
+            n: numbers[k]
+          };
+          metadata = { [TOKEN_KEY]: clean(creature) };
+        }
+        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
+        if (entry) linkedIds.push(token.id);
+        tokens.push(token);
+      }
+      result.placed.push({ name: key, count: spec.count, linked: !!entry });
+    }
+    await lib_default.scene.items.addItems(tokens);
+    result.ids = tokens.map((t) => t.id);
+    if (opts.hidden && linkedIds.length) {
+      const combat = readCombat(await lib_default.scene.getMetadata());
+      const ids = linkedIds.map(tokenEntryId);
+      await lib_default.scene.setMetadata({
+        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
+      });
+    }
+    return result;
   }
-  function captureForm() {
-    const form = document.getElementById("party-form");
-    if (!form) return;
-    formDraft = {
-      name: document.getElementById("party-name").value,
-      checked: [...form.querySelectorAll(".member input:checked")].map((i) => i.value),
-      extra: document.getElementById("party-extra").value
-    };
+  function describeInsert(r, hidden) {
+    const parts = [];
+    const linked = r.placed.filter((p) => p.linked);
+    const unlinked = r.placed.filter((p) => !p.linked);
+    const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
+    if (linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
+    if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
+    if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
+    else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
+    return parts.length ? `${parts.join("; ")}.` : "Nothing to add.";
   }
-  document.addEventListener("focusout", () => setTimeout(() => renderQueued && render(), 0));
+
+  // src/extension/panel/encounters.ts
+  var theatreSearch = null;
+  function searchBestiary(query) {
+    const index = loadIndex();
+    if (!index) return [];
+    if (theatreSearch?.version !== index.version) theatreSearch = { version: index.version, search: new BestiarySearch(index.creatures) };
+    return theatreSearch.search.search(query, 6);
+  }
+  function addToTheatre(entry, count) {
+    const known = loadIndex()?.creatures.find((c) => c.name === entry.name);
+    if (!known) return;
+    ui.encounterNotice = "";
+    ui.partyNotice = `Added ${count > 1 ? `${known.name} \xD7${count}` : known.name}.`;
+    void changeTheatre(addCombatants(ui.theatre, creatureFromEntry(known), count));
+  }
+  function insertEncounterToTheatre(encounter) {
+    const index = loadIndex();
+    const search = index ? new BestiarySearch(index.creatures) : null;
+    let next = ui.theatre;
+    const added = [];
+    const unknown = [];
+    for (const spec of encounter.creatures) {
+      const entry = search?.find(spec.name);
+      if (!entry) {
+        unknown.push(spec.name);
+        continue;
+      }
+      const base = creatureFromEntry(entry);
+      const maxHp = spec.hp ?? base.maxHp;
+      next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+      added.push(spec.count > 1 ? `${entry.name} \xD7${spec.count}` : entry.name);
+    }
+    ui.encounterNotice = (added.length ? `Added ${added.join(", ")}.` : "Nothing added.") + (unknown.length ? ` Not in your bestiary: ${unknown.join(", ")}.` : "");
+    void changeTheatre(next);
+  }
+  function currentEncounter() {
+    const list = ui.encounters?.encounters ?? [];
+    return list.find((e) => e.id === ui.encounterId) ?? list[0];
+  }
+  async function insertEncounter() {
+    const encounter = currentEncounter();
+    if (!encounter || ui.insertingEncounter) return;
+    if (ui.theatre.active) {
+      insertEncounterToTheatre(encounter);
+      if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
+      return;
+    }
+    ui.insertingEncounter = true;
+    ui.encounterNotice = "";
+    render();
+    try {
+      const index = loadIndex();
+      const result = await insertCreatures(encounter.creatures, {
+        search: index ? new BestiarySearch(index.creatures) : null,
+        art: ui.encounters?.art ?? {},
+        saveArt: (art) => channel.post({ type: "save-creature-art", art }),
+        hidden: true
+      });
+      ui.encounterNotice = describeInsert(result, true);
+      if (result.placed.length) ui.encounterNotice += " They're held out of the turn ui.order until you reveal them.";
+      ui.state = readCombat(await lib_default.scene.getMetadata());
+      if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
+    } catch (err) {
+      ui.encounterNotice = `Couldn't insert the encounter: ${describeError(err)}`;
+    } finally {
+      ui.insertingEncounter = false;
+      render();
+    }
+  }
+  function encounterHtml() {
+    if (ui.status?.state === "connected" && (ui.status.protocol ?? 1) < 4) {
+      return `<div class="section">Encounters</div>
+      <p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send ui.encounters here.</p>`;
+    }
+    const list = ui.encounters?.encounters ?? [];
+    if (!list.length) {
+      return `<div class="section">Encounters</div>
+      <p class="help">Send ui.encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>
+      ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}`;
+    }
+    const current2 = currentEncounter();
+    const needArt = current2.creatures.filter((c) => !ui.encounters?.art[c.name]).map((c) => c.name);
+    return `<div class="section">Encounters</div>
+    <div class="bar">
+      <select id="encounter" aria-label="Encounter">${list.map((e) => `<option value="${esc(e.id)}" ${e.id === current2.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
+      <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="Put these monsters on the map, hidden">Insert</button>
+      <button id="remove-encounter" class="icon danger ${ui.confirmRemove ? "confirm" : ""}" type="button" title="${ui.confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${ui.confirmRemove ? "Delete?" : ICON.trash}</button>
+    </div>
+    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>
+    ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}`;
+  }
+
+  // src/extension/panel/views.ts
   function playerHtml() {
-    const shown = theatreOrder?.active ? theatreOrder : order;
+    const shown = ui.theatreOrder?.active ? ui.theatreOrder : ui.order;
     const list = shown?.entries ?? [];
     return `
     <header><h1>Initiative</h1>${shown && shown.round > 0 ? `<span class="round">Round ${shown.round}</span>` : ""}</header>
-    ${list.length ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>` : `<p class="help">No turn order yet.</p>`}`;
+    ${list.length ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>` : `<p class="help">No turn ui.order yet.</p>`}`;
   }
   function connDot() {
-    const s = status;
+    const s = ui.status;
     const cls = !s ? "pending" : s.state === "connected" ? s.error ? "warn" : "ok" : s.state === "offline" ? "fail" : "pending";
     const title = s?.state === "connected" ? `Connected to ${s.vault} \xB7 ${s.creatures ?? 0} creatures` : s?.state === "offline" ? `Not connected to Obsidian: ${s.error ?? ""}` : "Connecting to Obsidian\u2026";
     return `<span class="conn ${cls}" title="${esc(title)}"></span>`;
   }
   function partyOptions() {
-    const list = parties?.parties ?? [];
-    const opt = (p) => `<option value="${esc(p.name)}" ${p.name === state.party ? "selected" : ""}>${esc(p.name)}</option>`;
-    return `<option value="" ${state.party ? "" : "selected"}>No party</option>` + list.map(opt).join("");
+    const list = ui.parties?.parties ?? [];
+    const opt = (p) => `<option value="${esc(p.name)}" ${p.name === ui.state.party ? "selected" : ""}>${esc(p.name)}</option>`;
+    return `<option value="" ${ui.state.party ? "" : "selected"}>No party</option>` + list.map(opt).join("");
   }
   function rowHtml(e, index, all) {
     const up = tiedWith(all, index, -1);
     const down = tiedWith(all, index, 1);
     const tie = up || down ? `<span class="tie">${up ? `<button class="icon move-up" type="button" title="Act before ${esc(all[index - 1].name)}">${ICON.up}</button>` : "<span></span>"}${down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"}</span>` : `<span class="tie"></span>`;
-    const cls = [e.kind, e.id === state.turn && state.round > 0 ? "active" : "", e.held ? "held" : ""].filter(Boolean).join(" ");
+    const cls = [e.kind, e.id === ui.state.turn && ui.state.round > 0 ? "active" : "", e.held ? "held" : ""].filter(Boolean).join(" ");
     const t = e.tokens[0];
-    const hps = e.kind !== "monster" ? `<span class="tag">PC</span>` : editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
-    const combatant = theatre.active && e.kind === "monster" ? combatantOf(e) : void 0;
-    const nameCell = editingName === e.id ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">` : `<button class="name" type="button" title="${theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
+    const hps = e.kind !== "monster" ? `<span class="tag">PC</span>` : ui.editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
+    const combatant = ui.theatre.active && e.kind === "monster" ? combatantOf(e) : void 0;
+    const nameCell = ui.editingName === e.id ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">` : `<button class="name" type="button" title="${ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
     const monster = e.kind === "monster";
-    const binConfirm = confirmBin === e.id;
-    const theatreButtons = `${monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`}${monster || theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
+    const binConfirm = ui.confirmBin === e.id;
+    const theatreButtons = `${monster && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn ui.order and players' list${ui.theatre.active ? "" : ", token hidden (reveal it to reuse it)"}">${ICON.skull}</button>` : `<span class="icon-spacer"></span>`}${monster || ui.theatre.active ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : `<span class="icon-spacer"></span>`}${ui.theatre.active ? combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>` : ""}`;
     return `
-    <li class="${cls}${theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
+    <li class="${cls}${ui.theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
       <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="\u2013" aria-label="Initiative for ${esc(e.name)}">
       ${tie}
       ${nameCell}
@@ -4931,28 +4877,28 @@
   }
   function gmHtml() {
     const list = entries();
-    const started = state.round > 0;
-    const party = findParty(state.party);
-    const s = status;
+    const started = ui.state.round > 0;
+    const party = findParty(ui.state.party);
+    const s = ui.status;
     return `
-    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${state.round}</span>` : ""}</header>
+    <header><h1>Turn ui.order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
     ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
-    <label class="opt" title="Run the fight as a list of statblocks and characters: no map or tokens needed"><input id="theatre-mode" type="checkbox" ${theatre.active ? "checked" : ""}> Theatre of the mind</label>
+    <label class="opt" title="Run the fight as a list of statblocks and characters: no map or tokens needed"><input id="theatre-mode" type="checkbox" ${ui.theatre.active ? "checked" : ""}> Theatre of the mind</label>
     <div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
       ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
     </div>
-    ${formOpen ? partyFormHtml() : ""}
-    ${state.members.length ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of Insert party">${state.members.map(
+    ${ui.formOpen ? partyFormHtml() : ""}
+    ${ui.state.members.length ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of Insert party">${ui.state.members.map(
       (m) => `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`
     ).join("")}</div>
     <div class="bar">
-      <button id="insert-party" type="button" title="${theatre.active ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${inserting || !selectedMembers().length ? "disabled" : ""}>${theatre.active ? "Add party" : "Insert party"}</button>
-      ${theatre.active ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
+      <button id="insert-party" type="button" title="${ui.theatre.active ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${ui.theatre.active ? "Add party" : "Insert party"}</button>
+      ${ui.theatre.active ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
     </div>` : ""}
-    ${partyNotice ? `<div class="notice">${esc(partyNotice)}</div>` : ""}
-    ${theatre.active ? theatreAddHtml() : ""}
+    ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
+    ${ui.theatre.active ? theatreAddHtml() : ""}
     ${encounterHtml()}
     <label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>
     <div class="section">Initiative</div>
@@ -4961,14 +4907,14 @@
       ${list.some((e) => e.kind === "monster" && e.init !== null) ? `<button id="reroll-all" type="button" title="Roll again for every monster (PC rolls stay)">Reroll</button>` : ""}
       ${started ? `<button id="prev" type="button" title="Previous turn">\u25C0</button>` : ""}
       <button id="next" class="primary" type="button">${started ? "Next \u25B6" : "Start"}</button>
-      ${started || Object.keys(state.init).length ? `<button id="end" type="button">${confirmEnd ? "End combat?" : "End"}</button>` : ""}
+      ${started || Object.keys(ui.state.init).length ? `<button id="end" type="button">${ui.confirmEnd ? "End combat?" : "End"}</button>` : ""}
     </div>
-    ${hpError ? `<div class="error">${esc(hpError)}</div>` : ""}
-    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : theatre.active ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
-    ${theatre.active && (theatre.combatants.length || theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
-    <details class="conn-details" ${connOpen ? "open" : ""}>
+    ${ui.hpError ? `<div class="error">${esc(ui.hpError)}</div>` : ""}
+    ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : ui.theatre.active ? `<p class="help">Add creatures and characters above to build the ui.order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the ui.order.</p>`}
+    ${ui.theatre.active && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
+    <details class="conn-details" ${ui.connOpen ? "open" : ""}>
       <summary>Connection</summary>
-      <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
+      <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use ui.parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
       <div class="bar">
         <button id="reconnect" type="button">Reconnect</button>
         <button id="refresh" type="button" ${s?.state === "connected" ? "" : "disabled"}>Refresh bestiary</button>
@@ -4988,17 +4934,17 @@
     </div>` : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`}`;
   }
   function partyFormHtml() {
-    const editing = formOpen?.editing ? findParty(formOpen.editing) : void 0;
-    const members = new Set(formDraft?.checked ?? editing?.members ?? []);
-    const known = [.../* @__PURE__ */ new Set([...parties?.pcs ?? [], ...members])].sort((a, b) => a.localeCompare(b));
+    const editing = ui.formOpen?.editing ? findParty(ui.formOpen.editing) : void 0;
+    const members = new Set(ui.formDraft?.checked ?? editing?.members ?? []);
+    const known = [.../* @__PURE__ */ new Set([...ui.parties?.pcs ?? [], ...members])].sort((a, b) => a.localeCompare(b));
     return `
     <form id="party-form" class="party-form">
-      <input id="party-name" type="text" placeholder="Party name" value="${esc(formDraft?.name ?? editing?.name ?? "")}" ${editing ? "readonly" : ""}>
+      <input id="party-name" type="text" placeholder="Party name" value="${esc(ui.formDraft?.name ?? editing?.name ?? "")}" ${editing ? "readonly" : ""}>
       <div class="members">${known.length ? known.map(
       (n) => `<label class="member"><input type="checkbox" value="${esc(n)}" ${members.has(n) ? "checked" : ""}> ${esc(n)}</label>`
     ).join("") : `<span class="help">No PCs known yet: add names below.</span>`}</div>
-      <input id="party-extra" type="text" placeholder="More names, comma separated" value="${esc(formDraft?.extra ?? "")}">
-      ${partyError ? `<div class="error">${esc(partyError)}</div>` : ""}
+      <input id="party-extra" type="text" placeholder="More names, comma separated" value="${esc(ui.formDraft?.extra ?? "")}">
+      ${ui.partyError ? `<div class="error">${esc(ui.partyError)}</div>` : ""}
       <div class="bar">
         <button type="submit" class="primary">Save</button>
         <button id="party-cancel" type="button">Cancel</button>
@@ -5006,31 +4952,33 @@
       </div>
     </form>`;
   }
+
+  // src/extension/panel/wire.ts
   function wireGm() {
     const on = (id, fn) => document.getElementById(id)?.addEventListener("click", fn);
     document.getElementById("party")?.addEventListener("change", (e) => void choose(e.target.value));
     document.querySelectorAll("input.pick-member").forEach(
       (box) => box.addEventListener("change", () => {
-        if (!state.party) return;
+        if (!ui.state.party) return;
         const ticked = new Set([...document.querySelectorAll("input.pick-member:checked")].map((i) => i.value));
-        setUnticked(state.party, state.members.filter((m) => !ticked.has(m)));
+        setUnticked(ui.state.party, ui.state.members.filter((m) => !ticked.has(m)));
         for (const id of ["insert-party", "repick"]) document.getElementById(id)?.toggleAttribute("disabled", !ticked.size);
       })
     );
     document.getElementById("theatre-mode")?.addEventListener("change", (e) => void setTheatre(e.target.checked));
     on("clear-theatre", () => {
-      if (!confirmClear) {
-        confirmClear = true;
+      if (!ui.confirmClear) {
+        ui.confirmClear = true;
         render();
         setTimeout(() => {
-          confirmClear = false;
+          ui.confirmClear = false;
           render();
         }, 3e3);
         return;
       }
-      confirmClear = false;
-      partyNotice = "";
-      void changeTheatre(clearTheatre(theatre));
+      ui.confirmClear = false;
+      ui.partyNotice = "";
+      void changeTheatre(clearTheatre(ui.theatre));
     });
     const search = document.getElementById("theatre-search");
     if (search) {
@@ -5057,47 +5005,47 @@
     on("remove-encounter", () => {
       const e = currentEncounter();
       if (!e) return;
-      if (!confirmRemove) {
-        confirmRemove = true;
+      if (!ui.confirmRemove) {
+        ui.confirmRemove = true;
         render();
         setTimeout(() => {
-          confirmRemove = false;
+          ui.confirmRemove = false;
           render();
         }, 3e3);
         return;
       }
-      confirmRemove = false;
-      encounterNotice = `Removed \u201C${e.name}\u201D from the list.`;
-      encounterId = null;
+      ui.confirmRemove = false;
+      ui.encounterNotice = `Removed \u201C${e.name}\u201D from the list.`;
+      ui.encounterId = null;
       channel.post({ type: "remove-encounter", id: e.id });
     });
     document.getElementById("encounter")?.addEventListener("change", (e) => {
-      encounterId = e.target.value;
-      encounterNotice = "";
+      ui.encounterId = e.target.value;
+      ui.encounterNotice = "";
       render();
     });
     on("repick", () => void insertParty(true));
     on("new-party", () => {
-      formOpen = { editing: null };
-      formDraft = null;
-      partyError = "";
+      ui.formOpen = { editing: null };
+      ui.formDraft = null;
+      ui.partyError = "";
       render();
     });
     on("edit-party", () => {
-      formOpen = { editing: state.party };
-      formDraft = null;
-      partyError = "";
+      ui.formOpen = { editing: ui.state.party };
+      ui.formDraft = null;
+      ui.partyError = "";
       render();
     });
     on("party-cancel", () => {
-      formOpen = null;
-      formDraft = null;
+      ui.formOpen = null;
+      ui.formDraft = null;
       render();
     });
     on("party-delete", () => {
-      if (formOpen?.editing) channel.post({ type: "delete-party", name: formOpen.editing });
-      formOpen = null;
-      formDraft = null;
+      if (ui.formOpen?.editing) channel.post({ type: "delete-party", name: ui.formOpen.editing });
+      ui.formOpen = null;
+      ui.formDraft = null;
       void choose("");
     });
     document.getElementById("party-form")?.addEventListener("submit", (e) => {
@@ -5106,33 +5054,33 @@
       const checked = [...document.querySelectorAll("#party-form .member input:checked")].map((i) => i.value);
       const extra = document.getElementById("party-extra").value.split(",").map((s) => s.trim()).filter(Boolean);
       if (!name) {
-        partyError = "Give the party a name";
+        ui.partyError = "Give the party a name";
         render();
         return;
       }
       const members = [.../* @__PURE__ */ new Set([...checked, ...extra])];
-      savingParty = { name, members };
+      ui.savingParty = { name, members };
       channel.post({ type: "save-party", name, members });
     });
-    document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => connOpen = e.target.open);
+    document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => ui.connOpen = e.target.open);
     document.getElementById("max-hp")?.addEventListener("change", (e) => setUseMaxHp(e.target.checked));
     on("roll", () => void rollMissing2());
     on("reroll-all", () => void rerollMonsters2());
     on("next", () => void move(1));
     on("prev", () => void move(-1));
     on("end", () => {
-      if (!confirmEnd) {
-        confirmEnd = true;
+      if (!ui.confirmEnd) {
+        ui.confirmEnd = true;
         render();
         setTimeout(() => {
-          confirmEnd = false;
+          ui.confirmEnd = false;
           render();
         }, 4e3);
         return;
       }
-      confirmEnd = false;
-      const waiting = new Set(state.pending ?? []);
-      void save({ round: 0, turn: null, init: {}, held: state.held.filter((id) => waiting.has(id)), tiebreak: {} });
+      ui.confirmEnd = false;
+      const waiting = new Set(ui.state.pending ?? []);
+      void save({ round: 0, turn: null, init: {}, held: ui.state.held.filter((id) => waiting.has(id)), tiebreak: {} });
     });
     const list = entries();
     root.querySelectorAll("ol.order li").forEach((li) => {
@@ -5140,12 +5088,12 @@
       if (!entry) return;
       const input = li.querySelector("input.init");
       const commit = () => {
-        const init = { ...state.init };
+        const init = { ...ui.state.init };
         const value = input.value.trim();
         if (value === "") delete init[entry.id];
         else if (Number.isFinite(Number(value))) init[entry.id] = Math.trunc(Number(value));
         else return;
-        if (init[entry.id] !== state.init[entry.id]) void save({ init, tiebreak: withoutTie(entry.id) });
+        if (init[entry.id] !== ui.state.init[entry.id]) void save({ init, tiebreak: withoutTie(entry.id) });
       };
       input.addEventListener("change", commit);
       input.addEventListener("keydown", (e) => {
@@ -5154,10 +5102,10 @@
       li.querySelector(".name")?.addEventListener("click", () => void selectTokens(entry));
       li.querySelector(".reroll")?.addEventListener(
         "click",
-        () => void save({ init: { ...state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) })
+        () => void save({ init: { ...ui.state.init, [entry.id]: rollD20() + entry.mod }, tiebreak: withoutTie(entry.id) })
       );
       const moveTie = (dir) => {
-        const tiebreak = moveInTie(list, state, entry.id, dir);
+        const tiebreak = moveInTie(list, ui.state, entry.id, dir);
         if (tiebreak) void save({ tiebreak });
       };
       li.querySelector(".move-up")?.addEventListener("click", () => moveTie(-1));
@@ -5165,22 +5113,22 @@
       li.querySelector(".hold")?.addEventListener("click", () => void toggleHeld(entry));
       li.querySelector(".skull")?.addEventListener("click", () => void markDowned(entry));
       li.querySelector(".remove")?.addEventListener("click", () => {
-        if (theatre.active || confirmBin === entry.id) {
-          confirmBin = null;
+        if (ui.theatre.active || ui.confirmBin === entry.id) {
+          ui.confirmBin = null;
           void removeFromCombat(entry, list);
           return;
         }
-        confirmBin = entry.id;
+        ui.confirmBin = entry.id;
         render();
         setTimeout(() => {
-          if (confirmBin === entry.id) {
-            confirmBin = null;
+          if (ui.confirmBin === entry.id) {
+            ui.confirmBin = null;
             render();
           }
         }, 3e3);
       });
       li.querySelector(".rename")?.addEventListener("click", () => {
-        editingName = entry.id;
+        ui.editingName = entry.id;
         render();
         root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .name-input`)?.select();
       });
@@ -5191,10 +5139,10 @@
         const finish = (keep) => {
           if (done) return;
           done = true;
-          editingName = null;
+          ui.editingName = null;
           const display = nameInput.value.trim();
           nameInput.blur();
-          if (keep && display) void changeTheatre(updateCombatant(theatre, entry.id, { display }));
+          if (keep && display) void changeTheatre(updateCombatant(ui.theatre, entry.id, { display }));
           else render();
         };
         nameInput.addEventListener("keydown", (e) => {
@@ -5206,15 +5154,15 @@
       li.querySelector(".chip")?.addEventListener("click", () => {
         const creature = creatureNameOf(entry);
         if (creature) channel.post({ type: "show", name: creature });
-        editingHp = entry.id;
-        hpError = "";
+        ui.editingHp = entry.id;
+        ui.hpError = "";
         render();
         root.querySelector(`li[data-id="${CSS.escape(entry.id)}"] .hp-input`)?.focus();
       });
       const hpInput = li.querySelector(".hp-input");
       if (hpInput) {
         const close = () => {
-          editingHp = null;
+          ui.editingHp = null;
           hpInput.blur();
           render();
         };
@@ -5225,12 +5173,12 @@
           else {
             hpInput.select();
             root.querySelector(".error")?.remove();
-            root.querySelector("ol.order")?.insertAdjacentHTML("beforebegin", `<div class="error">${esc(hpError)}</div>`);
+            root.querySelector("ol.order")?.insertAdjacentHTML("beforebegin", `<div class="error">${esc(ui.hpError)}</div>`);
           }
         });
         hpInput.addEventListener("blur", () => {
-          if (editingHp === entry.id) {
-            editingHp = null;
+          if (ui.editingHp === entry.id) {
+            ui.editingHp = null;
             setTimeout(render, 0);
           }
         });
@@ -5246,41 +5194,118 @@
       channel.post({ type: "reconnect" });
     });
   }
+
+  // src/extension/theme.ts
+  function apply(theme) {
+    const root2 = document.documentElement;
+    root2.dataset.theme = theme.mode === "LIGHT" ? "light" : "dark";
+    root2.style.setProperty("--obr-text", theme.text.primary);
+    root2.style.setProperty("--obr-text-2", theme.text.secondary);
+    root2.style.setProperty("--obr-primary", theme.primary.main);
+    root2.style.setProperty("--obr-paper", theme.background.paper);
+  }
+  async function followTheme() {
+    try {
+      apply(await lib_default.theme.getTheme());
+      lib_default.theme.onChange(apply);
+    } catch {
+    }
+  }
+
+  // src/extension/popover.ts
+  onMessage((msg) => {
+    if (msg.type === "status") {
+      ui.status = msg.status;
+      render();
+    } else if (msg.type === "encounters") {
+      ui.encounters = msg.payload;
+      if (msg.error) ui.encounterNotice = msg.error;
+      render();
+    } else if (msg.type === "parties") {
+      ui.parties = msg.parties;
+      ui.partyError = msg.error ?? "";
+      if (msg.error && !ui.formOpen) ui.partyNotice = msg.error;
+      if (ui.savingParty) {
+        const saved = ui.savingParty;
+        ui.savingParty = null;
+        if (!msg.error) {
+          ui.formOpen = null;
+          ui.formDraft = null;
+          setLastParty(saved.name);
+          ui.lastPartyApplied = false;
+          void save({ party: saved.name, members: saved.members });
+        }
+      }
+      void syncPartyMembers();
+      render();
+    }
+  });
+  var renderQueued = false;
+  function draw() {
+    const active = document.activeElement;
+    const keep = active?.id === "theatre-search" ? active.value : null;
+    if (keep === null && active && root.contains(active) && active.tagName === "INPUT" && active.type !== "checkbox") {
+      renderQueued = true;
+      return;
+    }
+    renderQueued = false;
+    captureForm();
+    root.innerHTML = ui.role === "GM" ? gmHtml() : playerHtml();
+    if (ui.role === "GM") wireGm();
+    if (keep !== null) {
+      const box = document.getElementById("theatre-search");
+      if (box) {
+        box.value = keep;
+        box.focus();
+      }
+    }
+  }
+  function captureForm() {
+    const form = document.getElementById("party-form");
+    if (!form) return;
+    ui.formDraft = {
+      name: document.getElementById("party-name").value,
+      checked: [...form.querySelectorAll(".member input:checked")].map((i) => i.value),
+      extra: document.getElementById("party-extra").value
+    };
+  }
+  document.addEventListener("focusout", () => setTimeout(() => renderQueued && draw(), 0));
+  setRenderer(draw);
   render();
   lib_default.onReady(async () => {
     void followTheme();
-    role = await lib_default.player.getRole();
+    ui.role = await lib_default.player.getRole();
     void lib_default.action.setWidth(360).catch(() => void 0);
-    void lib_default.action.setHeight(role === "GM" ? 560 : 320).catch(() => void 0);
+    void lib_default.action.setHeight(ui.role === "GM" ? 560 : 320).catch(() => void 0);
     const applyRoom = (metadata) => {
       const next = readTheatre(metadata[THEATRE_KEY]);
-      theatreOrder = metadata[THEATRE_ORDER_KEY] ?? null;
-      if (role === "GM") {
-        theatre = next;
-        if (theatre.active) state = theatre.combat;
+      ui.theatreOrder = metadata[THEATRE_ORDER_KEY] ?? null;
+      if (ui.role === "GM") {
+        ui.theatre = next;
+        if (ui.theatre.active) ui.state = ui.theatre.combat;
       }
       render();
     };
     const load = async () => {
       const metadata = await lib_default.scene.getMetadata();
-      sceneState = readCombat(metadata);
-      state = theatre.active ? theatre.combat : sceneState;
-      order = readOrder(metadata);
-      if (role === "GM") items = await lib_default.scene.items.getItems();
+      ui.sceneState = readCombat(metadata);
+      ui.state = ui.theatre.active ? ui.theatre.combat : ui.sceneState;
+      ui.order = readOrder(metadata);
+      if (ui.role === "GM") ui.items = await lib_default.scene.items.getItems();
       render();
     };
     lib_default.scene.onMetadataChange((metadata) => {
-      sceneState = readCombat(metadata);
-      if (!theatre.active) state = sceneState;
-      order = readOrder(metadata);
+      ui.sceneState = readCombat(metadata);
+      if (!ui.theatre.active) ui.state = ui.sceneState;
+      ui.order = readOrder(metadata);
       render();
     });
     lib_default.room.onMetadataChange(applyRoom);
     applyRoom(await lib_default.room.getMetadata());
     lib_default.scene.onReadyChange((ready) => ready && void load());
-    if (role === "GM") {
+    if (ui.role === "GM") {
       lib_default.scene.items.onChange((next) => {
-        items = next;
+        ui.items = next;
         render();
       });
       channel.post({ type: "get-status" });
@@ -5288,8 +5313,8 @@
       channel.post({ type: "get-encounters" });
     }
     lib_default.player.onChange((p) => {
-      if (p.role !== role) {
-        role = p.role;
+      if (p.role !== ui.role) {
+        ui.role = p.role;
         void load();
       }
     });
