@@ -70,21 +70,30 @@ Two parts work together:
   replaces the skull brings it back and asks *Full HP* or *Keep HP* (revealing the token or pressing its eye
   also brings it back, keeping its HP). The bin button removes it from combat entirely and deletes its token
   (two clicks; if Owlbear won't delete it, it's still out of the order). Both work on the Theatre tab too,
-  where there are no tokens. Deleting a token in Owlbear itself also clears its initiative and marks.
+  where there are no tokens. During a fight a deleted token's initiative and marks are kept, so Owlbear's undo brings
+  it back whole (its HP lives on the token); they're tidied up once the fight ends.
 - **Players** see the same panel as a plain list: names and whose turn it is, never HP.
   Held, skulled and hidden-on-the-map monsters are left out.
 
-- **Add creature** (search box and count, in both tabs): on the Map tab the creature arrives as a hidden,
+- **Add creature** (search box and count, in both tabs; a partial name is completed to its best match first, press Enter or *Add* again to add it): on the Map tab the creature arrives as a hidden,
   linked, numbered token held out of the turn order until you reveal it, exactly like an encounter insert
   (the first time, Owlbear's asset picker opens for its image). On the Theatre tab it goes into the list.
 - **Theatre tab**: run a fight with no tokens (a map doesn't even have to be loaded). The list is built from
   statblocks and characters: *Add creature*, *Add party* for the ticked characters, or *Add* on an encounter.
   Tokens and the map are ignored entirely: no turn ring, and selecting a token doesn't open its statblock.
   Switching back to Map leaves the map's order as you left it. Rolling, turns, holding back and HP work as
-  usual (the HP chip opens the statblock, and so does clicking a name or pressing Next). The pencil changes
+  usual (the HP chip opens the statblock, and so does clicking a name or pressing Next). The ⋯ menu changes
   the name players see (until you do, "Creature 1", "Creature 2", …; a name another creature already has gets
   a number); the bin removes a row; *Clear list* empties it (click twice). The list is stored in the room, so
-  it's there next session. Players get the same names-only panel.
+  it's there next session. Players get the same names-only panel. *End* ends the fight and clears the list.
+- **One fight at a time:** a Map fight and a Theatre fight don't run together. Players see whichever is running, and
+  pressing *Start* on one tab while the other hasn't ended says so. Switching tabs to look is fine.
+- **Lair action:** *+ Lair* adds a "Lair action" row at count 20 (it loses ties, so it comes after anything else on
+  20; use the arrows to change that). Players see it in their list; the eye holds it back, the bin removes it, and
+  *End* clears it on the Map tab.
+- **Acts twice:** the ⋯ button on a creature's row has *Acts twice a round*, for solo bosses: it takes turns at count
+  20 and count 10 whatever it rolled, the second turn shares its HP, and players see it twice. On the Theatre tab
+  the same menu has the name players see.
 
 Players otherwise only see token positions: HP text and turn rings are local to your browser.
 The extension keeps a copy of the bestiary and parties, so linking, HP and turns keep working

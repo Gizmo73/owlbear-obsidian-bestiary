@@ -143,15 +143,28 @@ eq("number stripped from a renamed plate", [S.withoutNumber("Boss 2"), S.without
   const re = S.rerollMonsters(S.buildEntries(sc, [], st), st, () => 20);
   eq("reroll: every monster gets a new shared roll, the PC's roll and order stay", [Object.entries(re.init).sort(), re.tiebreak], [[["p:berald", 18], ["t:g1", 22], ["t:g2", 22], ["t:o1", 21]], { "p:berald": 0 }]);
 }
-eq("revealed tokens leave the held list; gone tokens are forgotten; hidden ones keep waiting", S.releaseRevealed(
+eq("revealed tokens leave the held list; gone or hidden ones keep waiting (undo can bring a token back)", S.releaseRevealed(
   { held: ["t:a", "t:b", "t:c", "t:x"], pending: ["t:a", "t:b", "t:c"] }, new Map([["t:a", true], ["t:b", false], ["t:x", false]]),
-), { held: ["t:b", "t:c", "t:x"], pending: ["t:b"], downed: [] });
+), { held: ["t:b", "t:c", "t:x"], pending: ["t:b", "t:c"], downed: [] });
 eq("a revealed token is no longer downed", S.releaseRevealed({ held: ["t:a", "t:b"], pending: ["t:a", "t:b"], downed: ["t:a", "t:b"] }, new Map([["t:a", true], ["t:b", false]])), { held: ["t:b"], pending: ["t:b"], downed: ["t:b"] });
 eq("nothing pending, or nothing changed: no write", [S.releaseRevealed({ held: ["t:a"] }, new Map()), S.releaseRevealed({ held: ["t:a"], pending: ["t:a"] }, new Map([["t:a", false]]))], [null, null]);
 // ------------------------------------------------------------ theatre of the mind
 {
+  const mon2 = (id, creature, n, mod, hp = 7) => ({ id, creature, n, mod, hp, maxHp: 7, visible: true, shown: "" });
+  const tok = [mon2("b", "Dragon", 1, 5, 200), mon2("g1", "Goblin", 1, 2), mon2("g2", "Goblin", 2, 2)];
+  const base = { ...S.EMPTY_COMBAT, init: { "t:g1": 14, "t:g2": 14, "p:berald": 12 } };
+  let e = S.buildEntries(tok, [{ id: "pc1", pc: "Berald", visible: true }], { ...base, twice: ["t:b"], lair: true });
+  eq("a boss that acts twice: counts 20 and 10; the lair action sits at 20 after the boss", e.map((x) => `${x.name}:${x.init}`), ["Dragon:20", "Lair action:20", "Goblin 1:14", "Goblin 2:14", "Berald:12", "Dragon (2nd turn):10"]);
+  eq("the second turn shares the boss's tokens, so HP is one pool", [e[5].tokens === e[0].tokens, e[5].repeat], [true, "t:b"]);
+  eq("Roll: the boss's fixed counts don't become the goblins' shared roll or get rolled", S.rollMissing(S.buildEntries(tok, [], { ...S.EMPTY_COMBAT, twice: ["t:b"] }), {}, () => 5), { "t:g1": 7, "t:g2": 7 });
+  eq("Reroll leaves the repeat and fixed entries alone", Object.keys(S.rerollMonsters(e, base, () => 5).init).sort(), ["p:berald", "t:g1", "t:g2"]);
+  eq("a full round visits the boss twice, then the lair", (() => { let st = { ...base, twice: ["t:b"], lair: true, round: 0, turn: null }; const seen = []; for (let i = 0; i < 7; i++) { const en = S.buildEntries(tok, [{ id: "pc1", pc: "Berald", visible: true }], st); st = { ...st, ...S.step(en, st, 1) }; seen.push(st.turn + "@" + st.round); } return seen; })(), ["t:b@1", "x:lair@1", "t:g1@1", "t:g2@1", "p:berald@1", "t:b+2@1", "t:b@2"]);
+  eq("players see the boss twice and the lair action", S.publicOrder(e, { ...base, turn: "x:lair" }).entries.map((x) => `${x.name}${x.active ? "*" : ""}`), ["Creature", "Lair action*", "Creature", "Creature", "Berald", "Creature"]);
+  eq("skulling the boss (held) takes both turns out", S.acting(S.buildEntries(tok, [], { ...base, twice: ["t:b"], held: ["t:b"] })).map((x) => x.id), ["t:g1", "t:g2"]);
+}
+{
   const st = { ...S.EMPTY_COMBAT, init: { "t:a": 5, "t:gone": 9, "p:x": 3, "m:goblin": 4 }, held: ["t:gone", "t:a"], pending: ["t:gone"], downed: ["t:gone"], tiebreak: { "t:gone": 0, "p:x": 1 } };
-  eq("pruneGone forgets tokens that left the map, keeps PCs and old group keys", S.pruneGone(st, new Set(["t:a"])), { init: { "t:a": 5, "p:x": 3, "m:goblin": 4 }, tiebreak: { "p:x": 1 }, held: ["t:a"], pending: [], downed: [] });
+  eq("pruneGone forgets tokens that left the map, keeps PCs and old group keys", S.pruneGone(st, new Set(["t:a"])), { init: { "t:a": 5, "p:x": 3, "m:goblin": 4 }, tiebreak: { "p:x": 1 }, held: ["t:a"], pending: [], downed: [], twice: [] });
   eq("pruneGone: nothing gone, no write", S.pruneGone({ ...st, init: { "t:a": 5 }, held: ["t:a"], pending: [], downed: [], tiebreak: {} }, new Set(["t:a"])), null);
   const g = { name: "Goblin", hp: 7, maxHp: 7, ac: 15, init: 2 };
   let t = S.addCombatants(S.EMPTY_THEATRE, g, 3);

@@ -10,7 +10,8 @@ import { addCreatureHtml, encounterHtml } from "./encounters";
 import { section } from "./section";
 
 export function playerHtml(): string {
-  const shown = ui.theatreOrder?.active ? ui.theatreOrder : ui.order;
+  // Whichever fight is running (only one is): the theatre's list once it has started, else the map's.
+  const shown = ui.theatreOrder && ui.theatreOrder.round > 0 ? ui.theatreOrder : ui.order;
   const list = shown?.entries ?? [];
   return `
     <header><h1>Initiative</h1>${shown && shown.round > 0 ? `<span class="round">Round ${shown.round}</span>` : ""}</header>
@@ -48,50 +49,63 @@ export function rowHtml(e: Entry, index: number, all: Entry[]): string {
           down ? `<button class="icon move-down" type="button" title="Act after ${esc(all[index + 1].name)}">${ICON.down}</button>` : "<span></span>"
         }</span>`
       : `<span class="tie"></span>`;
-  const cls = [e.kind, e.id === ui.state.turn && ui.state.round > 0 ? "active" : "", e.held ? "held" : ""]
+  const cls = [e.kind, e.id === ui.state.turn && ui.state.round > 0 ? "active" : "", e.held ? "held" : "", e.repeat ? "repeat" : ""]
     .filter(Boolean)
     .join(" ");
   const t = e.tokens[0];
-  const hps =
-    e.kind !== "monster"
-      ? `<span class="tag">PC</span>`
-      : ui.editingHp === e.id
-        ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 · +5 · =20" aria-label="Damage or heal ${esc(e.name)}">`
-        : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
-  const combatant = ui.theatre.active && e.kind === "monster" ? combatantOf(e) : undefined;
-  const nameCell =
-    ui.editingName === e.id
-      ? `<input class="name-input" type="text" maxlength="40" value="${esc(combatant?.display ?? "")}" aria-label="Name players see for ${esc(e.name)}">`
-      : `<button class="name" type="button" title="${ui.theatre.active ? `Open the statblock${combatant ? ` · players see “${esc(combatant.display)}”` : ""}` : "Select on the map"}">${esc(e.name)}</button>`;
   const monster = e.kind === "monster";
+  const spacer = `<span class="icon-spacer"></span>`;
+  const combatant = ui.theatre.active && monster && !e.repeat ? combatantOf(e) : undefined;
+  const hps = !monster
+    ? `<span class="tag">${e.kind === "event" ? "Lair" : "PC"}</span>`
+    : ui.editingHp === e.id
+      ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 · +5 · =20" aria-label="Damage or heal ${esc(e.name)}">`
+      : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
+  const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` · players see “${esc(combatant.display)}”` : ""}` : "Select on the map";
+  // A second turn is driven from its first: no buttons of its own except the HP chip.
+  const own = !e.repeat;
   const binConfirm = ui.confirmBin === e.id;
   // Skull takes a monster out of the fight; once downed, this cell brings it back (full HP or as it was).
   const skullCell =
-    monster && e.downed
+    monster && own && e.downed
       ? ui.confirmRevive === e.id
         ? `<span class="revive-pop"><button class="revive-full" type="button" title="Back in the fight and the token shown, at full HP">Full HP</button><button class="revive-keep" type="button" title="Back in the fight and the token shown, HP as it was">Keep HP</button></span>`
         : `<button class="icon revive" type="button" title="Bring back into the fight">${ICON.revive}</button>`
-      : monster && !e.held
+      : monster && own && !e.held
         ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (bring it back later)"}">${ICON.skull}</button>`
-        : `<span class="icon-spacer"></span>`;
-  const theatreButtons = `${skullCell}${
-    monster || ui.theatre.active
+        : spacer;
+  const binCell =
+    own && (monster || e.kind === "event" || ui.theatre.active)
       ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${
-          ui.theatre.active ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"
+          ui.theatre.active || e.kind === "event" ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"
         }">${binConfirm ? "Delete?" : ICON.trash}</button>`
-      : `<span class="icon-spacer"></span>`
-  }${ui.theatre.active ? (combatant ? `<button class="icon rename" type="button" title="Change the name players see">${ICON.pencil}</button>` : `<span class="icon-spacer"></span>`) : ""}`;
+      : spacer;
+  const moreCell = monster && own ? `<button class="icon more ${ui.openMore === e.id ? "on" : ""}" type="button" title="More: ${combatant ? "the name players see, " : ""}acts twice">${ICON.more}</button>` : spacer;
+  const moreBox =
+    ui.openMore === e.id && monster && own
+      ? `<div class="more-box">
+        ${combatant ? `<label>Players see <input class="name-input" type="text" maxlength="40" value="${esc(combatant.display)}" aria-label="Name players see for ${esc(e.name)}"></label>` : ""}
+        <label class="opt" title="A solo boss takes a turn at count 20 and another at count 10, wherever it rolled"><input class="twice" type="checkbox" ${(ui.state.twice ?? []).includes(e.id) ? "checked" : ""}> Acts twice a round (counts 20 and 10)</label>
+      </div>`
+      : "";
   return `
-    <li class="${cls}${ui.theatre.active ? " theatre" : ""}" data-id="${esc(e.id)}">
-      <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="–" aria-label="Initiative for ${esc(e.name)}">
+    <li class="${cls}" data-id="${esc(e.id)}">
+      <input class="init" type="number" inputmode="numeric" value="${e.init ?? ""}" placeholder="–" aria-label="Initiative for ${esc(e.name)}" ${e.fixed ? "disabled" : ""}>
       ${tie}
-      ${nameCell}
+      <button class="name" type="button" title="${nameTip}">${esc(e.name)}</button>
       ${hps}
-      ${e.kind === "monster" ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : `<span class="icon-spacer"></span>`}
-      <button class="icon hold" type="button" title="${
-        e.held ? "Not in the fight yet (skipped, hidden from players' list): click to join" : "In the fight: click to hold back"
-      }">${e.held ? ICON.eyeOff : ICON.eye}</button>
-      ${theatreButtons}
+      ${monster && !e.fixed ? `<button class="icon reroll" type="button" title="Roll d20 ${e.mod >= 0 ? "+" : ""}${e.mod}">${ICON.dice}</button>` : spacer}
+      ${
+        own
+          ? `<button class="icon hold" type="button" title="${
+              e.held ? "Not in the fight yet (skipped, hidden from players' list): click to join" : "In the fight: click to hold back"
+            }">${e.held ? ICON.eyeOff : ICON.eye}</button>`
+          : spacer
+      }
+      ${skullCell}
+      ${binCell}
+      ${moreCell}
+      ${moreBox}
     </li>`;
 }
 
@@ -161,10 +175,11 @@ export function gmHtml(): string {
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     ${optionsHtml()}
     <div class="section">Initiative</div>
-    <div class="bar">
+    <div class="bar init-bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
       ${list.some((e) => e.kind === "monster" && e.init !== null) ? `<button id="reroll-all" type="button" title="Roll again for every monster (PC rolls stay)">Reroll</button>` : ""}
       ${started ? `<button id="prev" type="button" title="Previous turn">◀</button>` : ""}
+      ${ui.state.lair ? "" : `<button id="lair" type="button" title="Add a lair action at count 20">Lair</button>`}
       <button id="next" class="primary" type="button">${started ? "Next ▶" : "Start"}</button>
       ${started || Object.keys(ui.state.init).length ? `<button id="end" type="button">${ui.confirmEnd ? "End combat?" : "End"}</button>` : ""}
     </div>

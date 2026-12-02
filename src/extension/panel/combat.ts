@@ -63,8 +63,26 @@ export async function selectTokens(entry: Entry | undefined) {
   if (ids.length) await OBR.player.select(ids, true);
 }
 
+/** The fight on the other tab, if it's still running: only one of Map and Theatre runs at a time. */
+function otherFightRunning(): string | null {
+  const other = ui.theatre.active ? ui.sceneState : ui.theatre.combat;
+  if (other.round <= 0) return null;
+  return ui.theatre.active
+    ? "The Map fight hasn't ended yet: press End on the Map tab before starting one here."
+    : "The Theatre fight hasn't ended yet: press End on the Theatre tab before starting one here.";
+}
+
 export async function move(dir: 1 | -1) {
   const list = entries();
+  if (ui.state.round === 0 && dir === 1) {
+    const blocked = otherFightRunning();
+    if (blocked) {
+      ui.hpError = blocked;
+      render();
+      return;
+    }
+  }
+  ui.hpError = "";
   const next = step(list, ui.state, dir);
   await save(next);
   await selectTokens(list.find((e) => e.id === next.turn));
@@ -145,19 +163,39 @@ export async function bringBack(entry: Entry, fullHp: boolean) {
   await save({ held: rest(ui.state.held), pending: rest(ui.state.pending), downed: rest(ui.state.downed) });
 }
 
-/** Bin: out of the fight for good. On a map the token is deleted too, when Owlbear lets us. */
+/** Lair action: a row at count 20 (one per fight). */
+export async function addLair() {
+  await save({ lair: true });
+}
+
+/** Acts twice a round, at counts 20 and 10 (a solo boss). */
+export async function toggleTwice(entry: Entry) {
+  const twice = ui.state.twice ?? [];
+  await save({ twice: twice.includes(entry.id) ? twice.filter((id) => id !== entry.id) : [...twice, entry.id] });
+}
+
+/**
+ * Bin: out of the fight for good. On a map the token is deleted too, when Owlbear lets us. The
+ * fight's records for the token stay, so Owlbear's undo brings it back with its initiative and HP.
+ */
 export async function removeFromCombat(entry: Entry, all: Entry[]) {
+  if (entry.kind === "event") {
+    const gone = removeEntry({ ...EMPTY_THEATRE, combat: ui.state }, entry.id, all).combat;
+    await save({ ...gone, lair: false });
+    return;
+  }
   if (ui.theatre.active) {
     await changeTheatre(removeEntry(ui.theatre, entry.id, all));
     return;
   }
-  const next = removeEntry({ ...EMPTY_THEATRE, combat: ui.state }, entry.id, all).combat;
+  // Only the turn needs moving on; init, holds and marks stay for an undo.
+  const turn = removeEntry({ ...EMPTY_THEATRE, combat: ui.state }, entry.id, all).combat.turn;
   try {
     await OBR.scene.items.deleteItems(entry.tokens.map((t) => t.id));
   } catch {
     ui.hpError = "Couldn't delete the token (is it locked?). It's out of the turn order; delete it by hand.";
   }
-  await save(next);
+  if (turn !== ui.state.turn) await save({ turn });
 }
 
 /** A changed roll drops any hand-made position among ties. */

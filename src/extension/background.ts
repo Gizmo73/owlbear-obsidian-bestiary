@@ -352,8 +352,9 @@ async function updateCombat() {
     await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
     return;
   }
-  // Forget initiative and holds of tokens deleted from the map.
-  const pruned = pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id))));
+  // Between fights, forget initiative and holds of tokens deleted from the map. During a fight they stay:
+  // Owlbear's undo can bring a deleted token back, and it should return with its initiative.
+  const pruned = state.round === 0 ? pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id)))) : null;
   if (pruned) {
     await OBR.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...pruned }) });
     return;

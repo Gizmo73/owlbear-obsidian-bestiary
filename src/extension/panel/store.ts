@@ -18,7 +18,8 @@ export const ui = {
   sceneState: { ...EMPTY_COMBAT } as CombatState,
   theatre: { ...EMPTY_THEATRE } as TheatreState,
   theatreOrder: null as (PublicOrder & { active?: boolean }) | null,
-  editingName: null as string | null,
+  /** Row whose extra options (players' name, acts twice) are open. */
+  openMore: null as string | null,
   confirmClear: false,
   confirmBin: null as string | null,
   /** Entry whose bring-back choice (full HP or keep HP) is open. */

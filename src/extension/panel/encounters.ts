@@ -24,6 +24,9 @@ export function bestiarySearch(): BestiarySearch | null {
   return cached.search;
 }
 
+/** The creature whose name is exactly what was typed (any case), if there is one. */
+export const exactCreature = (name: string) => loadIndex()?.creatures.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
+
 export const searchBestiary = (query: string) => bestiarySearch()?.search(query, 6) ?? [];
 
 const label = (name: string, count: number) => (count > 1 ? `${name} ×${count}` : name);
@@ -76,7 +79,7 @@ async function addToMap(specs: CreatureSpec[]) {
 /** The "Add creature" box: one creature, `count` times, to the map or the list. */
 export async function addCreature(name: string, count: number) {
   if (ui.insertingEncounter) return;
-  const known = bestiarySearch()?.find(name);
+  const known = exactCreature(name);
   if (!known) return;
   const specs = [{ name: known.name, count }];
   if (ui.theatre.active) addToTheatre(specs);

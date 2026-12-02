@@ -114,6 +114,7 @@ export function removeEntry(t: TheatreState, entryId: string, entries: Entry[]):
   combat.held = combat.held.filter((id) => id !== entryId);
   combat.pending = (combat.pending ?? []).filter((id) => id !== entryId);
   combat.downed = (combat.downed ?? []).filter((id) => id !== entryId);
+  combat.twice = (combat.twice ?? []).filter((id) => id !== entryId);
   return {
     ...t,
     combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),

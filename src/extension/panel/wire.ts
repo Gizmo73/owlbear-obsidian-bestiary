@@ -5,6 +5,7 @@ import { type Entry, moveInTie, rollD20 } from "../../shared/turns";
 import { esc, setPort, setSectionOpen, setUnticked, setUseMaxHp } from "../common";
 import { channel } from "./bus";
 import {
+  addLair,
   applyHpTo,
   bringBack,
   changeTheatre,
@@ -18,9 +19,10 @@ import {
   selectTokens,
   setTheatre,
   toggleHeld,
+  toggleTwice,
   withoutTie,
 } from "./combat";
-import { addCreature, bestiarySearch, currentEncounter, insertEncounter, searchBestiary } from "./encounters";
+import { addCreature, currentEncounter, exactCreature, insertEncounter, searchBestiary } from "./encounters";
 import { choose, insertParty } from "./party";
 import { entries, render, root, ui } from "./store";
 
@@ -132,12 +134,22 @@ function wireAdd() {
     const list = document.getElementById("add-matches");
     if (list) list.innerHTML = searchBestiary(search.value).map((c) => `<option value="${esc(c.name)}"></option>`).join("");
   };
+  // Match first: a name that isn't exact is completed to the best match and shown, so nothing is added by surprise.
   const add = () => {
-    const known = bestiarySearch()?.find(search.value) ?? searchBestiary(search.value)[0];
+    const typed = search.value.trim();
+    const exact = exactCreature(typed);
+    if (!exact) {
+      const best = searchBestiary(typed)[0];
+      if (best) {
+        search.value = best.name;
+        fill();
+        search.focus();
+      }
+      return;
+    }
     const count = Math.max(1, Math.min(50, Math.trunc(Number((document.getElementById("add-count") as HTMLInputElement).value)) || 1));
-    if (!known) return;
     search.value = "";
-    void addCreature(known.name, count);
+    void addCreature(exact.name, count);
   };
   search.addEventListener("input", fill);
   search.addEventListener("keydown", (e) => {
@@ -173,6 +185,7 @@ function wireEncounters() {
 
 function wireInitiative() {
   on("roll", () => void rollMissing());
+  on("lair", () => void addLair());
   on("reroll-all", () => void rerollMonsters());
   on("next", () => void move(1));
   on("prev", () => void move(-1));
@@ -182,7 +195,14 @@ function wireInitiative() {
       (v) => (ui.confirmEnd = v),
       4000,
       () => {
-        // Monsters waiting hidden for a reveal stay held (and downed ones stay marked).
+        // Theatre: the fight is over, so the list goes with it (the party choice stays).
+        if (ui.theatre.active) {
+          ui.partyNotice = "";
+          ui.encounterNotice = "";
+          void changeTheatre(clearTheatre(ui.theatre));
+          return;
+        }
+        // Map: monsters waiting hidden for a reveal stay held (and downed ones stay marked); the lair is gone.
         const waiting = new Set(ui.state.pending ?? []);
         void save({
           round: 0,
@@ -191,6 +211,7 @@ function wireInitiative() {
           held: ui.state.held.filter((id) => waiting.has(id)),
           downed: (ui.state.downed ?? []).filter((id) => waiting.has(id)),
           tiebreak: {},
+          lair: false,
         });
       },
     ),
@@ -245,7 +266,7 @@ function wireRow(li: HTMLLIElement) {
         () => void removeFromCombat(entry, list),
       );
   });
-  wireName(li, entry);
+  wireMore(li, entry);
   wireHp(li, entry);
 }
 
@@ -264,21 +285,20 @@ function wireInit(li: HTMLLIElement, entry: Entry) {
   });
 }
 
-/** Theatre: the pencil swaps the name for a box; Enter or leaving it keeps the new name, Esc drops it. */
-function wireName(li: HTMLLIElement, entry: Entry) {
-  li.querySelector(".rename")?.addEventListener("click", () => {
-    ui.editingName = entry.id;
+/** The ⋯ button opens a row's extra options: the name players see (Theatre) and "acts twice". */
+function wireMore(li: HTMLLIElement, entry: Entry) {
+  li.querySelector(".more")?.addEventListener("click", () => {
+    ui.openMore = ui.openMore === entry.id ? null : entry.id;
     render();
-    root.querySelector<HTMLInputElement>(`li[data-id="${CSS.escape(entry.id)}"] .name-input`)?.select();
+    root.querySelector<HTMLInputElement>(`li[data-id="${CSS.escape(entry.id)}"] .name-input`)?.focus();
   });
+  li.querySelector(".twice")?.addEventListener("change", () => void toggleTwice(entry));
   const nameInput = li.querySelector<HTMLInputElement>(".name-input");
   if (!nameInput) return;
-  nameInput.focus();
   let done = false;
   const finish = (keep: boolean) => {
     if (done) return;
     done = true;
-    ui.editingName = null;
     const display = nameInput.value.trim();
     nameInput.blur(); // a focused box holds the redraw back
     if (keep && display) void changeTheatre(updateCombatant(ui.theatre, entry.id, { display }));

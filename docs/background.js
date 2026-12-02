@@ -4003,8 +4003,9 @@
   }
 
   // src/shared/turns.ts
-  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [], downed: [] };
+  var EMPTY_COMBAT = { round: 0, turn: null, party: null, members: [], init: {}, held: [], tiebreak: {}, pending: [], downed: [], lair: false, twice: [] };
   var monsterId = (creature) => `m:${matchKey(creature)}`;
+  var LAIR_ID = "x:lair";
   var tokenEntryId = (tokenId) => `t:${tokenId}`;
   var pcId = (name) => `p:${matchKey(name)}`;
   function monsterName(creature, n, siblings) {
@@ -4026,6 +4027,7 @@
     const byId = /* @__PURE__ */ new Map();
     const held = new Set(state.held);
     const downed = new Set(state.downed ?? []);
+    const twice = new Set(state.twice ?? []);
     const initOf = (...ids) => {
       for (const id of ids) if (typeof state.init[id] === "number") return state.init[id];
       return null;
@@ -4052,6 +4054,27 @@
       entry.tokens.push({ id: t.id, hp: t.hp, maxHp: t.maxHp, visible: t.visible });
       entry.shown = t.shown;
       byId.set(id, entry);
+      if (twice.has(id)) {
+        entry.init = 20;
+        entry.fixed = true;
+        const secondId = `${id}+2`;
+        byId.set(secondId, {
+          ...entry,
+          id: secondId,
+          name: `${entry.name} (2nd turn)`,
+          group: secondId,
+          init: 10,
+          tie: typeof state.tiebreak?.[secondId] === "number" ? state.tiebreak[secondId] : void 0,
+          repeat: id,
+          tokens: entry.tokens
+        });
+      }
+    }
+    if (state.lair) {
+      const id = LAIR_ID;
+      const entry = make(id, "event", "Lair action", 0);
+      entry.init = initOf(id) ?? 20;
+      byId.set(id, entry);
     }
     for (const t of pcTokens) {
       const id = pcId(t.pc);
@@ -4061,6 +4084,7 @@
     }
     return [...byId.values()].sort(compareEntries);
   }
+  var KIND_RANK = { monster: 0, pc: 1, event: 2 };
   function compareEntries(a, b) {
     if (a.init === null || b.init === null) {
       if (a.init !== b.init) return a.init === null ? 1 : -1;
@@ -4070,7 +4094,7 @@
       if (b.tie === void 0) return -1;
       if (a.tie !== b.tie) return a.tie - b.tie;
     }
-    if (a.kind !== b.kind) return a.kind === "monster" ? -1 : 1;
+    if (a.kind !== b.kind) return KIND_RANK[a.kind] - KIND_RANK[b.kind];
     if (a.mod !== b.mod) return b.mod - a.mod;
     return a.name.localeCompare(b.name, void 0, { numeric: true });
   }
@@ -4080,14 +4104,14 @@
   function publicOrder(entries, state) {
     return {
       round: state.round,
-      entries: acting(entries).filter((e) => e.kind === "pc" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "pc" ? e.name : e.shown?.trim() || "Creature", active: e.id === state.turn }))
+      entries: acting(entries).filter((e) => e.kind !== "monster" || e.tokens.some((t) => t.visible)).map((e) => ({ name: e.kind === "monster" ? e.shown?.trim() || "Creature" : e.name, active: e.id === state.turn }))
     };
   }
   function releaseRevealed(state, visible) {
     const pending = state.pending ?? [];
     if (!pending.length) return null;
     const revealed = new Set(pending.filter((id) => visible.get(id) === true));
-    const stillPending = pending.filter((id) => visible.get(id) === false);
+    const stillPending = pending.filter((id) => visible.get(id) !== true);
     if (!revealed.size && stillPending.length === pending.length) return null;
     return { held: state.held.filter((id) => !revealed.has(id)), pending: stillPending, downed: (state.downed ?? []).filter((id) => !revealed.has(id)) };
   }
@@ -4095,8 +4119,8 @@
     const gone = (id) => id.startsWith("t:") && !tokenIds.has(id);
     const list = (ids) => (ids ?? []).filter((id) => !gone(id));
     const rec = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([id]) => !gone(id)));
-    const next = { init: rec(state.init), tiebreak: rec(state.tiebreak), held: list(state.held), pending: list(state.pending), downed: list(state.downed) };
-    const changed = Object.keys(next.init).length !== Object.keys(state.init).length || Object.keys(next.tiebreak).length !== Object.keys(state.tiebreak ?? {}).length || next.held.length !== state.held.length || next.pending.length !== (state.pending ?? []).length || next.downed.length !== (state.downed ?? []).length;
+    const next = { init: rec(state.init), tiebreak: rec(state.tiebreak), held: list(state.held), pending: list(state.pending), downed: list(state.downed), twice: list(state.twice) };
+    const changed = Object.keys(next.init).length !== Object.keys(state.init).length || Object.keys(next.tiebreak).length !== Object.keys(state.tiebreak ?? {}).length || next.held.length !== state.held.length || next.pending.length !== (state.pending ?? []).length || next.downed.length !== (state.downed ?? []).length || next.twice.length !== (state.twice ?? []).length;
     return changed ? next : null;
   }
 
@@ -4948,7 +4972,7 @@
       await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...released }) });
       return;
     }
-    const pruned = pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id))));
+    const pruned = state.round === 0 ? pruneGone(state, new Set(monsters.map((t) => tokenEntryId(t.id)))) : null;
     if (pruned) {
       await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean({ ...state, ...pruned }) });
       return;

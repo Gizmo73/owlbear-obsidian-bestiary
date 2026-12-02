@@ -747,13 +747,20 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   const full = await tok();
   check("full HP: back at maximum", full.visible === true && full.hp === full.maxHp, JSON.stringify(full));
 
-  // A token deleted in Owlbear itself leaves nothing behind in the fight's records.
+  // A token deleted in Owlbear itself keeps its records during the fight, so Owlbear's undo brings it back whole.
   await P().locator(`li[data-id='${rowId}'] .skull`).click();
   await page.waitForTimeout(300);
-  await page.evaluate((id) => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => i.id !== id))), tokenId);
+  const gone = await page.evaluate((id) => { const i = host.state.items.find((x) => x.id === id); host.state.items = host.state.items.filter((x) => x.id !== id); host.editItems(() => undefined); return JSON.parse(JSON.stringify(i)); }, tokenId);
   await page.waitForTimeout(700);
   const rec = await page.evaluate((k) => JSON.stringify(host.state.sceneMeta[k] ?? {}), "com.gizmo73.obsidian-bestiary/combat");
-  check("deleting a token in Owlbear clears its initiative and marks", !rec.includes(rowId), rec.slice(0, 160));
+  check("a deleted token's marks stay during the fight (undo-safe)", rec.includes(rowId), rec.slice(0, 160));
+  await page.evaluate((item) => host.editItems((items) => items.push(item)), gone); // what Owlbear's undo does
+  await page.waitForTimeout(700);
+  const back = await page.evaluate(([id, k]) => host.state.items.find((x) => x.id === id)?.metadata[k]?.hp, [tokenId, KEY]);
+  check("undo brings the token back with its HP, still marked downed", back === full.hp && /held/.test((await P().locator(`li[data-id='${rowId}']`).getAttribute("class")) ?? ""), String(back));
+  await P().locator(`li[data-id='${rowId}'] .revive`).click();
+  await P().locator(`li[data-id='${rowId}'] .revive-keep`).click();
+  await page.waitForTimeout(400);
 
   const before = await page.evaluate(() => host.state.items.length);
   await P().locator("#add-search").fill("Goblin");
@@ -781,18 +788,35 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
 
   const ringKey = `${ROOM}/turn-ring`;
   check("map tab: the active token has its ring", (await page.evaluate((k) => host.state.local.filter((i) => i.metadata[k]).length, ringKey)) > 0);
+  // Only one fight runs at a time: a map fight in progress blocks starting one in Theatre.
+  await P().locator("#roll").click();
+  await page.waitForTimeout(300);
+  await P().locator("#next").click();
+  await page.waitForTimeout(300);
+  await P().locator("#tab-theatre").click();
+  await page.waitForTimeout(300);
+  await P().locator("#next").click();
+  await page.waitForTimeout(300);
+  check("Theatre won't start while the Map fight is running, and says why", /Map fight hasn't ended/.test(await P().locator(".error").innerText()) && (await room())?.combat.round === 0, await P().locator(".error").innerText().catch(() => ""));
+  await P().locator("#tab-map").click();
+  await P().locator("#end").click();
+  await P().locator("#end").click();
+  await page.waitForTimeout(400);
   await P().locator("#tab-theatre").click();
   await page.waitForTimeout(300);
   check("theatre mode: the map's tokens leave the list, and the room remembers the mode", (await rows().count()) === 0 && (await room())?.active === true);
 
   await addCreature("Goblin", 2);
-  await P().locator("#add-search").fill("Hobgoblin");
+  await P().locator("#add-search").fill("hobg");
+  await P().locator("#add-search").press("Enter");
+  await page.waitForTimeout(250);
+  check("add box: a partial name is completed to the best match first, nothing added yet", (await P().locator("#add-search").inputValue()) === "Hobgoblin" && (await rows().count()) === 2);
   await P().locator("#add-search").press("Enter");
   await page.waitForTimeout(250);
   check("add creatures from the bestiary: two goblins and a hobgoblin, no tokens needed", (await rows().count()) === 3 && (await room())?.combatants.length === 3, String(await rows().count()));
   check("adding a creature never touches the map", (await page.evaluate(() => host.state.items.length)) === itemsBefore);
 
-  await rows().nth(0).locator(".rename").click();
+  await rows().nth(0).locator(".more").click();
   await P().locator(".name-input").fill("Cultist");
   await P().locator(".name-input").press("Enter");
   await page.waitForTimeout(250);
@@ -804,6 +828,25 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(300);
   const seen = await roomOrder();
   check("players' list: display names only, no HP, no creature names", seen?.active === true && seen.entries.some((e) => e.name === "Cultist") && !JSON.stringify(seen).match(/Goblin|\d+\/\d+/), JSON.stringify(seen));
+
+  await P().locator("#lair").click();
+  await page.waitForTimeout(300);
+  check("lair action: a row at count 20 that players see", (await P().locator("ol.order li.event input.init").inputValue()) === "20" && (await roomOrder())?.entries.some((e) => e.name === "Lair action"), JSON.stringify(await roomOrder()));
+  await P().locator("ol.order li.event .remove").click();
+  await page.waitForTimeout(300);
+  check("...and the bin takes it away again", (await P().locator("ol.order li.event").count()) === 0 && (await roomOrder())?.entries.every((e) => e.name !== "Lair action"));
+
+  const bossId = await rows().nth(2).getAttribute("data-id");
+  const boss = P().locator(`ol.order li[data-id='${bossId}']`);
+  await boss.locator(".more").click();
+  await boss.locator(".twice").check();
+  await page.waitForTimeout(300);
+  const twiceRows = await P().locator("ol.order li").evaluateAll((lis) => lis.map((l) => `${l.querySelector(".name").textContent}:${l.querySelector("input.init").value}`));
+  check("acts twice: the same creature at counts 20 and 10", twiceRows.some((r) => /:20$/.test(r)) && twiceRows.some((r) => /\(2nd turn\):10$/.test(r)), twiceRows.join(" | "));
+  check("...and players see it twice", (await roomOrder())?.entries.filter((e) => /^Creature/.test(e.name)).length >= 3, JSON.stringify(await roomOrder()));
+  await boss.locator(".twice").uncheck();
+  await page.waitForTimeout(300);
+  check("...switching it off brings back its own roll", (await P().locator("ol.order li.repeat").count()) === 0);
 
   await rows().nth(1).locator(".chip").click();
   await P().locator(".hp-input").fill("=0");
@@ -833,6 +876,11 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(250);
   check("remove button takes a row out of the fight", (await rows().count()) === 2 && (await room())?.combatants.length === 2);
 
+  await P().locator("#end").click();
+  await P().locator("#end").click();
+  await page.waitForTimeout(300);
+  check("ending a Theatre fight clears the list", (await rows().count()) === 0 && (await room())?.combatants.length === 0 && (await room())?.combat.round === 0);
+  await addCreature("Goblin", 2);
   await P().locator("#clear-theatre").click();
   await P().locator("#clear-theatre").click();
   await page.waitForTimeout(250);
@@ -842,6 +890,12 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await P().locator("#tab-map").click();
   await page.waitForTimeout(300);
   check("leaving theatre mode brings the map's order back, untouched", (await rows().count()) > 0 && (await page.evaluate(() => host.state.items.length)) === itemsBefore && (await roomOrder())?.active === false);
+  // the map fight for the player checks below (the guard test above ended the earlier one)
+  await setInit("p:berald", 20);
+  await P().locator("#roll").click();
+  await page.waitForTimeout(300);
+  await P().locator("#next").click();
+  await page.waitForTimeout(400);
 }
 
 // ------------------------------------------------------------ 10. players
@@ -855,11 +909,11 @@ check("player gets no local labels or rings", (await page.evaluate(() => host.st
 await P().locator("body").screenshot({ path: join(tmp, "panel-player.png") });
 
 // A theatre fight shows players the same names-only list, from the room.
-await page.evaluate(() => { host.state.roomMeta["com.gizmo73.obsidian-bestiary/theatre-order"] = { active: true, round: 1, entries: [{ name: "Cultist", active: true }, { name: "Berald", active: false }] }; });
+await page.evaluate(() => { host.state.roomMeta["com.gizmo73.obsidian-bestiary/theatre-order"] = { active: false, round: 1, entries: [{ name: "Cultist", active: true }, { name: "Berald", active: false }] }; });
 await page.evaluate(() => host.open("popover", "popover.html", 360, 320));
 await page.waitForTimeout(800);
 const theatreText = await P().locator("body").innerText();
-check("player panel shows the theatre list (names only)", /Cultist/.test(theatreText) && /Berald/.test(theatreText) && !/\d+\/\d+|Goblin/.test(theatreText), theatreText.replace(/\s+/g, " "));
+check("player panel shows a running theatre fight (even with the GM on the Map tab), names only", /Cultist/.test(theatreText) && /Berald/.test(theatreText) && !/\d+\/\d+|Goblin/.test(theatreText), theatreText.replace(/\s+/g, " "));
 
 // No source-level mix-ups leaked into the panel's wording (e.g. a variable name in the text).
 {
