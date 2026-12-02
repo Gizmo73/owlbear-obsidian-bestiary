@@ -121,5 +121,3 @@ on GitHub (Releases → *Draft a new release* → new tag `0.1.2` on the branch 
 *Release Obsidian plugin* workflow builds it and attaches `main.js` and `manifest.json`, which is
 what BRAT installs. Tags with a suffix (`0.2.0-beta.1`) become pre-releases. The Owlbear
 extension updates separately: GitHub Pages serves whatever is in `docs/` on the Pages branch.
-
-`Fantasy Statblocks/` and `Initiative Tracker/` hold copies of those plugins for reference.
