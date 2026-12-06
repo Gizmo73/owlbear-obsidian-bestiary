@@ -22,7 +22,7 @@ import {
   toggleTwice,
   withoutTie,
 } from "./combat";
-import { addCreature, currentEncounter, exactCreature, insertEncounter, saveHiddenAsEncounter, searchBestiary } from "./encounters";
+import { addCreature, currentEncounter, encounterNamed, exactCreature, insertEncounter, saveHiddenAsEncounter, searchBestiary } from "./encounters";
 import { choose, insertParty } from "./party";
 import { entries, render, root, ui } from "./store";
 
@@ -160,7 +160,21 @@ function wireAdd() {
 
 function wireEncounters() {
   on("insert-encounter", () => void insertEncounter());
-  on("save-hidden", () => void saveHiddenAsEncounter((document.getElementById("save-name") as HTMLInputElement | null)?.value ?? ""));
+  document.getElementById("save-name")?.addEventListener("input", (e) => {
+    ui.saveName = (e.target as HTMLInputElement).value;
+    ui.confirmOverwrite = null;
+  });
+  on("save-hidden", () => {
+    const same = encounterNamed(ui.saveName);
+    // A name that's already in the list asks before replacing it.
+    if (!same) return void saveHiddenAsEncounter(ui.saveName);
+    twoClicks(
+      () => ui.confirmOverwrite === same.id,
+      (v) => (ui.confirmOverwrite = v ? same.id : null),
+      3000,
+      () => void saveHiddenAsEncounter(ui.saveName, same),
+    );
+  });
   on("remove-encounter", () => {
     const e = currentEncounter();
     if (!e) return;

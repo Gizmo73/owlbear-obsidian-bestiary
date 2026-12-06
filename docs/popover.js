@@ -4289,6 +4289,10 @@
     encounterNotice: "",
     insertingEncounter: false,
     confirmRemove: false,
+    /** What's typed in the "save hidden tokens" name box (kept across redraws). */
+    saveName: "",
+    /** Name the Save hidden button is armed to overwrite, if any. */
+    confirmOverwrite: null,
     hpError: "",
     connOpen: false
   };
@@ -4993,7 +4997,7 @@
     );
   }
   var SAVE_PROTOCOL = 6;
-  async function saveHiddenAsEncounter(name) {
+  async function saveHiddenAsEncounter(name, replace) {
     if (ui.insertingEncounter) return;
     try {
       const items = await lib_default.scene.items.getItems();
@@ -5002,7 +5006,8 @@
       if (!encounter) {
         ui.encounterNotice = "No hidden, linked tokens on the map to save.";
       } else {
-        ui.encounterNotice = `Saved \u201C${encounter.name}\u201D (${summarize(encounter.creatures)}) to the list.`;
+        if (replace) Object.assign(encounter, { id: replace.id, name: replace.name });
+        ui.encounterNotice = `${replace ? "Replaced" : "Saved"} \u201C${encounter.name}\u201D (${summarize(encounter.creatures)}) ${replace ? "in" : "to"} the list.`;
         ui.encounterId = encounter.id;
         channel.post({ type: "save-encounter", encounter });
       }
@@ -5011,13 +5016,18 @@
     }
     render();
   }
+  function encounterNamed(name) {
+    const key = name.trim().toLowerCase();
+    return key ? (ui.encounters?.encounters ?? []).find((e) => e.name.trim().toLowerCase() === key) : void 0;
+  }
   function saveHiddenHtml() {
     if (ui.theatre.active) return "";
     const ok = ui.status?.state === "connected" && (ui.status.protocol ?? 1) >= SAVE_PROTOCOL;
     const title = ok ? "Save the hidden, linked tokens on the map as an encounter (creature mix only)" : ui.status?.state === "connected" ? "Update Owlbear Bestiary Bridge in Obsidian to save encounters from the map" : "Connect to Obsidian to save encounters";
+    const armed = ui.confirmOverwrite !== null && ui.confirmOverwrite === encounterNamed(ui.saveName)?.id;
     return `<div class="bar">
-    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name">
-    <button id="save-hidden" type="button" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${title}">Save hidden</button>
+    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name" value="${esc(ui.saveName)}">
+    <button id="save-hidden" type="button" class="${armed ? "danger confirm" : ""}" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${armed ? "Click again to replace the encounter with this name" : title}">${armed ? "Overwrite?" : "Save hidden"}</button>
   </div>`;
   }
 
@@ -5282,7 +5292,20 @@
   }
   function wireEncounters() {
     on("insert-encounter", () => void insertEncounter());
-    on("save-hidden", () => void saveHiddenAsEncounter(document.getElementById("save-name")?.value ?? ""));
+    document.getElementById("save-name")?.addEventListener("input", (e) => {
+      ui.saveName = e.target.value;
+      ui.confirmOverwrite = null;
+    });
+    on("save-hidden", () => {
+      const same = encounterNamed(ui.saveName);
+      if (!same) return void saveHiddenAsEncounter(ui.saveName);
+      twoClicks(
+        () => ui.confirmOverwrite === same.id,
+        (v) => ui.confirmOverwrite = v ? same.id : null,
+        3e3,
+        () => void saveHiddenAsEncounter(ui.saveName, same)
+      );
+    });
     on("remove-encounter", () => {
       const e = currentEncounter();
       if (!e) return;

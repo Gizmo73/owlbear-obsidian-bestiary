@@ -151,7 +151,7 @@ export function encounterHtml(): string {
 const SAVE_PROTOCOL = 6;
 
 /** The hidden, linked tokens on the map, saved as an encounter in Obsidian's list (creature mix only). */
-export async function saveHiddenAsEncounter(name: string) {
+export async function saveHiddenAsEncounter(name: string, replace?: StagedEncounter) {
   if (ui.insertingEncounter) return;
   try {
     const items = await OBR.scene.items.getItems();
@@ -160,7 +160,9 @@ export async function saveHiddenAsEncounter(name: string) {
     if (!encounter) {
       ui.encounterNotice = "No hidden, linked tokens on the map to save.";
     } else {
-      ui.encounterNotice = `Saved “${encounter.name}” (${summarize(encounter.creatures)}) to the list.`;
+      // Same id as the one it replaces, so the plugin swaps it in place.
+      if (replace) Object.assign(encounter, { id: replace.id, name: replace.name });
+      ui.encounterNotice = `${replace ? "Replaced" : "Saved"} “${encounter.name}” (${summarize(encounter.creatures)}) ${replace ? "in" : "to"} the list.`;
       ui.encounterId = encounter.id;
       channel.post({ type: "save-encounter", encounter });
     }
@@ -168,6 +170,12 @@ export async function saveHiddenAsEncounter(name: string) {
     ui.encounterNotice = `Couldn't save: ${describeError(err)}`;
   }
   render();
+}
+
+/** The listed encounter with this name (any case), which saving under that name would replace. */
+export function encounterNamed(name: string): StagedEncounter | undefined {
+  const key = name.trim().toLowerCase();
+  return key ? (ui.encounters?.encounters ?? []).find((e) => e.name.trim().toLowerCase() === key) : undefined;
 }
 
 /** Name box and button for saving the map's hidden tokens as an encounter. Map tab only. */
@@ -179,8 +187,9 @@ export function saveHiddenHtml(): string {
     : ui.status?.state === "connected"
       ? "Update Owlbear Bestiary Bridge in Obsidian to save encounters from the map"
       : "Connect to Obsidian to save encounters";
+  const armed = ui.confirmOverwrite !== null && ui.confirmOverwrite === encounterNamed(ui.saveName)?.id;
   return `<div class="bar">
-    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name">
-    <button id="save-hidden" type="button" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${title}">Save hidden</button>
+    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name" value="${esc(ui.saveName)}">
+    <button id="save-hidden" type="button" class="${armed ? "danger confirm" : ""}" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${armed ? "Click again to replace the encounter with this name" : title}">${armed ? "Overwrite?" : "Save hidden"}</button>
   </div>`;
 }

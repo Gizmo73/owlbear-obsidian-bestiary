@@ -39,6 +39,10 @@ export const ui = {
   encounterNotice: "",
   insertingEncounter: false,
   confirmRemove: false,
+  /** What's typed in the "save hidden tokens" name box (kept across redraws). */
+  saveName: "",
+  /** Name the Save hidden button is armed to overwrite, if any. */
+  confirmOverwrite: null as string | null,
   hpError: "",
   connOpen: false,
 };
