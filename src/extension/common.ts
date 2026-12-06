@@ -3,6 +3,7 @@
 import { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { BestiaryEntry } from "../shared/bestiary";
 import { DEFAULT_PORT, type EncountersPayload, type PartiesPayload, type TokenArt } from "../shared/protocol";
+import type { StagedEncounter } from "../shared/encounter";
 import { matchKey } from "../shared/names";
 import { EMPTY_COMBAT, type CombatState, type MonsterToken, type PcToken, type PublicOrder, withoutNumber } from "../shared/turns";
 
@@ -345,6 +346,7 @@ export type ChannelMessage =
   | { type: "get-encounters" }
   | { type: "encounters"; payload: EncountersPayload | null; error?: string }
   | { type: "remove-encounter"; id: string }
+  | { type: "save-encounter"; encounter: StagedEncounter }
   | { type: "save-creature-art"; art: Record<string, TokenArt | null> };
 
 /** Same-origin channel between this extension's iframes in this browser tab. */

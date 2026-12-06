@@ -113,6 +113,23 @@ export function mergeCreatures(specs: CreatureSpec[]): CreatureSpec[] {
   return out;
 }
 
+/**
+ * A map snapshot as an encounter: the creature names found on tokens (one entry per token),
+ * counted per creature in the order first seen. Nothing but the mix is kept.
+ */
+export function encounterFromTokens(names: string[], name: string, now = Date.now()): StagedEncounter | null {
+  const counts = new Map<string, number>();
+  for (const n of names) if (n.trim()) counts.set(n, (counts.get(n) ?? 0) + 1);
+  if (!counts.size) return null;
+  return {
+    id: `map:${now}`,
+    name: name.trim() || `Map encounter ${new Date(now).toISOString().slice(0, 10)}`,
+    from: "Owlbear map",
+    creatures: [...counts].map(([n, count]) => ({ name: n, count })),
+    addedAt: now,
+  };
+}
+
 /** A parsed `encounter` block (already YAML-decoded). */
 export function parseEncounterBlock(data: unknown): { name?: string; party?: string; creatures: CreatureSpec[] } {
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;

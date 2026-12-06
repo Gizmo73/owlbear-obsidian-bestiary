@@ -2,11 +2,11 @@
 // hidden, linked tokens; on the Theatre tab they go into the list.
 
 import OBR from "@owlbear-rodeo/sdk";
-import { type CreatureSpec, type StagedEncounter, summarize } from "../../shared/encounter";
+import { type CreatureSpec, type StagedEncounter, encounterFromTokens, summarize } from "../../shared/encounter";
 import { BestiarySearch } from "../../shared/search";
 import { addCombatants } from "../../shared/theatre";
 import { describeError } from "../assets";
-import { creatureFromEntry, esc, loadIndex, readCombat } from "../common";
+import { creatureFromEntry, esc, loadIndex, readCombat, readCreature } from "../common";
 import { describeInsert, insertCreatures } from "../insert";
 import { channel } from "./bus";
 import { changeTheatre } from "./combat";
@@ -145,4 +145,42 @@ export function encounterHtml(): string {
       needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""
     }</div>`,
   );
+}
+
+/** Oldest plugin protocol that can store an encounter made here. */
+const SAVE_PROTOCOL = 6;
+
+/** The hidden, linked tokens on the map, saved as an encounter in Obsidian's list (creature mix only). */
+export async function saveHiddenAsEncounter(name: string) {
+  if (ui.insertingEncounter) return;
+  try {
+    const items = await OBR.scene.items.getItems();
+    const names = items.filter((i) => !i.visible).flatMap((i) => readCreature(i.metadata)?.name ?? []);
+    const encounter = encounterFromTokens(names, name);
+    if (!encounter) {
+      ui.encounterNotice = "No hidden, linked tokens on the map to save.";
+    } else {
+      ui.encounterNotice = `Saved “${encounter.name}” (${summarize(encounter.creatures)}) to the list.`;
+      ui.encounterId = encounter.id;
+      channel.post({ type: "save-encounter", encounter });
+    }
+  } catch (err) {
+    ui.encounterNotice = `Couldn't save: ${describeError(err)}`;
+  }
+  render();
+}
+
+/** Name box and button for saving the map's hidden tokens as an encounter. Map tab only. */
+export function saveHiddenHtml(): string {
+  if (ui.theatre.active) return "";
+  const ok = ui.status?.state === "connected" && (ui.status.protocol ?? 1) >= SAVE_PROTOCOL;
+  const title = ok
+    ? "Save the hidden, linked tokens on the map as an encounter (creature mix only)"
+    : ui.status?.state === "connected"
+      ? "Update Owlbear Bestiary Bridge in Obsidian to save encounters from the map"
+      : "Connect to Obsidian to save encounters";
+  return `<div class="bar">
+    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name">
+    <button id="save-hidden" type="button" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${title}">Save hidden</button>
+  </div>`;
 }

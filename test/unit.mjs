@@ -236,6 +236,13 @@ eq("same creature listed twice adds up", S.parseEncounterBlock({ creatures: ["2:
 eq("no name / no creatures is fine", S.parseEncounterBlock(null), { name: undefined, party: undefined, creatures: [] });
 eq("summary", S.summarize([{ name: "Goblin", count: 12 }, { name: "Hobgoblin Iron Chaplain", count: 1 }]), "Goblin ×12, Hobgoblin Iron Chaplain");
 
+// ------------------------------------------------------------ map snapshot
+eq("snapshot counts creatures in first-seen order", S.encounterFromTokens(["Goblin", "Ogre", "Goblin", "Goblin"], " Ambush ", 5), {
+  id: "map:5", name: "Ambush", from: "Owlbear map", creatures: [{ name: "Goblin", count: 3 }, { name: "Ogre", count: 1 }], addedAt: 5,
+});
+eq("snapshot with nothing is null", S.encounterFromTokens(["", "  "], "x"), null);
+eq("snapshot default name is dated", S.encounterFromTokens(["Wolf"], "", Date.UTC(2026, 11, 6)).name, "Map encounter 2026-12-06");
+
 // ------------------------------------------------------------ Initiative Tracker import (test/fixtures)
 const itData = JSON.parse(await readFile(join(root, "test", "fixtures", "initiative-tracker.json"), "utf8"));
 const imp = S.importInitiativeTracker(itData, 1);

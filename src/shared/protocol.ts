@@ -5,8 +5,8 @@
 import type { BestiaryEntry } from "./bestiary";
 import type { StagedEncounter } from "./encounter";
 
-export const PROTOCOL_VERSION = 5;
-/** Oldest plugin protocol the extension still works with (parties need 2, saved party tokens 3, encounters 4, creature sizes and max HP 5). */
+export const PROTOCOL_VERSION = 6;
+/** Oldest plugin protocol the extension still works with (parties need 2, saved party tokens 3, encounters 4, creature sizes and max HP 5, encounters saved from the map 6). */
 export const MIN_PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 27190;
 
@@ -26,6 +26,8 @@ export type Request =
   | { kind: "saveTokenArt"; art: Record<string, TokenArt | null> }
   | { kind: "getEncounters" }
   | { kind: "removeEncounter"; encounterId: string }
+  /** Add an encounter made in Owlbear (a snapshot of the map) to the list. */
+  | { kind: "saveEncounter"; encounter: StagedEncounter }
   /** Remember (or with null, forget) which Owlbear image is each creature's token. */
   | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> };
 
@@ -95,7 +97,7 @@ export type ResponseFor<R extends Request> = R extends { kind: "hello" }
       ? ShowResult
       : R extends { kind: "getParties" | "saveParty" | "deleteParty" | "saveTokenArt" }
         ? PartiesPayload
-        : R extends { kind: "getEncounters" | "removeEncounter" | "saveCreatureArt" }
+        : R extends { kind: "getEncounters" | "removeEncounter" | "saveEncounter" | "saveCreatureArt" }
           ? EncountersPayload
           : never;
 

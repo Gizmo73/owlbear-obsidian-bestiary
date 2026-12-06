@@ -8,6 +8,7 @@
 import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
+import type { StagedEncounter } from "../shared/encounter";
 import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
 import { readTheatre } from "../shared/theatre";
 import { buildEntries, nameplate, nextNumbers, pruneGone, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
@@ -96,6 +97,9 @@ function onChannel(msg: ChannelMessage) {
     case "remove-encounter":
       void encounterRequest({ kind: "removeEncounter", encounterId: msg.id });
       break;
+    case "save-encounter":
+      void encounterRequest({ kind: "saveEncounter", encounter: msg.encounter }, 6);
+      break;
     case "save-creature-art":
       void encounterRequest({ kind: "saveCreatureArt", art: msg.art });
       break;
@@ -172,13 +176,17 @@ async function fetchEncounters() {
 }
 
 async function encounterRequest(
-  req: { kind: "removeEncounter"; encounterId: string } | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> },
+  req:
+    | { kind: "removeEncounter"; encounterId: string }
+    | { kind: "saveEncounter"; encounter: StagedEncounter }
+    | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> },
+  protocol = 4,
 ) {
-  if (!bridgeHas(4)) {
+  if (!bridgeHas(protocol)) {
     channel.post({
       type: "encounters",
       payload: encounters,
-      error: bridge?.connected ? "Update Owlbear Bestiary Bridge in Obsidian to use encounters" : "Connect to Obsidian to change the encounter list",
+      error: bridge?.connected ? "Update Owlbear Bestiary Bridge in Obsidian to use encounters"  : "Connect to Obsidian to change the encounter list",
     });
     return;
   }

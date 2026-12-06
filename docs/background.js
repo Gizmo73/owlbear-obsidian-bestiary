@@ -4781,6 +4781,9 @@
       case "remove-encounter":
         void encounterRequest({ kind: "removeEncounter", encounterId: msg.id });
         break;
+      case "save-encounter":
+        void encounterRequest({ kind: "saveEncounter", encounter: msg.encounter }, 6);
+        break;
       case "save-creature-art":
         void encounterRequest({ kind: "saveCreatureArt", art: msg.art });
         break;
@@ -4838,8 +4841,8 @@
     } catch {
     }
   }
-  async function encounterRequest(req) {
-    if (!bridgeHas(4)) {
+  async function encounterRequest(req, protocol = 4) {
+    if (!bridgeHas(protocol)) {
       channel.post({
         type: "encounters",
         payload: encounters,

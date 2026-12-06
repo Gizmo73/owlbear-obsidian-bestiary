@@ -22,7 +22,7 @@ import {
   toggleTwice,
   withoutTie,
 } from "./combat";
-import { addCreature, currentEncounter, exactCreature, insertEncounter, searchBestiary } from "./encounters";
+import { addCreature, currentEncounter, exactCreature, insertEncounter, saveHiddenAsEncounter, searchBestiary } from "./encounters";
 import { choose, insertParty } from "./party";
 import { entries, render, root, ui } from "./store";
 
@@ -160,6 +160,7 @@ function wireAdd() {
 
 function wireEncounters() {
   on("insert-encounter", () => void insertEncounter());
+  on("save-hidden", () => void saveHiddenAsEncounter((document.getElementById("save-name") as HTMLInputElement | null)?.value ?? ""));
   on("remove-encounter", () => {
     const e = currentEncounter();
     if (!e) return;

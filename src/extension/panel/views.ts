@@ -7,7 +7,7 @@ import { esc, getPort, getUseMaxHp } from "../common";
 import { ICON } from "./icons";
 import { creatureNameOf } from "./combat";
 import { combatantOf, entries, findParty, selectedMembers, ui } from "./store";
-import { addCreatureHtml, encounterHtml } from "./encounters";
+import { addCreatureHtml, encounterHtml, saveHiddenHtml } from "./encounters";
 import { section } from "./section";
 
 export function playerHtml(): string {
@@ -175,6 +175,7 @@ export function gmHtml(): string {
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
     ${addCreatureHtml()}
     ${encounterHtml()}
+    ${saveHiddenHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     ${optionsHtml()}
     <div class="section">Initiative</div>

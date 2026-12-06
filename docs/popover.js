@@ -4717,6 +4717,18 @@
   };
 
   // src/shared/encounter.ts
+  function encounterFromTokens(names, name, now = Date.now()) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const n of names) if (n.trim()) counts.set(n, (counts.get(n) ?? 0) + 1);
+    if (!counts.size) return null;
+    return {
+      id: `map:${now}`,
+      name: name.trim() || `Map encounter ${new Date(now).toISOString().slice(0, 10)}`,
+      from: "Owlbear map",
+      creatures: [...counts].map(([n, count]) => ({ name: n, count })),
+      addedAt: now
+    };
+  }
   function summarize(creatures) {
     return creatures.map((c) => c.count > 1 ? `${c.name} \xD7${c.count}` : c.name).join(", ");
   }
@@ -4980,6 +4992,34 @@
     <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>`
     );
   }
+  var SAVE_PROTOCOL = 6;
+  async function saveHiddenAsEncounter(name) {
+    if (ui.insertingEncounter) return;
+    try {
+      const items = await lib_default.scene.items.getItems();
+      const names = items.filter((i) => !i.visible).flatMap((i) => readCreature(i.metadata)?.name ?? []);
+      const encounter = encounterFromTokens(names, name);
+      if (!encounter) {
+        ui.encounterNotice = "No hidden, linked tokens on the map to save.";
+      } else {
+        ui.encounterNotice = `Saved \u201C${encounter.name}\u201D (${summarize(encounter.creatures)}) to the list.`;
+        ui.encounterId = encounter.id;
+        channel.post({ type: "save-encounter", encounter });
+      }
+    } catch (err) {
+      ui.encounterNotice = `Couldn't save: ${describeError(err)}`;
+    }
+    render();
+  }
+  function saveHiddenHtml() {
+    if (ui.theatre.active) return "";
+    const ok = ui.status?.state === "connected" && (ui.status.protocol ?? 1) >= SAVE_PROTOCOL;
+    const title = ok ? "Save the hidden, linked tokens on the map as an encounter (creature mix only)" : ui.status?.state === "connected" ? "Update Owlbear Bestiary Bridge in Obsidian to save encounters from the map" : "Connect to Obsidian to save encounters";
+    return `<div class="bar">
+    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name">
+    <button id="save-hidden" type="button" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${title}">Save hidden</button>
+  </div>`;
+  }
 
   // src/extension/panel/views.ts
   function playerHtml() {
@@ -5081,6 +5121,7 @@
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
     ${addCreatureHtml()}
     ${encounterHtml()}
+    ${saveHiddenHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     ${optionsHtml()}
     <div class="section">Initiative</div>
@@ -5241,6 +5282,7 @@
   }
   function wireEncounters() {
     on("insert-encounter", () => void insertEncounter());
+    on("save-hidden", () => void saveHiddenAsEncounter(document.getElementById("save-name")?.value ?? ""));
     on("remove-encounter", () => {
       const e = currentEncounter();
       if (!e) return;

@@ -224,6 +224,12 @@ export default class OwlbearBestiaryBridge extends Plugin {
       case "removeEncounter":
         await this.removeEncounter(req.encounterId);
         return this.encountersPayload();
+      case "saveEncounter":
+        if (!req.encounter?.id || !Array.isArray(req.encounter.creatures) || !req.encounter.creatures.length) {
+          throw new Error("that encounter has no creatures");
+        }
+        await this.stageEncounter(req.encounter);
+        return this.encountersPayload();
       case "saveCreatureArt":
         return this.saveArt("creatureArt", req.art);
       default:
