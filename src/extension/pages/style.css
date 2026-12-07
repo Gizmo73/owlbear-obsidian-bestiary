@@ -79,7 +79,11 @@ header.gm-head .tabs .tab { padding: 4px 8px; }
 .tabs .tab:hover { opacity: 1; background: var(--hover); }
 .tabs .tab.on { opacity: 1; border-bottom-color: #ffd54a; }
 details.sec { border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); }
-details.sec > summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer; }
+details.sec > summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer; list-style: none; }
+details.sec > summary::-webkit-details-marker { display: none; }
+/* An arrow shows the section can be opened (flex summaries lose the browser's own). */
+details.sec > summary::before { content: "▸"; width: 10px; flex: none; opacity: .6; }
+details.sec[open] > summary::before { content: "▾"; }
 details.sec .sec-title { font-weight: 600; }
 details.sec .sec-hint { opacity: .6; font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details.sec[open] .sec-hint { display: none; }

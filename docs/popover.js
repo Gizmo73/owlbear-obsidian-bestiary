@@ -5014,7 +5014,7 @@
         "encounters",
         "Encounters",
         "none sent",
-        `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>`
+        `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>${saveHiddenHtml()}`
       );
     }
     const current2 = currentEncounter();
@@ -5028,7 +5028,7 @@
       <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${mode ? "Add these creatures to the list" : "Put these monsters on the map, hidden"}">${mode ? "Add" : "Insert"}</button>
       <button id="remove-encounter" class="icon danger ${ui.confirmRemove ? "confirm" : ""}" type="button" title="${ui.confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${ui.confirmRemove ? "Delete?" : ICON.trash}</button>
     </div>
-    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>`
+    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>${saveHiddenHtml()}`
     );
   }
   var SAVE_PROTOCOL = 6;
@@ -5275,7 +5275,6 @@
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
     ${addCreatureHtml()}
     ${encounterHtml()}
-    ${saveHiddenHtml()}
     ${transferHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     <div class="section init-title">Initiative${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</div>
