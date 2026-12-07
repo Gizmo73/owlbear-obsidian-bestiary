@@ -4719,16 +4719,17 @@
     }
     return result;
   }
-  function describeInsert(r, hidden) {
+  function describeInsert(r, hidden, withAdded = true) {
     const parts = [];
     const linked = r.placed.filter((p) => p.linked);
     const unlinked = r.placed.filter((p) => !p.linked);
     const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
-    if (linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
+    if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
     if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
     if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
     else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
-    return parts.length ? `${parts.join("; ")}.` : "Nothing to add.";
+    if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
+    return `${parts.join("; ")}.`;
   }
 
   // src/extension/background.ts

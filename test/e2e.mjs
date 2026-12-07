@@ -561,7 +561,7 @@ check("picked token placed on the map, linked to the matching PC", zed.length ==
 check("a picked image matching nobody is placed unlinked", owl.length === 1 && !owl[0].metadata["com.gizmo73.obsidian-bestiary/pc"]);
 check("placed in a row at the view centre, snapped to the grid", zed[0].position.y === 375 && owl[0].position.y === 375 && zed[0].position.x !== owl[0].position.x, JSON.stringify([zed[0].position, owl[0].position]));
 check("the link is saved in the vault (plugin), only for the matched PC", Object.keys(tokenArt).join() === "Zed" && tokenArt.Zed.image.url.endsWith("/Zed.png"));
-check("panel says what happened", /Added Zed/.test(await P().locator(".notice").innerText()) && /Owl Familiar/.test(await P().locator(".notice").innerText()));
+check("panel only mentions what went wrong (the unmatched pick), not what was added", !/Added/.test(await P().locator(".notice").innerText()) && /Owl Familiar/.test(await P().locator(".notice").innerText()));
 await P().locator("body").screenshot({ path: join(tmp, "panel-insert.png") });
 
 // next time: no picker, straight from the saved link
@@ -573,7 +573,7 @@ pickerCalls = await page.evaluate(() => host.state.pickerCalls);
 check("second Insert party uses the saved token, no picker", pickerCalls.length === 1 && (await byImage("Zed")).length === 1 && (await byImage("Zed"))[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Zed");
 await P().locator("#insert-party").click();
 await page.waitForTimeout(400);
-check("nothing duplicated when everyone is already on the map", (await byImage("Zed")).length === 1 && /already on the map/.test(await P().locator(".notice").innerText()));
+check("nothing duplicated when everyone is already on the map", (await byImage("Zed")).length === 1 && (await P().locator(".notice").count()) === 0);
 await P().locator("#repick").click();
 await page.waitForTimeout(400);
 pickerCalls = await page.evaluate(() => host.state.pickerCalls);
@@ -643,7 +643,7 @@ check("a Large creature's token covers 2×2 squares, on grid corners; Medium one
 check("one row per creature at the view centre", ys.length === 3 && new Set(newGoblins.map((g) => g.position.y)).size === 1, JSON.stringify(ys));
 check("token images saved to the vault per creature", JSON.stringify(Object.keys(creatureArt).sort()) === '["Goblin","Hobgoblin","Mystery Beast"]');
 const encNotice = await P().locator(".notice").last().innerText();
-check("panel reports what was added", /Added Goblin ×3, Hobgoblin \(hidden\)/.test(encNotice) && /Mystery Beast placed unlinked/.test(encNotice), encNotice);
+check("panel mentions only the problem (the unlinked creature), not what was added", !/Added/.test(encNotice) && /Mystery Beast placed unlinked/.test(encNotice), encNotice);
 const newcomerRows = (await rows()).filter((x) => newGoblins.some((g) => x.id === `t:${g.id}`));
 check("hidden newcomers are in your turn order (unrolled) but held back", newcomerRows.length === 3 && newcomerRows.every((x) => x.cls.includes("held") && x.init === ""));
 check("...and not in the players' list", !(await sceneMeta("order")).entries.some((e) => newcomerRows.some((x) => x.name === e.name)));
@@ -789,7 +789,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(800);
   const fresh = await page.evaluate(([k, n]) => host.state.items.slice(n).map((i) => ({ visible: i.visible, linked: i.metadata[k]?.name })), [KEY, before]);
   check("Add creature on the map: two hidden, linked goblins, like an encounter insert", fresh.length === 2 && fresh.every((f) => f.visible === false && f.linked === "Goblin"), JSON.stringify(fresh));
-  check("...and they wait out of the turn order until revealed", /held out of the turn order/.test(await P().locator(".notice").last().innerText()));
+  check("...and say nothing when all went well", (await P().locator(".notice").count()) === 0);
 }
 
 // ------------------------------------------------------------ theatre of the mind

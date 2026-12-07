@@ -120,8 +120,8 @@ export async function transferToMap() {
     ui.state = ui.sceneState;
     ui.lastPartyApplied = false;
     await writeTheatre();
-    const monsters = t.combatants.length;
-    ui.encounterNotice = `Moved ${monsters} creature${monsters === 1 ? "" : "s"}${t.pcs.length ? ` and ${t.pcs.join(", ")}` : ""} to the map. The Theatre list is cleared.`;
+    ui.encounterNotice = "";
+    ui.partyNotice = "";
   } catch (err) {
     if (placed.length) await OBR.scene.items.deleteItems(placed).catch(() => undefined);
     ui.encounterNotice = `Couldn't move the fight: ${describeError(err)}. The Theatre fight is unchanged.`;
