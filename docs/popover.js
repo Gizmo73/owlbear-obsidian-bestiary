@@ -425,8 +425,8 @@
   function monsterName(creature, n, siblings) {
     return siblings > 1 && n ? `${creature} ${n}` : creature;
   }
-  function withoutNumber(label2) {
-    return label2.replace(/\s+\d+$/, "");
+  function withoutNumber(label) {
+    return label.replace(/\s+\d+$/, "");
   }
   function nextNumbers(used, count) {
     const taken = new Set(used);
@@ -4459,8 +4459,7 @@
     if (!members.length || ui.inserting) return;
     if (ui.theatre.active) {
       const next = addPcs(ui.theatre, members);
-      const added = next.pcs.filter((p) => !ui.theatre.pcs.includes(p));
-      ui.partyNotice = added.length ? `Added ${added.join(", ")}.` : "They're all in the list already.";
+      ui.partyNotice = "";
       await changeTheatre(next);
       return;
     }
@@ -4541,9 +4540,6 @@
         await lib_default.scene.items.addItems(tokens);
       }
       const parts = [];
-      const placed = placing.filter((p) => p.pc).map((p) => p.pc);
-      if (placed.length) parts.push(`Added ${placed.join(", ")}`);
-      if (toLink.length) parts.push(`linked ${toLink.map((t) => t.pc).join(", ")} already on the map`);
       if (unmatched.length) parts.push(`placed ${unmatched.map((a) => a.name).join(", ")} unlinked (no PC with that name)`);
       if (missing.length && !pickerError) parts.push(`no token picked for ${missing.join(", ")}`);
       if (pickerError) {
@@ -4551,7 +4547,7 @@
           `Owlbear's token picker didn't open (${pickerError}). Drag ${missing.length ? missing.join(", ") : "the party"} onto the map from your library once and press Insert party again: it will remember them`
         );
       }
-      ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
+      ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "";
     } catch (err) {
       ui.partyNotice = `Couldn't insert the party: ${describeError(err)}`;
       outcome.error = describeError(err);
@@ -4904,16 +4900,17 @@
     }
     return result;
   }
-  function describeInsert(r, hidden) {
+  function describeInsert(r, hidden, withAdded = true) {
     const parts = [];
     const linked = r.placed.filter((p) => p.linked);
     const unlinked = r.placed.filter((p) => !p.linked);
     const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
-    if (linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
+    if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
     if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
     if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
     else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
-    return parts.length ? `${parts.join("; ")}.` : "Nothing to add.";
+    if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
+    return `${parts.join("; ")}.`;
   }
 
   // src/extension/panel/section.ts
@@ -4934,11 +4931,9 @@
   }
   var exactCreature = (name) => loadIndex()?.creatures.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
   var searchBestiary = (query) => bestiarySearch()?.search(query, 6) ?? [];
-  var label = (name, count) => count > 1 ? `${name} \xD7${count}` : name;
   function addToTheatre(specs) {
     const search = bestiarySearch();
     let next = ui.theatre;
-    const added = [];
     const unknown = [];
     for (const spec of specs) {
       const entry = search?.find(spec.name);
@@ -4949,9 +4944,8 @@
       const base = creatureFromEntry(entry);
       const maxHp = spec.hp ?? base.maxHp;
       next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-      added.push(label(entry.name, spec.count));
     }
-    ui.encounterNotice = (added.length ? `Added ${added.join(", ")}.` : "Nothing added.") + (unknown.length ? ` Not in your bestiary: ${unknown.join(", ")}.` : "");
+    ui.encounterNotice = unknown.length ? `Not in your bestiary: ${unknown.join(", ")}.` : "";
     void changeTheatre(next);
   }
   async function addToMap(specs) {
@@ -4965,8 +4959,7 @@
         saveArt: (art) => channel.post({ type: "save-creature-art", art }),
         hidden: true
       });
-      ui.encounterNotice = describeInsert(result, true);
-      if (result.placed.length) ui.encounterNotice += " They're held out of the turn order until you reveal them.";
+      ui.encounterNotice = describeInsert(result, true, false);
       ui.sceneState = readCombat(await lib_default.scene.getMetadata());
       ui.state = ui.sceneState;
     } catch (err) {
@@ -5043,7 +5036,7 @@
         ui.encounterNotice = "No hidden, linked tokens on the map to save.";
       } else {
         if (replace) Object.assign(encounter, { id: replace.id, name: replace.name });
-        ui.encounterNotice = `${replace ? "Replaced" : "Saved"} \u201C${encounter.name}\u201D (${summarize(encounter.creatures)}) ${replace ? "in" : "to"} the list.`;
+        ui.encounterNotice = "";
         ui.encounterId = encounter.id;
         channel.post({ type: "save-encounter", encounter });
       }
@@ -5143,8 +5136,8 @@
           const c = byToken.get(d.id);
           const cur = readCreature(d.metadata);
           if (!c || !cur) continue;
-          const label2 = isDefaultName(c.display) ? void 0 : withoutNumber(c.display.trim());
-          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, ...label2 ? { label: label2 } : {} });
+          const label = isDefaultName(c.display) ? void 0 : withoutNumber(c.display.trim());
+          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, ...label ? { label } : {} });
           if (waiting.has(tokenEntryId(d.id))) d.visible = false;
         }
       });
@@ -5154,8 +5147,8 @@
       ui.state = ui.sceneState;
       ui.lastPartyApplied = false;
       await writeTheatre();
-      const monsters = t.combatants.length;
-      ui.encounterNotice = `Moved ${monsters} creature${monsters === 1 ? "" : "s"}${t.pcs.length ? ` and ${t.pcs.join(", ")}` : ""} to the map. The Theatre list is cleared.`;
+      ui.encounterNotice = "";
+      ui.partyNotice = "";
     } catch (err) {
       if (placed.length) await lib_default.scene.items.deleteItems(placed).catch(() => void 0);
       ui.encounterNotice = `Couldn't move the fight: ${describeError(err)}. The Theatre fight is unchanged.`;

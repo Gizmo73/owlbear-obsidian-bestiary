@@ -29,13 +29,10 @@ export const exactCreature = (name: string) => loadIndex()?.creatures.find((c) =
 
 export const searchBestiary = (query: string) => bestiarySearch()?.search(query, 6) ?? [];
 
-const label = (name: string, count: number) => (count > 1 ? `${name} ×${count}` : name);
-
 /** Creatures into the theatre list. Unknown creatures can't be added (there's no statblock). */
 function addToTheatre(specs: CreatureSpec[]) {
   const search = bestiarySearch();
   let next = ui.theatre;
-  const added: string[] = [];
   const unknown: string[] = [];
   for (const spec of specs) {
     const entry = search?.find(spec.name);
@@ -46,9 +43,8 @@ function addToTheatre(specs: CreatureSpec[]) {
     const base = creatureFromEntry(entry);
     const maxHp = spec.hp ?? base.maxHp;
     next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-    added.push(label(entry.name, spec.count));
   }
-  ui.encounterNotice = (added.length ? `Added ${added.join(", ")}.` : "Nothing added.") + (unknown.length ? ` Not in your bestiary: ${unknown.join(", ")}.` : "");
+  ui.encounterNotice = unknown.length ? `Not in your bestiary: ${unknown.join(", ")}.` : "";
   void changeTheatre(next);
 }
 
@@ -64,8 +60,7 @@ async function addToMap(specs: CreatureSpec[]) {
       saveArt: (art) => channel.post({ type: "save-creature-art", art }),
       hidden: true,
     });
-    ui.encounterNotice = describeInsert(result, true);
-    if (result.placed.length) ui.encounterNotice += " They're held out of the turn order until you reveal them.";
+    ui.encounterNotice = describeInsert(result, true, false);
     ui.sceneState = readCombat(await OBR.scene.getMetadata()); // insert just held the new tokens
     ui.state = ui.sceneState;
   } catch (err) {
@@ -162,7 +157,7 @@ export async function saveHiddenAsEncounter(name: string, replace?: StagedEncoun
     } else {
       // Same id as the one it replaces, so the plugin swaps it in place.
       if (replace) Object.assign(encounter, { id: replace.id, name: replace.name });
-      ui.encounterNotice = `${replace ? "Replaced" : "Saved"} “${encounter.name}” (${summarize(encounter.creatures)}) ${replace ? "in" : "to"} the list.`;
+      ui.encounterNotice = "";
       ui.encounterId = encounter.id;
       channel.post({ type: "save-encounter", encounter });
     }

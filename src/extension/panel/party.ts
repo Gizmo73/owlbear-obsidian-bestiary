@@ -43,8 +43,7 @@ export async function insertParty(repick: boolean) {
   if (!members.length || ui.inserting) return;
   if (ui.theatre.active) {
     const next = addPcs(ui.theatre, members);
-    const added = next.pcs.filter((p) => !ui.theatre.pcs.includes(p));
-    ui.partyNotice = added.length ? `Added ${added.join(", ")}.` : "They're all in the list already.";
+    ui.partyNotice = "";
     await changeTheatre(next);
     return;
   }
@@ -132,9 +131,6 @@ export async function insertPartyOnMap(members: string[], repick: boolean): Prom
     }
 
     const parts: string[] = [];
-    const placed = placing.filter((p) => p.pc).map((p) => p.pc);
-    if (placed.length) parts.push(`Added ${placed.join(", ")}`);
-    if (toLink.length) parts.push(`linked ${toLink.map((t) => t.pc).join(", ")} already on the map`);
     if (unmatched.length) parts.push(`placed ${unmatched.map((a) => a.name).join(", ")} unlinked (no PC with that name)`);
     if (missing.length && !pickerError) parts.push(`no token picked for ${missing.join(", ")}`);
     if (pickerError) {
@@ -143,7 +139,7 @@ export async function insertPartyOnMap(members: string[], repick: boolean): Prom
           "onto the map from your library once and press Insert party again: it will remember them",
       );
     }
-    ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
+    ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "";
   } catch (err) {
     ui.partyNotice = `Couldn't insert the party: ${describeError(err)}`;
     outcome.error = describeError(err);
