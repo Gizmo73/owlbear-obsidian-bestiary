@@ -243,6 +243,22 @@ eq("snapshot counts creatures in first-seen order", S.encounterFromTokens(["Gobl
 eq("snapshot with nothing is null", S.encounterFromTokens(["", "  "], "x"), null);
 eq("snapshot default name is dated", S.encounterFromTokens(["Wolf"], "", Date.UTC(2026, 11, 6)).name, "Map encounter 2026-12-06");
 
+// ------------------------------------------------------------ theatre -> map
+{
+  const combat = {
+    round: 2, turn: "t:c2", party: "Heroes", members: ["Ana"], lair: true,
+    init: { "t:c1": 12, "t:c2": 17, "t:c9": 4, "p:ana": 15, "x:lair": 20 },
+    held: ["t:c3", "t:c4", "p:bo"], downed: ["t:c4"], pending: [], tiebreak: { "t:c1": 1, "t:c9": 2 }, twice: ["t:c2", "t:c9"],
+  };
+  const ids = new Map([["t:c1", "t:A"], ["t:c2", "t:B"], ["t:c3", "t:C"], ["t:c4", "t:D"]]); // c9 wasn't placed
+  const m = S.combatForMap(combat, ids);
+  eq("monster ids move, PCs and lair stay, unplaced dropped", m.init, { "t:A": 12, "t:B": 17, "p:ana": 15, "x:lair": 20 });
+  eq("turn, tiebreak and twice follow", [m.turn, m.tiebreak, m.twice], ["t:B", { "t:A": 1 }, ["t:B"]]);
+  eq("held keeps PCs; held but not downed monsters wait to be revealed", [m.held, m.downed, m.pending], [["t:C", "t:D", "p:bo"], ["t:D"], ["t:C"]]);
+  eq("round, party and lair are carried", [m.round, m.party, m.members, m.lair], [2, "Heroes", ["Ana"], true]);
+  eq("a turn on an unplaced creature becomes none", S.combatForMap({ ...combat, turn: "t:c9" }, ids).turn, null);
+}
+
 // ------------------------------------------------------------ Initiative Tracker import (test/fixtures)
 const itData = JSON.parse(await readFile(join(root, "test", "fixtures", "initiative-tracker.json"), "utf8"));
 const imp = S.importInitiativeTracker(itData, 1);

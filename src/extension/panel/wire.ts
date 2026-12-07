@@ -24,6 +24,7 @@ import {
 } from "./combat";
 import { addCreature, currentEncounter, encounterNamed, exactCreature, insertEncounter, saveHiddenAsEncounter, searchBestiary } from "./encounters";
 import { choose, insertParty } from "./party";
+import { transferToMap } from "./transfer";
 import { entries, render, root, ui } from "./store";
 
 const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
@@ -160,6 +161,14 @@ function wireAdd() {
 
 function wireEncounters() {
   on("insert-encounter", () => void insertEncounter());
+  on("transfer", () =>
+    twoClicks(
+      () => ui.confirmTransfer,
+      (v) => (ui.confirmTransfer = v),
+      4000,
+      () => void transferToMap(),
+    ),
+  );
   document.getElementById("save-name")?.addEventListener("input", (e) => {
     ui.saveName = (e.target as HTMLInputElement).value;
     ui.confirmOverwrite = null;

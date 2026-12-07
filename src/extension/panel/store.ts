@@ -36,6 +36,8 @@ export const ui = {
   editingHp: null as string | null,
   partyNotice: "",
   inserting: false,
+  transferring: false,
+  confirmTransfer: false,
   encounters: loadEncounters() as EncountersPayload | null,
   encounterId: null as string | null,
   encounterNotice: "",

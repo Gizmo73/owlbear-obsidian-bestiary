@@ -911,6 +911,45 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await P().locator("#tab-map").click();
   await page.waitForTimeout(300);
   check("leaving theatre mode brings the map's order back, untouched", (await rows().count()) > 0 && (await page.evaluate(() => host.state.items.length)) === itemsBefore && (await roomOrder())?.active === false);
+
+  // Move a Theatre fight onto the open map: tokens with their HP, the round and initiative, theatre cleared.
+  {
+    const goblinIds = () => page.evaluate((k) => host.state.items.filter((i) => i.metadata[k]?.name === "Goblin").map((i) => i.id), `${ROOM}/creature`);
+    const knownGoblins = new Set(await goblinIds());
+    await P().locator("#tab-theatre").click();
+    await page.waitForTimeout(300);
+    check("Move to the map isn't offered on an empty Theatre list", (await P().locator("#transfer").count()) === 0);
+    await addCreature("Goblin", 2);
+    await P().locator("#roll").click();
+    await page.waitForTimeout(250);
+    await P().locator("#next").click();
+    await page.waitForTimeout(300);
+    await rows().nth(1).locator(".chip").click();
+    await P().locator(".hp-input").fill("=3");
+    await P().locator(".hp-input").press("Enter");
+    await page.waitForTimeout(300);
+    const turnBefore = (await room())?.combat.turn;
+    await P().locator("#transfer").click();
+    check("Move to the map asks first, and nothing has moved yet", /Move\?/.test(await P().locator("#transfer").innerText()) && (await room())?.combatants.length === 2);
+    await P().locator("#transfer").click();
+    await page.waitForTimeout(900);
+    const fresh = (await goblinIds()).filter((id) => !knownGoblins.has(id));
+    const tokens = await page.evaluate((ids) => host.state.items.filter((i) => ids.includes(i.id)).map((i) => ({ id: i.id, visible: i.visible, c: i.metadata["com.gizmo73.obsidian-bestiary/creature"] })), fresh);
+    check("transfer: two visible, linked goblin tokens arrive with their HP", tokens.length === 2 && tokens.every((t) => t.visible) && tokens.map((t) => t.c.hp).sort((a, b) => a - b)[0] === 3 && tokens.every((t) => t.c.maxHp > 3), JSON.stringify(tokens));
+    const combat = await sceneMeta("combat");
+    check("transfer: the round and every initiative follow the new tokens", combat?.round === 1 && fresh.every((id) => typeof combat.init[`t:${id}`] === "number") && !Object.keys(combat.init).some((k) => /^t:c\d+$/.test(k)) && (turnBefore === null || fresh.some((id) => combat.turn === `t:${id}`) || !combat.turn?.startsWith("t:")), JSON.stringify(combat));
+    check("transfer: the Theatre list is cleared and the Map tab is showing", (await room())?.combatants.length === 0 && (await room())?.active === false && (await P().locator("#tab-map.on").count()) === 1);
+    // put the map back as it was for the checks that follow
+    await P().locator("#end").click();
+    await P().locator("#end").click();
+    await page.waitForTimeout(300);
+    for (const id of fresh) {
+      await P().locator(`li[data-id='t:${id}'] .remove`).click();
+      await P().locator(`li[data-id='t:${id}'] .remove`).click();
+      await page.waitForTimeout(250);
+    }
+    check("...and the map is back to how it was", (await goblinIds()).every((id) => knownGoblins.has(id)));
+  }
   // the map fight for the player checks below (the guard test above ended the earlier one)
   await setInit("p:berald", 20);
   await P().locator("#roll").click();

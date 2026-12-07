@@ -139,6 +139,32 @@ export function clearTheatre(t: TheatreState): TheatreState {
   return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
 }
 
+/**
+ * The theatre's fight as the map keeps it. Monster entries move to their new tokens (`idMap`: theatre
+ * entry id -> map entry id); anything whose token wasn't placed is dropped. Held monsters that aren't
+ * downed wait hidden for a reveal, like an inserted encounter.
+ */
+export function combatForMap(c: CombatState, idMap: Map<string, string>): CombatState {
+  const move = (id: string): string | null => (id.startsWith("t:") ? (idMap.get(id) ?? null) : id);
+  const list = (ids?: string[]) => (ids ?? []).map(move).filter((id): id is string => id !== null);
+  const rec = (r?: Record<string, number>) =>
+    Object.fromEntries(Object.entries(r ?? {}).flatMap(([id, v]) => { const to = move(id); return to === null ? [] : [[to, v]]; }));
+  const held = list(c.held);
+  const downed = list(c.downed);
+  const pending = new Set(list(c.pending));
+  for (const id of held) if (id.startsWith("t:") && !downed.includes(id)) pending.add(id);
+  return {
+    ...c,
+    turn: c.turn === null ? null : move(c.turn),
+    init: rec(c.init),
+    tiebreak: rec(c.tiebreak),
+    held,
+    downed,
+    pending: [...pending],
+    twice: list(c.twice),
+  };
+}
+
 /** The list presented the way tokens would be, for buildEntries. */
 export function theatreTokens(t: TheatreState): { monsters: MonsterToken[]; pcs: PcToken[] } {
   return {

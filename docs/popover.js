@@ -659,6 +659,28 @@
   function clearTheatre(t) {
     return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
   }
+  function combatForMap(c, idMap) {
+    const move2 = (id) => id.startsWith("t:") ? idMap.get(id) ?? null : id;
+    const list = (ids) => (ids ?? []).map(move2).filter((id) => id !== null);
+    const rec = (r) => Object.fromEntries(Object.entries(r ?? {}).flatMap(([id, v]) => {
+      const to = move2(id);
+      return to === null ? [] : [[to, v]];
+    }));
+    const held = list(c.held);
+    const downed = list(c.downed);
+    const pending = new Set(list(c.pending));
+    for (const id of held) if (id.startsWith("t:") && !downed.includes(id)) pending.add(id);
+    return {
+      ...c,
+      turn: c.turn === null ? null : move2(c.turn),
+      init: rec(c.init),
+      tiebreak: rec(c.tiebreak),
+      held,
+      downed,
+      pending: [...pending],
+      twice: list(c.twice)
+    };
+  }
   function theatreTokens(t) {
     return {
       monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
@@ -4286,6 +4308,8 @@
     editingHp: null,
     partyNotice: "",
     inserting: false,
+    transferring: false,
+    confirmTransfer: false,
     encounters: loadEncounters(),
     encounterId: null,
     encounterNotice: "",
@@ -4440,6 +4464,11 @@
       await changeTheatre(next);
       return;
     }
+    await insertPartyOnMap(members, repick);
+  }
+  async function insertPartyOnMap(members, repick) {
+    const outcome = { missing: [], error: "" };
+    if (!members.length || ui.inserting) return outcome;
     ui.inserting = true;
     ui.partyNotice = "";
     try {
@@ -4495,6 +4524,8 @@
         ...unmatched.map((a) => ({ pc: null, art: a }))
       ];
       const missing = members.filter((m) => !present.has(m) && !art[m]);
+      outcome.missing = missing;
+      outcome.error = pickerError;
       if (toLink.length) {
         const pcFor = new Map(toLink.map((t) => [t.id, t.pc]));
         await lib_default.scene.items.updateItems([...pcFor.keys()], (drafts) => {
@@ -4523,10 +4554,12 @@
       ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
     } catch (err) {
       ui.partyNotice = `Couldn't insert the party: ${describeError(err)}`;
+      outcome.error = describeError(err);
     } finally {
       ui.inserting = false;
       render();
     }
+    return outcome;
   }
 
   // src/extension/panel/combat.ts
@@ -5034,6 +5067,103 @@
   </div>`;
   }
 
+  // src/extension/panel/transfer.ts
+  function transferHtml() {
+    const t = ui.theatre;
+    if (!t.active || !t.combatants.length && !t.pcs.length) return "";
+    const ready = ui.sceneLoaded && !ui.transferring;
+    const title = !ui.sceneLoaded ? "Open the scene first" : ui.confirmTransfer ? "Click again to move everything onto this map and clear the Theatre list" : "Put the Theatre fight on the open map";
+    return `<div class="bar">
+      <button id="transfer" type="button" class="${ui.confirmTransfer ? "danger confirm" : ""}" ${ready ? "" : "disabled"} title="${title}">${ui.transferring ? "Moving\u2026" : ui.confirmTransfer ? "Move?" : "Move to the map"}</button>
+    </div>
+    <div class="help">Open and tidy the scene first: creatures arrive with their HP and initiative, the party is placed, the turn carries over, and this list is cleared.</div>`;
+  }
+  async function transferToMap() {
+    const t = ui.theatre;
+    if (!t.active || ui.transferring || ui.inserting || ui.insertingEncounter) return;
+    if (!ui.sceneLoaded) {
+      ui.encounterNotice = "Open a scene first.";
+      return render();
+    }
+    if (ui.sceneState.round > 0) {
+      ui.encounterNotice = "The Map fight hasn't ended yet: press End on the Map tab first.";
+      return render();
+    }
+    const search = bestiarySearch();
+    if (t.combatants.length && !search) {
+      ui.encounterNotice = "Connect to Obsidian once so the bestiary is loaded, then move the fight.";
+      return render();
+    }
+    ui.transferring = true;
+    ui.encounterNotice = "";
+    render();
+    let placed = [];
+    try {
+      if (t.pcs.length) {
+        const { missing, error } = await insertPartyOnMap(t.pcs, false);
+        if (missing.length || error) {
+          ui.encounterNotice = `Nothing moved: ${missing.length ? `no token picked for ${missing.join(", ")}` : error}. The Theatre fight is unchanged.`;
+          return;
+        }
+      }
+      const groups = /* @__PURE__ */ new Map();
+      for (const c of t.combatants) groups.set(c.creature, [...groups.get(c.creature) ?? [], c]);
+      for (const list of groups.values()) list.sort((a, b) => a.n - b.n);
+      const before = await lib_default.scene.items.getItems();
+      const result = await insertCreatures(
+        [...groups].map(([name, list]) => ({ name, count: list.length })),
+        {
+          search,
+          art: ui.encounters?.art ?? {},
+          saveArt: (art) => channel.post({ type: "save-creature-art", art }),
+          hidden: false
+        }
+      );
+      placed = result.ids;
+      if (result.skipped.length || result.pickerError !== void 0) {
+        if (placed.length) await lib_default.scene.items.deleteItems(placed);
+        ui.encounterNotice = `Nothing moved: no token picked for ${result.skipped.join(", ") || "a creature"}. The Theatre fight is unchanged.`;
+        return;
+      }
+      const byToken = /* @__PURE__ */ new Map();
+      let at = 0;
+      for (const list of groups.values()) for (const c of list) byToken.set(result.ids[at++], c);
+      const idMap = new Map([...byToken].map(([tokenId, c]) => [tokenEntryId(c.id), tokenEntryId(tokenId)]));
+      const combat = combatForMap(t.combat, idMap);
+      const numberFor = /* @__PURE__ */ new Map();
+      for (const [name, list] of groups) {
+        const canonical = search?.find(name)?.name ?? name;
+        const used = new Set(usedNumbers(before, canonical));
+        if (list.every((c) => !used.has(c.n)) && new Set(list.map((c) => c.n)).size === list.length) for (const c of list) numberFor.set(c.id, c.n);
+      }
+      const waiting = new Set(combat.held);
+      await lib_default.scene.items.updateItems(result.ids, (drafts) => {
+        for (const d of drafts) {
+          const c = byToken.get(d.id);
+          const cur = readCreature(d.metadata);
+          if (!c || !cur) continue;
+          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n });
+          if (waiting.has(tokenEntryId(d.id))) d.visible = false;
+        }
+      });
+      await lib_default.scene.setMetadata({ [COMBAT_KEY]: clean(combat) });
+      ui.sceneState = combat;
+      ui.theatre = clearTheatre({ ...t, active: false });
+      ui.state = ui.sceneState;
+      ui.lastPartyApplied = false;
+      await writeTheatre();
+      const monsters = t.combatants.length;
+      ui.encounterNotice = `Moved ${monsters} creature${monsters === 1 ? "" : "s"}${t.pcs.length ? ` and ${t.pcs.join(", ")}` : ""} to the map. The Theatre list is cleared.`;
+    } catch (err) {
+      if (placed.length) await lib_default.scene.items.deleteItems(placed).catch(() => void 0);
+      ui.encounterNotice = `Couldn't move the fight: ${describeError(err)}. The Theatre fight is unchanged.`;
+    } finally {
+      ui.transferring = false;
+      ui.confirmTransfer = false;
+      render();
+    }
+  }
+
   // src/extension/panel/views.ts
   function playerHtml() {
     const shown = ui.theatreOrder && ui.theatreOrder.round > 0 ? ui.theatreOrder : ui.order;
@@ -5135,6 +5265,7 @@
     ${addCreatureHtml()}
     ${encounterHtml()}
     ${saveHiddenHtml()}
+    ${transferHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     ${optionsHtml()}
     <div class="section">Initiative</div>
@@ -5295,6 +5426,15 @@
   }
   function wireEncounters() {
     on("insert-encounter", () => void insertEncounter());
+    on(
+      "transfer",
+      () => twoClicks(
+        () => ui.confirmTransfer,
+        (v) => ui.confirmTransfer = v,
+        4e3,
+        () => void transferToMap()
+      )
+    );
     document.getElementById("save-name")?.addEventListener("input", (e) => {
       ui.saveName = e.target.value;
       ui.confirmOverwrite = null;

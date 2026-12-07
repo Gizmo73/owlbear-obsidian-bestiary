@@ -48,6 +48,13 @@ export async function insertParty(repick: boolean) {
     await changeTheatre(next);
     return;
   }
+  await insertPartyOnMap(members, repick);
+}
+
+/** Put these characters on the map, linked. Says who ended up without a token, and why if it failed outright. */
+export async function insertPartyOnMap(members: string[], repick: boolean): Promise<{ missing: string[]; error: string }> {
+  const outcome = { missing: [] as string[], error: "" };
+  if (!members.length || ui.inserting) return outcome;
   ui.inserting = true;
   ui.partyNotice = "";
   try {
@@ -106,6 +113,8 @@ export async function insertParty(repick: boolean) {
       ...unmatched.map((a) => ({ pc: null, art: a })),
     ];
     const missing = members.filter((m) => !present.has(m) && !art[m]);
+    outcome.missing = missing;
+    outcome.error = pickerError;
 
     if (toLink.length) {
       const pcFor = new Map(toLink.map((t) => [t.id, t.pc]));
@@ -137,8 +146,10 @@ export async function insertParty(repick: boolean) {
     ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "Everyone's already on the map.";
   } catch (err) {
     ui.partyNotice = `Couldn't insert the party: ${describeError(err)}`;
+    outcome.error = describeError(err);
   } finally {
     ui.inserting = false;
     render();
   }
+  return outcome;
 }
