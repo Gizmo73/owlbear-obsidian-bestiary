@@ -70,6 +70,12 @@ ol.order .more.on { background: var(--hover); }
 button.danger.confirm { color: #fff; background: var(--down); }
 .tabs { display: flex; gap: 2px; margin: 6px 0 8px; border-bottom: 1px solid var(--line, rgba(128,128,128,.35)); }
 .tabs .tab { flex: 1; border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: transparent; padding: 6px 8px; font-weight: 600; opacity: .65; }
+/* The GM's tabs sit in the title row, on its bottom line. */
+header.gm-head { align-items: flex-end; border-bottom: 1px solid var(--line, rgba(128,128,128,.35)); margin-bottom: 8px; }
+header.gm-head > h1, header.gm-head > .round { margin-bottom: 6px; }
+header.gm-head > .conn { margin-bottom: 11px; }
+header.gm-head .tabs { flex: 1; margin: 0 0 -1px; border-bottom: 0; min-width: 0; }
+header.gm-head .tabs .tab { padding: 4px 8px; }
 .tabs .tab:hover { opacity: 1; background: var(--hover); }
 .tabs .tab.on { opacity: 1; border-bottom-color: #ffd54a; }
 details.sec { border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); }
@@ -117,7 +123,8 @@ ol.public li.active { background: var(--hover); font-weight: 700; box-shadow: in
 button.icon.danger:hover { color: var(--fail); }
 button.icon.danger.confirm { color: #fff; background: var(--fail); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; }
 .help { color: var(--obr-text-2); font-size: 12px; margin: 8px 0; }
-details.conn-details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.opt-conn { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.sec-sub { font-size: 12px; color: var(--obr-text-2); margin-bottom: 2px; }
 summary { cursor: pointer; color: var(--obr-text-2); font-size: 12px; }
 label { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 12px; }
 label input { width: 100px; }

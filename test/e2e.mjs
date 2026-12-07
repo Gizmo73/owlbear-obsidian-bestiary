@@ -157,7 +157,7 @@ await page.evaluate(() => {
 await page.evaluate(() => host.open("background", "background.html", 0, 0));
 await page.evaluate(() => host.open("popover", "popover.html", 360, 560));
 const frame = (name) => page.frame({ name });
-const connText = () => frame("popover").locator(".conn-details .help").first().textContent();
+const connText = () => frame("popover").locator(".conn-status").first().textContent();
 
 // 1. connection + bestiary sync
 await frame("popover").waitForSelector(".conn.ok", { timeout: 15000 }).catch(() => undefined);
@@ -712,7 +712,6 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
 {
   const before = hellos;
   failHellos = 1;
-  await P().locator("details.conn-details summary").click();
   await P().locator("#reconnect").click();
   await page.waitForTimeout(500);
   check("a failed hello shows offline, with a banner saying what to do", (await P().locator(".conn.fail").count()) === 1 && /Is Obsidian open/.test((await P().locator(".banner").innerText().catch(() => "")) ?? ""));

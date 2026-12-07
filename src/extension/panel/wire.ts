@@ -374,7 +374,6 @@ function wireHp(li: HTMLLIElement, entry: Entry) {
 // ------------------------------------------------------------ connection
 
 function wireConnection() {
-  document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => (ui.connOpen = (e.target as HTMLDetailsElement).open));
   on("reconnect", () => channel.post({ type: "reconnect" }));
   on("banner-reconnect", () => channel.post({ type: "reconnect" }));
   on("refresh", () => channel.post({ type: "refresh-bestiary" }));

@@ -48,7 +48,6 @@ export const ui = {
   /** Name the Save hidden button is armed to overwrite, if any. */
   confirmOverwrite: null as string | null,
   hpError: "",
-  connOpen: false,
 };
 
 let renderer: () => void = () => undefined;

@@ -4319,8 +4319,7 @@
     saveName: "",
     /** Name the Save hidden button is armed to overwrite, if any. */
     confirmOverwrite: null,
-    hpError: "",
-    connOpen: false
+    hpError: ""
   };
   var renderer = () => void 0;
   var setRenderer = (fn) => renderer = fn;
@@ -5250,8 +5249,19 @@
   }
   function optionsHtml() {
     const s = ui.status;
-    const body = `<label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>`;
-    return section("options", "Options", getUseMaxHp() ? "Max HP on" : "", body);
+    const maxHp = `<label class="opt" title="New creatures start on their highest possible HP (needs hit dice in the statblock) instead of the average"><input id="max-hp" type="checkbox" ${getUseMaxHp() ? "checked" : ""}> Max HP for new creatures${getUseMaxHp() && s?.state === "connected" && (s.protocol ?? 1) < 5 ? ` <span class="help">(update Owlbear Bestiary Bridge to use this)</span>` : ""}</label>`;
+    const connection = `<div class="opt-conn">
+      <div class="sec-sub">Connection</div>
+      <p class="help conn-status">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
+      <div class="bar">
+        <button id="reconnect" type="button">Reconnect</button>
+        <button id="refresh" type="button" ${s?.state === "connected" ? "" : "disabled"}>Refresh bestiary</button>
+      </div>
+      <label>Port <input id="port" type="number" min="1024" max="65535" value="${getPort()}"></label>
+      <button id="save-port" type="button">Save port</button>
+    </div>`;
+    const hint = [getUseMaxHp() ? "Max HP on" : "", s?.state === "offline" ? "Not connected" : ""].filter(Boolean).join(" \xB7 ");
+    return section("options", "Options", hint, maxHp + connection);
   }
   function gmHtml() {
     const list = entries();
@@ -5259,9 +5269,8 @@
     const theatre = ui.theatre.active;
     const s = ui.status;
     return `
-    <header><h1>Turn order</h1>${connDot()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
+    <header class="gm-head"><h1>Turn order</h1>${connDot()}${tabsHtml()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
     ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
-    ${tabsHtml()}
     ${partyHtml()}
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
     ${addCreatureHtml()}
@@ -5269,7 +5278,6 @@
     ${saveHiddenHtml()}
     ${transferHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
-    ${optionsHtml()}
     <div class="section">Initiative</div>
     <div class="bar init-bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
@@ -5282,16 +5290,7 @@
     ${ui.hpError ? `<div class="error">${esc(ui.hpError)}</div>` : ""}
     ${list.length ? `<ol class="order">${list.map(rowHtml).join("")}</ol>` : theatre ? `<p class="help">Add creatures and characters above to build the order. No map needed.</p>` : `<p class="help">Link tokens (right-click \u2192 <b>Statblock &amp; HP</b>) or insert a party to build the order.</p>`}
     ${theatre && (ui.theatre.combatants.length || ui.theatre.pcs.length) ? `<div class="bar"><button id="clear-theatre" type="button" class="${ui.confirmClear ? "danger confirm" : ""}" title="Empty the list (the party stays selected)">${ui.confirmClear ? "Clear the whole list?" : "Clear list"}</button></div>` : ""}
-    <details class="conn-details" ${ui.connOpen ? "open" : ""}>
-      <summary>Connection</summary>
-      <p class="help">${s?.state === "connected" ? `Connected to \u201C${esc(s.vault ?? "")}\u201D \xB7 ${s.creatures ?? 0} creatures${s.syncedAt ? ` \xB7 synced ${new Date(s.syncedAt).toLocaleTimeString()}` : ""}${s.error ? `<br>${esc(s.error)}` : ""}${(s.protocol ?? 1) < 2 ? "<br>Update Owlbear Bestiary Bridge in Obsidian to use parties." : ""}` : s?.state === "offline" ? `Not connected: ${esc(s.error ?? "")}. Is Obsidian open with Owlbear Bestiary Bridge enabled?` : "Connecting\u2026"}</p>
-      <div class="bar">
-        <button id="reconnect" type="button">Reconnect</button>
-        <button id="refresh" type="button" ${s?.state === "connected" ? "" : "disabled"}>Refresh bestiary</button>
-      </div>
-      <label>Port <input id="port" type="number" min="1024" max="65535" value="${getPort()}"></label>
-      <button id="save-port" type="button">Save port</button>
-    </details>`;
+    ${optionsHtml()}`;
   }
   function partyFormHtml() {
     const editing = ui.formOpen?.editing ? findParty(ui.formOpen.editing) : void 0;
@@ -5626,7 +5625,6 @@
     });
   }
   function wireConnection() {
-    document.querySelector("details.conn-details")?.addEventListener("toggle", (e) => ui.connOpen = e.target.open);
     on("reconnect", () => channel.post({ type: "reconnect" }));
     on("banner-reconnect", () => channel.post({ type: "reconnect" }));
     on("refresh", () => channel.post({ type: "refresh-bestiary" }));
