@@ -10,6 +10,8 @@ import { syncPartyMembers } from "./party";
 import { channel } from "./bus";
 
 export async function save(next: Partial<CombatState>) {
+  // Before the map's state has been read the panel's state is a blank placeholder: writing it would wipe the round and every initiative.
+  if (!ui.theatre.active && !ui.sceneLoaded) return;
   ui.state = { ...ui.state, ...next };
   if (ui.theatre.active) {
     ui.theatre = { ...ui.theatre, combat: ui.state };

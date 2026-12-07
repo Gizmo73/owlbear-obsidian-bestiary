@@ -105,6 +105,7 @@ OBR.onReady(async () => {
   const load = async () => {
     const metadata = await OBR.scene.getMetadata();
     ui.sceneState = readCombat(metadata);
+    ui.sceneLoaded = true;
     ui.state = ui.theatre.active ? ui.theatre.combat : ui.sceneState;
     ui.order = readOrder(metadata);
     if (ui.role === "GM") ui.items = await OBR.scene.items.getItems();
@@ -119,7 +120,10 @@ OBR.onReady(async () => {
   // Theatre combat lives in the room, so it works with no map loaded.
   OBR.room.onMetadataChange(applyRoom);
   applyRoom(await OBR.room.getMetadata());
-  OBR.scene.onReadyChange((ready) => ready && void load());
+  OBR.scene.onReadyChange((ready) => {
+    if (ready) void load();
+    else ui.sceneLoaded = false;
+  });
   if (ui.role === "GM") {
     OBR.scene.items.onChange((next) => {
       ui.items = next;

@@ -13,7 +13,7 @@ import { channel } from "./bus";
 
 /** Keep the scene's member list in step with an edited party; apply the remembered party once. */
 export async function syncPartyMembers() {
-  if (ui.role !== "GM") return;
+  if (ui.role !== "GM" || (!ui.theatre.active && !ui.sceneLoaded)) return; // boot runs this again once the scene is read
   if (ui.state.party) {
     const party = findParty(ui.state.party);
     if (party && JSON.stringify(party.members) !== JSON.stringify(ui.state.members)) await save({ members: party.members });

@@ -16,6 +16,8 @@ export const ui = {
   partyError: "",
   state: { ...EMPTY_COMBAT } as CombatState,
   sceneState: { ...EMPTY_COMBAT } as CombatState,
+  /** The map's combat state has been read. Until then `state` is a blank placeholder and must never be written back. */
+  sceneLoaded: false,
   theatre: { ...EMPTY_THEATRE } as TheatreState,
   theatreOrder: null as (PublicOrder & { active?: boolean }) | null,
   /** Row whose extra options (players' name, acts twice) are open. */

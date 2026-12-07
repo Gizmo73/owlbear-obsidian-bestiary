@@ -4266,6 +4266,8 @@
     partyError: "",
     state: { ...EMPTY_COMBAT },
     sceneState: { ...EMPTY_COMBAT },
+    /** The map's combat state has been read. Until then `state` is a blank placeholder and must never be written back. */
+    sceneLoaded: false,
     theatre: { ...EMPTY_THEATRE },
     theatreOrder: null,
     /** Row whose extra options (players' name, acts twice) are open. */
@@ -4411,7 +4413,7 @@
 
   // src/extension/panel/party.ts
   async function syncPartyMembers() {
-    if (ui.role !== "GM") return;
+    if (ui.role !== "GM" || !ui.theatre.active && !ui.sceneLoaded) return;
     if (ui.state.party) {
       const party = findParty(ui.state.party);
       if (party && JSON.stringify(party.members) !== JSON.stringify(ui.state.members)) await save({ members: party.members });
@@ -4529,6 +4531,7 @@
 
   // src/extension/panel/combat.ts
   async function save(next) {
+    if (!ui.theatre.active && !ui.sceneLoaded) return;
     ui.state = { ...ui.state, ...next };
     if (ui.theatre.active) {
       ui.theatre = { ...ui.theatre, combat: ui.state };
@@ -5587,6 +5590,7 @@
     const load = async () => {
       const metadata = await lib_default.scene.getMetadata();
       ui.sceneState = readCombat(metadata);
+      ui.sceneLoaded = true;
       ui.state = ui.theatre.active ? ui.theatre.combat : ui.sceneState;
       ui.order = readOrder(metadata);
       if (ui.role === "GM") ui.items = await lib_default.scene.items.getItems();
@@ -5600,7 +5604,10 @@
     });
     lib_default.room.onMetadataChange(applyRoom);
     applyRoom(await lib_default.room.getMetadata());
-    lib_default.scene.onReadyChange((ready) => ready && void load());
+    lib_default.scene.onReadyChange((ready) => {
+      if (ready) void load();
+      else ui.sceneLoaded = false;
+    });
     if (ui.role === "GM") {
       lib_default.scene.items.onChange((next) => {
         ui.items = next;
