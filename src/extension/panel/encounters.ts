@@ -124,7 +124,7 @@ export function encounterHtml(): string {
       "encounters",
       "Encounters",
       "none sent",
-      `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>`,
+      `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>${saveHiddenHtml()}`,
     );
   }
   const current = currentEncounter()!;
@@ -143,7 +143,7 @@ export function encounterHtml(): string {
     </div>
     <div class="help enc-summary">${esc(summarize(current.creatures))}${current.from ? ` · ${esc(current.from)}` : ""}${
       needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""
-    }</div>`,
+    }</div>${saveHiddenHtml()}`,
   );
 }
 
