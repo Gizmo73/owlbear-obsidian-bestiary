@@ -72,7 +72,7 @@ button.danger.confirm { color: #fff; background: var(--down); }
 .tabs .tab { flex: 1; border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: transparent; padding: 6px 8px; font-weight: 600; opacity: .65; }
 /* The GM's tabs sit in the title row, on its bottom line. */
 header.gm-head { align-items: flex-end; border-bottom: 1px solid var(--line, rgba(128,128,128,.35)); margin-bottom: 8px; }
-header.gm-head > h1, header.gm-head > .round { margin-bottom: 6px; }
+header.gm-head > h1 { margin-bottom: 6px; }
 header.gm-head > .conn { margin-bottom: 11px; }
 header.gm-head .tabs { flex: 1; margin: 0 0 -1px; border-bottom: 0; min-width: 0; }
 header.gm-head .tabs .tab { padding: 4px 8px; }
@@ -118,6 +118,8 @@ ol.public li.active { background: var(--hover); font-weight: 700; box-shadow: in
 .error { color: var(--fail); font-size: 12px; }
 .notice { color: var(--obr-text-2); font-size: 12px; margin: 2px 0 6px; }
 .section { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--obr-text-2); margin: 12px 0 2px; border-top: 1px solid var(--line); padding-top: 8px; }
+.section.init-title { display: flex; align-items: baseline; }
+.section.init-title .round { text-transform: none; letter-spacing: 0; }
 .enc-summary { margin: 2px 0 6px; }
 .bar select#encounter { flex: 1; min-width: 0; }
 button.icon.danger:hover { color: var(--fail); }

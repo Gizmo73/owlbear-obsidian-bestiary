@@ -5269,7 +5269,7 @@
     const theatre = ui.theatre.active;
     const s = ui.status;
     return `
-    <header class="gm-head"><h1>Turn order</h1>${connDot()}${tabsHtml()}${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</header>
+    <header class="gm-head"><h1>Turn order</h1>${connDot()}${tabsHtml()}</header>
     ${s?.state === "offline" ? `<div class="banner">Not connected to Obsidian${s.error && !/not reachable/.test(s.error) ? `: ${esc(s.error)}` : ""}. Is Obsidian open with Owlbear Bestiary Bridge enabled? Linking, HP and turns still work. <button id="banner-reconnect" type="button">Reconnect</button></div>` : ""}
     ${partyHtml()}
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
@@ -5278,7 +5278,7 @@
     ${saveHiddenHtml()}
     ${transferHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
-    <div class="section">Initiative</div>
+    <div class="section init-title">Initiative${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</div>
     <div class="bar init-bar">
       <button id="roll" type="button" title="Roll for monsters without a number">Roll</button>
       ${list.some((e) => e.kind === "monster" && e.init !== null) ? `<button id="reroll-all" type="button" title="Roll again for every monster (PC rolls stay)">Reroll</button>` : ""}
