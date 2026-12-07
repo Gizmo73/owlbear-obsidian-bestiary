@@ -35,9 +35,15 @@ interface StatblocksApi {
   isResolved(): boolean;
 }
 
+interface CreatureView {
+  render(creature: unknown): Promise<void>;
+  /** Where Fantasy Statblocks draws the statblock; emptied and refilled on every render. */
+  statblockEl?: HTMLElement;
+}
+
 interface StatblocksPlugin {
-  creature_view?: { render(creature: unknown): Promise<void> };
-  openCreatureView?: () => Promise<{ render(creature: unknown): Promise<void> }>;
+  creature_view?: CreatureView;
+  openCreatureView?: () => Promise<CreatureView>;
 }
 
 declare global {
@@ -255,6 +261,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     if (version === this.version) return;
     this.index = entries;
     this.version = version;
+    this.pane = null; // the bestiary changed: draw again next time
     this.byKey = new Map(entries.map((e) => [matchKey(e.name), e.name]));
     this.renderStatus();
     if (notify) this.push({ push: "bestiaryChanged", version, creatureCount: entries.length });
@@ -270,12 +277,31 @@ export default class OwlbearBestiaryBridge extends Plugin {
     const api = window.FantasyStatblocks;
     const exact = this.bestiaryName(name);
     if (!api || !exact) return null;
-    const creature = api.getBestiary?.().get(exact) ?? api.getCreatureFromBestiary(exact);
     const fs = this.plugins.getPlugin("obsidian-5e-statblocks") as StatblocksPlugin | null;
-    if (fs?.creature_view) await fs.creature_view.render(creature);
-    else if (fs?.openCreatureView) await (await fs.openCreatureView()).render(creature);
+    // Already on screen: re-rendering would only flicker and lose the scroll position.
+    if (this.paneShows(fs?.creature_view, exact)) return exact;
+    const creature = api.getBestiary?.().get(exact) ?? api.getCreatureFromBestiary(exact);
+    let view: CreatureView | undefined;
+    if (fs?.creature_view) view = fs.creature_view;
+    else if (fs?.openCreatureView) view = await fs.openCreatureView();
     else return null;
+    await view.render(creature);
+    const node = view.statblockEl?.firstElementChild;
+    this.pane = node ? { name: exact, view, node } : null;
     return exact;
+  }
+
+  /** What we last drew in the Creature pane: the view and the element we drew, to tell if it's still there. */
+  private pane: { name: string; view: CreatureView; node: Element } | null = null;
+
+  /**
+   * Is this creature still showing? Every render empties the pane and builds a new element, so the
+   * element we saw is gone as soon as anyone (the pane's own search box, its close button) changes it.
+   * Without `statblockEl` (a different Fantasy Statblocks version) this is always false: render as before.
+   */
+  private paneShows(view: CreatureView | undefined, name: string): boolean {
+    const p = this.pane;
+    return !!p && !!view && p.view === view && p.name === name && !!view.statblockEl && p.node.parentElement === view.statblockEl;
   }
 
   // ------------------------------------------------------------ players and parties

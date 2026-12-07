@@ -63,13 +63,24 @@ await page.evaluate(async (itJson) => {
   };
   const shown = [];
   window.__shown = shown;
+  // Like Fantasy Statblocks' pane: each render empties statblockEl and puts a new element in it.
+  const statblockEl = { firstElementChild: null };
+  const pane = {
+    statblockEl,
+    render: async (c) => {
+      shown.push(c?.name ?? c);
+      if (statblockEl.firstElementChild) statblockEl.firstElementChild.parentElement = null; // empty() detaches it
+      statblockEl.firstElementChild = { parentElement: statblockEl };
+    },
+  };
+  window.__pane = pane;
   const app = {
     vault: { getName: () => "Campaign Master", configDir: ".obsidian", adapter: { read: async (p) => (p.endsWith("initiative-tracker/data.json") ? itJson : Promise.reject(new Error("nope"))) } },
     metadataCache: { getCache: (p) => ({ headings: headings[p] ?? [] }) },
     workspace: { on: () => ({}), onLayoutReady: (fn) => fn(), getActiveViewOfType: () => null },
     plugins: {
       enabledPlugins: new Set(["obsidian-5e-statblocks"]),
-      getPlugin: (id) => (id === "obsidian-5e-statblocks" ? { creature_view: { render: async (c) => shown.push(c?.name ?? c) } } : null),
+      getPlugin: (id) => (id === "obsidian-5e-statblocks" ? { creature_view: pane } : null),
     },
   };
   window.FantasyStatblocks = {
@@ -112,6 +123,11 @@ check("second unnamed block under the same heading gets its own name", /Castle N
 check("unknown creature marked as such", (await page.locator(".block-12 .obb-unknown").innerText()) === "Mystery Beast");
 await page.locator(".block-12 a", { hasText: "Gargoyle" }).click();
 check("clicking a creature shows it in the Creature pane", (await page.evaluate(() => window.__shown.at(-1))) === "Gargoyle");
+await page.locator(".block-12 a", { hasText: "Gargoyle" }).click();
+check("clicking the one already showing doesn't redraw it", (await page.evaluate(() => window.__shown.length)) === 1);
+await page.evaluate(() => window.__pane.render({ name: "Goblin" })); // picked by hand in the pane's own search box
+await page.locator(".block-12 a", { hasText: "Gargoyle" }).click();
+check("...but does once the pane has been changed", (await page.evaluate(() => window.__shown.slice(-2).join())) === "Goblin,Gargoyle");
 
 await page.locator(".block-12 button", { hasText: "Send to Owlbear" }).click();
 await page.waitForTimeout(50);
