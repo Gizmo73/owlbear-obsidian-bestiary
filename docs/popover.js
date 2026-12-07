@@ -5068,6 +5068,7 @@
   }
 
   // src/extension/panel/transfer.ts
+  var isDefaultName = (display) => /^Creature \d+$/i.test(display.trim());
   function transferHtml() {
     const t = ui.theatre;
     if (!t.active || !t.combatants.length && !t.pcs.length) return "";
@@ -5142,7 +5143,8 @@
           const c = byToken.get(d.id);
           const cur = readCreature(d.metadata);
           if (!c || !cur) continue;
-          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n });
+          const label2 = isDefaultName(c.display) ? void 0 : withoutNumber(c.display.trim());
+          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, ...label2 ? { label: label2 } : {} });
           if (waiting.has(tokenEntryId(d.id))) d.visible = false;
         }
       });

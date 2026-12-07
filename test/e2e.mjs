@@ -928,6 +928,10 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
     await P().locator(".hp-input").fill("=3");
     await P().locator(".hp-input").press("Enter");
     await page.waitForTimeout(300);
+    await rows().nth(0).locator(".more").click();
+    await P().locator(".name-input").fill("Cultist");
+    await P().locator(".name-input").press("Enter");
+    await page.waitForTimeout(300);
     const turnBefore = (await room())?.combat.turn;
     await P().locator("#transfer").click();
     check("Move to the map asks first, and nothing has moved yet", /Move\?/.test(await P().locator("#transfer").innerText()) && (await room())?.combatants.length === 2);
@@ -936,6 +940,8 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
     const fresh = (await goblinIds()).filter((id) => !knownGoblins.has(id));
     const tokens = await page.evaluate((ids) => host.state.items.filter((i) => ids.includes(i.id)).map((i) => ({ id: i.id, visible: i.visible, c: i.metadata["com.gizmo73.obsidian-bestiary/creature"] })), fresh);
     check("transfer: two visible, linked goblin tokens arrive with their HP", tokens.length === 2 && tokens.every((t) => t.visible) && tokens.map((t) => t.c.hp).sort((a, b) => a - b)[0] === 3 && tokens.every((t) => t.c.maxHp > 3), JSON.stringify(tokens));
+    const plates = await page.evaluate((ids) => host.state.items.filter((i) => ids.includes(i.id)).map((i) => i.text?.plainText ?? ""), fresh);
+    check("transfer: a creature renamed in the list shows that name on its plate; an unrenamed one stays a number", plates.some((p) => /^Cultist \d+$/.test(p)) && plates.some((p) => /^#\d+$/.test(p)), JSON.stringify(plates));
     const combat = await sceneMeta("combat");
     check("transfer: the round and every initiative follow the new tokens", combat?.round === 1 && fresh.every((id) => typeof combat.init[`t:${id}`] === "number") && !Object.keys(combat.init).some((k) => /^t:c\d+$/.test(k)) && (turnBefore === null || fresh.some((id) => combat.turn === `t:${id}`) || !combat.turn?.startsWith("t:")), JSON.stringify(combat));
     check("transfer: the Theatre list is cleared and the Map tab is showing", (await room())?.combatants.length === 0 && (await room())?.active === false && (await P().locator("#tab-map.on").count()) === 1);
