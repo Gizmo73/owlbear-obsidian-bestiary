@@ -102,8 +102,27 @@ export function escapeLineBreaks(source: string): string {
   });
 }
 
+/** The line of `source` that a line of `escapeLineBreaks(source)` came from (both from 0). */
+export function sourceLine(source: string, line: number): number {
+  const joined = quotedText(source).filter((q) => q.end > 0);
+  let from = 0;
+  let escaped = 0;
+  for (let i = source.indexOf("\n"); i >= 0 && escaped < line; i = source.indexOf("\n", i + 1)) {
+    from++;
+    if (!joined.some((q) => q.start < i && i < q.end)) escaped++;
+    else if (escaped === line) break;
+  }
+  return from;
+}
+
+/** The line (from 0) with a quote that's never closed, or null. */
+export function unclosedQuote(source: string): number | null {
+  const last = quotedText(source).at(-1);
+  return last?.end === -1 ? source.slice(0, last.start).split("\n").length - 1 : null;
+}
+
 /** Is the end of this text inside quotes that haven't been closed yet? */
-export const endsInQuotes = (source: string) => quotedText(source).at(-1)?.end === -1;
+export const endsInQuotes = (source: string) => unclosedQuote(source) !== null;
 
 /** Replace each "\n" in double-quoted text with a real line break, indented to fit. */
 export function realLineBreaks(source: string): { text: string; count: number; kept: number } {

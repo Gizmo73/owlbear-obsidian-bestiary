@@ -13,6 +13,7 @@ import type {
     PropertyItem,
     TraitsItem,
     TableItem,
+    AbilitiesItem,
     TextItem,
     SubHeadingItem,
     HeadingItem,
@@ -35,6 +36,7 @@ import { editorFromTextArea } from "src/util/editor/from-text-area";
 import { nanoid } from "src/util/util";
 import { EditorView } from "@codemirror/view";
 import type { Monster } from "index";
+import { ABILITY_TABLE } from "../../../../../shared/layouts";
 import { CommandSuggester, IconSuggester } from "../../../suggester";
 import FantasyStatblockModal from "src/modal/modal";
 
@@ -110,6 +112,9 @@ export function getModalForBlock(
         }
         case "table": {
             return new TableModal(plugin, block);
+        }
+        case "abilities": {
+            return new AbilitiesModal(plugin, block);
         }
         case "traits": {
             return new TraitsModal(plugin, block);
@@ -892,6 +897,69 @@ class SubheadingModal extends BasicModal<SubHeadingItem> {
                         (v ?? "").trim().length === 0 ? ", " : v;
                 });
             });
+    }
+}
+class AbilitiesModal extends BasicModal<AbilitiesItem> {
+    buildProperties(el: HTMLDivElement): void {
+        super.buildProperties(el);
+        const { block } = this;
+        new Setting(el)
+            .setName("Saves Property")
+            .setDesc("Saves listed here replace the ability's modifier.")
+            .addText((t) =>
+                t
+                    .setValue(block.savesProperty ?? "saves")
+                    .onChange((v) => (block.savesProperty = v.trim()))
+            );
+        new Setting(el).setHeading().setName("Colours");
+        const colors = [
+            ["labelColor", "Ability names"],
+            ["headerColor", "Headers"],
+            ["textColor", "Numbers"],
+            ["modifierColor", "Modifier background"],
+            ["saveColor", "Save background"]
+        ] as const;
+        for (const [key, name] of colors) {
+            const setting = new Setting(el).setName(name);
+            const describe = () =>
+                setting.setDesc(block[key] ? "" : "From the layout");
+            describe();
+            setting
+                .addColorPicker((c) => {
+                    if (/^#[\da-f]{6}$/i.test(block[key] ?? ""))
+                        c.setValue(block[key]);
+                    c.onChange((v) => {
+                        block[key] = v;
+                        describe();
+                    });
+                })
+                .addExtraButton((b) =>
+                    b
+                        .setIcon("rotate-ccw")
+                        .setTooltip("Use the layout's colour")
+                        .onClick(() => {
+                            delete block[key];
+                            this.display();
+                        })
+                );
+        }
+        new Setting(el).setHeading().setName("Size and spacing");
+        const sizes = [
+            ["labelSize", "Ability names", 0.5, 2, 0.05],
+            ["headerSize", "Headers", 0.3, 2, 0.05],
+            ["textSize", "Numbers", 0.5, 2, 0.05],
+            ["gap", "Space between cells", 0, 15, 1],
+            ["padding", "Space inside cells", 0, 15, 1]
+        ] as const;
+        for (const [key, name, min, max, step] of sizes) {
+            new Setting(el).setName(name).addSlider((s) =>
+                s
+                    .setLimits(min, max, step)
+                    .setValue(block[key] ?? ABILITY_TABLE[key])
+                    .setDynamicTooltip()
+                    .onChange((v) => (block[key] = v))
+            );
+        }
     }
 }
 class TableModal extends BasicModal<TableItem> {

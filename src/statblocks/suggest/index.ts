@@ -9,7 +9,7 @@ import {
 } from "obsidian";
 import { endsInQuotes, escapeLineBreaks } from "../../shared/linebreaks";
 import type StatBlockPlugin from "src/main";
-import type { CommonProps } from "src/layouts/layout.types";
+import { fieldDefault, fillDefault } from "../../shared/fields";
 import { Bestiary } from "src/bestiary/bestiary";
 enum SuggestContext {
     Layout,
@@ -21,6 +21,7 @@ enum SuggestContext {
 const STANDARD_FIELDS = [
     "creature",
     "name",
+    "bestiary",
     "layout",
     "source",
     "dice",
@@ -36,7 +37,8 @@ export class StatblockSuggester extends EditorSuggest<string> {
     private _context: SuggestContext = SuggestContext.None;
     private _keys: string[];
     private _layout: string;
-    private _props: Map<string, CommonProps>;
+    private _fields: Map<string, string | undefined> = new Map();
+    private _creature: Record<string, unknown> = {};
     constructor(public plugin: StatBlockPlugin) {
         super(plugin.app);
     }
@@ -56,14 +58,14 @@ export class StatblockSuggester extends EditorSuggest<string> {
                 break;
             }
             case SuggestContext.Property: {
-                const layout = this.plugin.manager.getLayoutOrDefault(
-                    this._layout
-                ).id;
-                this._props = this.plugin.manager.getProperties(layout);
+                this._fields = this.plugin.manager.getFields(
+                    this.plugin.manager.getLayoutOrDefault(this._layout)
+                );
                 suggestions = [
                     ...new Set([
                         ...STANDARD_FIELDS,
-                        ...(this._props.keys() ?? [])
+                        ...this._fields.keys(),
+                        ...Object.keys(this.plugin.settings.fieldDefaults)
                     ])
                 ].filter((k) => !this._keys.includes(k));
                 break;
@@ -85,77 +87,29 @@ export class StatblockSuggester extends EditorSuggest<string> {
     }
     selectSuggestion(value: string, evt: MouseEvent | KeyboardEvent): void {
         if (!this.context) return;
-        const line = this.context.editor
-            .getLine(this.context.end.line)
-            .slice(this.context.end.ch);
-        const [_, exists] = line.match(/^(\] ?)/) ?? [];
-
-        let cursorAddition;
-        if (this._context === SuggestContext.Property) {
-            if (this._props.has(value)) {
-                const prop = this._props.get(value);
-                switch (prop.type) {
-                    /** Text only */
-                    case "heading":
-                    case "subheading":
-                    case "property":
-                    case "image":
-                    case "text": {
-                        value = `${value}: `;
-                        break;
-                    }
-                    /** Traits */
-                    case "traits": {
-                        value = `${value}:\n  - name: \n    desc:`;
-                        cursorAddition = value.length - `\n    desc:`.length;
-                        break;
-                    }
-                    /** Array of strings */
-                    case "table": {
-                        value = `${value}: []`;
-                        cursorAddition = value.length - 1;
-                        break;
-                    }
-                    /** Array */
-                    case "saves":
-                    case "spells": {
-                        value = `${value}:\n  - `;
-                        cursorAddition = value.length;
-                        break;
-                    }
-                    /** Nothing */
-                    case "inline":
-                    case "group":
-                    case "ifelse":
-                    case "collapse":
-                    case "javascript":
-                    case "layout":
-                    default: {
-                        break;
-                    }
-                }
-            } else {
-                value = `${value}: `;
-                cursorAddition = value.length;
-            }
-        }
-
-        this.context.editor.replaceRange(
-            `${value}`,
-            this.context.start,
-            {
-                ...this.context.end,
-                ch:
-                    this.context.start.ch +
-                    this.context.query.length +
-                    (exists?.length ?? 0)
-            },
+        const { editor, start, end } = this.context;
+        const [exists] =
+            editor.getLine(end.line).slice(end.ch).match(/^\] ?/) ?? [""];
+        const insert =
+            this._context === SuggestContext.Property
+                ? fillDefault(
+                      fieldDefault(
+                          value,
+                          this.plugin.settings.fieldDefaults,
+                          this._fields.get(value)
+                      ),
+                      this._creature
+                  )
+                : { text: value, line: 0, ch: value.length };
+        editor.replaceRange(
+            insert.text,
+            start,
+            { ...end, ch: end.ch + exists.length },
             "statblocks"
         );
-
-        this.context.editor.setCursor(
-            this.context.start.line,
-            this.context.start.ch + cursorAddition
+        editor.setCursor(
+            start.line + insert.line,
+            insert.line ? insert.ch : start.ch + insert.ch
         );
 
         this.close();
@@ -275,11 +229,13 @@ export class StatblockSuggester extends EditorSuggest<string> {
                 escapeLineBreaks(doc.slice(0, end).join("\n"))
             );
             this._keys = Object.keys(obj);
+            this._creature = obj;
 
             this._layout =
                 obj.layout ?? this.plugin.manager.getDefaultLayout().name;
         } catch (e) {
             this._keys = [];
+            this._creature = {};
         }
         if (!this._keys) this._keys = [];
 

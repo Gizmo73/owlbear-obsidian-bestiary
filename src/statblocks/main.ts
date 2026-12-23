@@ -25,7 +25,10 @@ import type {
 import { Layout5e } from "./layouts/basic 5e/basic5e";
 import { StatblockSuggester } from "./suggest";
 import { DefaultLayouts } from "./layouts";
+import { isUnfinished } from "../shared/creature";
 import { escapeLineBreaks } from "../shared/linebreaks";
+import { findProblem } from "../shared/problems";
+import { showProblem } from "./view/problem";
 import type { StatblockData } from "index";
 import LayoutManager from "./layouts/manager";
 import { CREATURE_VIEW, CreatureView } from "./combatant";
@@ -54,6 +57,7 @@ const DEFAULT_DATA: StatblockData = {
     monsters: [],
     defaultLayouts: {},
     builtInLayouts: [],
+    fieldDefaults: {},
     layouts: [],
     default: Layout5e.name,
     useDice: true,
@@ -67,7 +71,6 @@ const DEFAULT_DATA: StatblockData = {
     },
     paths: ["/"],
     autoParse: false,
-    disableSRD: false,
     tryToRenderLinks: true,
     debug: false,
     notifiedOfFantasy: false,
@@ -288,6 +291,7 @@ export default class StatBlockPlugin extends Component {
             ...DEFAULT_DATA,
             ...settings
         };
+        this.settings.fieldDefaults = { ...this.settings.fieldDefaults };
         this.settings.builtInLayouts = [...(this.settings.builtInLayouts ?? [])];
         if (!this.settings.defaultLayoutsIntegrated) {
             for (const layout of this.settings.layouts) {
@@ -437,35 +441,46 @@ export default class StatBlockPlugin extends Component {
         el: HTMLElement,
         ctx: MarkdownPostProcessorContext
     ) {
+        el.addClass("statblock-plugin-container");
+        el.parentElement?.addClass("statblock-plugin-parent");
+
+        let params: StatblockParameters;
         try {
             /** Replace Links */
-            source = Linkifier.transformSource(escapeLineBreaks(source));
-
-            /** Get Parameters */
-            let params: StatblockParameters = parseYaml(source);
-
-            el.addClass("statblock-plugin-container");
-            el.parentElement?.addClass("statblock-plugin-parent");
-
-            let statblock = new StatBlockRenderer({
+            params = parseYaml(
+                Linkifier.transformSource(escapeLineBreaks(source))
+            );
+            if (
+                Array.isArray(params) ||
+                typeof (params ?? {}) !== "object"
+            )
+                throw new Error("not a list of fields");
+        } catch (e) {
+            showProblem(
+                el,
+                findProblem(source, (s) => Linkifier.transformSource(s)) ?? {
+                    line: null,
+                    text: "",
+                    message: (e as Error).message
+                }
+            );
+            return;
+        }
+        if (isUnfinished(params)) {
+            el.createDiv({
+                cls: "statblock-unfinished",
+                text: "New creature, nothing to show yet"
+            });
+            return;
+        }
+        ctx.addChild(
+            new StatBlockRenderer({
                 container: el,
                 plugin: this,
                 params,
                 context: ctx.sourcePath
-            });
-
-            ctx.addChild(statblock);
-        } catch (e) {
-            console.error(`Obsidian Statblock Error:\n${e}`);
-            let pre = createEl("pre");
-            pre.setText(`\`\`\`statblock
-There was an error rendering the statblock:
-${e.stack
-    .split("\n")
-    .filter((line: string) => !/^at/.test(line?.trim()))
-    .join("\n")}
-\`\`\``);
-        }
+            })
+        );
     }
     //backwards-compat
     render(creature: HomebrewCreature, el: HTMLElement, display?: string) {

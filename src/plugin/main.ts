@@ -10,7 +10,7 @@ import Statblocks, { type StatblockData } from "#statblocks";
 import StatblockSettingTab from "#statblocks/settings";
 import type { BridgeServer } from "./server";
 import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
-import { addLayoutBack, layoutState, repairLayoutIds } from "../shared/layouts";
+import { addLayoutBack, convertAbilityTables, layoutState, repairLayoutIds } from "../shared/layouts";
 import { registerEncounters } from "./encounters";
 import {
   DEFAULT_PORT,
@@ -191,6 +191,11 @@ export default class OwlbearBestiaryBridge extends Plugin {
     const data = this.settings.statblocks;
     if (data?.layouts) {
       const repaired = repairLayoutIds(data);
+      const before = layoutState(data);
+      if (convertAbilityTables(data).length) {
+        await this.layoutBackups.write(before, "before-change");
+        await this.saveSettings();
+      }
       if (repaired.length) console.info(`[owlbear-bestiary-bridge] layouts repaired: ${repaired.join("; ")}`);
     }
     this.statblocks = this.addChild(new Statblocks(this));

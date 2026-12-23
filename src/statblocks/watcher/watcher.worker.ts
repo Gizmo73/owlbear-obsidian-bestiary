@@ -4,6 +4,7 @@ import type { CachedMetadata, FrontMatterInfo } from "obsidian";
 import { transformTraits } from "src/util/util";
 import YAML from "yaml";
 import { LinkStringifier } from "src/parser/stringifier";
+import { hasRealName } from "../../shared/creature";
 import { escapeLineBreaks } from "../../shared/linebreaks";
 
 interface FileDetails {
@@ -28,6 +29,8 @@ interface IWorkerData {
         path: string;
     };
     save: void;
+    /** This note has no creature (any more). */
+    none: string;
     read: string;
     content: {
         path: string;
@@ -48,6 +51,7 @@ export type FileCacheMessage = WorkerMessage<"file">;
 export type GetFileCacheMessage = WorkerMessage<"get">;
 export type FinishFileMessage = WorkerMessage<"done">;
 export type UpdateEventMessage = WorkerMessage<"update">;
+export type NoneMessage = WorkerMessage<"none">;
 export type SaveMessage = WorkerMessage<"save">;
 
 const ctx: Worker = self as any;
@@ -109,8 +113,13 @@ class Parser {
             );
             if (this.debug)
                 console.debug(`Fantasy Statblocks: ${JSON.stringify(monster)}`);
-            this.processMonster(monster, file);
+            // A template with its placeholder name isn't a creature yet.
+            if (hasRealName(monster)) {
+                this.processMonster(monster, file);
+                return;
+            }
         }
+        ctx.postMessage<NoneMessage>({ type: "none", data: file.path });
     }
 
     findFirstStatBlock(content: string): string {

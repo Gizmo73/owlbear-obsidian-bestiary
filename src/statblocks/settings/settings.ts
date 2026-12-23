@@ -17,12 +17,16 @@ import fastCopy from "fast-copy";
 
 import { FolderInputSuggest } from "@javalent/utilities";
 import type { Monster } from "index";
-import Importer from "src/importers/importer";
 import { DefaultLayouts } from "src/layouts";
 import { Layout5e } from "src/layouts/basic 5e/basic5e";
 import type { DefaultLayout, Layout } from "src/layouts/layout.types";
 import { DICE_ROLLER_SOURCE, EXPECTED_AVERAGE } from "src/main";
 import { RestoreLayoutsModal } from "../../plugin/layout-backups";
+import {
+    FIELD_DEFAULTS,
+    PLACEHOLDERS,
+    fieldDefault
+} from "../../shared/fields";
 import { LineBreaksModal } from "../../plugin/line-breaks";
 import { layoutState } from "../../shared/layouts";
 import FantasyStatblockModal from "src/modal/modal";
@@ -32,13 +36,11 @@ import Creatures from "./creatures/Creatures.svelte";
 import { EditMonsterModal } from "./modal";
 
 export default class StatblockSettingTab extends PluginSettingTab {
-    importer: Importer;
     results: Partial<Monster>[] = [];
     filter!: Setting;
     $UI!: Creatures;
     constructor(app: App, private plugin: StatBlockPlugin) {
         super(app, plugin.host);
-        this.importer = new Importer(this.plugin);
     }
 
     async display(): Promise<void> {
@@ -56,8 +58,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
             this.generateAdvancedSettings(containerEl.createDiv());
 
             this.generateLayouts(containerEl.createDiv());
-
-            this.generateImports(containerEl.createDiv());
 
             this.generateMonsters(containerEl.createDiv());
 
@@ -221,27 +221,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     .onChange(async (v) => {
                         this.plugin.settings.tryToRenderLinks = v;
                         await this.plugin.saveSettings();
-                    })
-            );
-        new Setting(container)
-            .setName("Enable 5e SRD")
-            .setDesc(
-                createFragment((e) => {
-                    e.createSpan({
-                        text: "Use the Dungeons & Dragons 5th Edition System Reference Document monsters."
-                    });
-                })
-            )
-            .addToggle((t) =>
-                t
-                    .setValue(!this.plugin.settings.disableSRD)
-                    .onChange(async (v) => {
-                        this.plugin.settings.disableSRD = !v;
-                        await this.plugin.saveSettings();
-                        this.plugin.app.workspace.trigger(
-                            "fantasy-statblocks:srd-change",
-                            v
-                        );
                     })
             );
     }
@@ -560,6 +539,17 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     })
             );
 
+        new Setting(statblockAdditional)
+            .setName("Field Defaults")
+            .setDesc(
+                "The text added when you pick a field from the suggestions in a statblock."
+            )
+            .addButton((b) =>
+                b
+                    .setButtonText("Edit")
+                    .onClick(() => new FieldDefaultsModal(this.plugin).open())
+            );
+
         const layoutContainer =
             statblockCreatorContainer.createDiv("additional");
 
@@ -811,281 +801,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
         }
     }
 
-    generateImports(containerEl: HTMLDivElement) {
-        containerEl.empty();
-        new Setting(containerEl)
-            .setHeading()
-            .setName("Import Homebrew Creatures");
-        const importSettingsContainer = containerEl.createDiv(
-            "statblock-additional-container"
-        );
-
-        new Setting(importSettingsContainer).setDesc(
-            "Import creatures from creature files. Monsters are stored by name, so only the last creature by that name will be saved. This is destructive - any saved creature will be overwritten."
-        );
-
-        const importAdditional =
-            importSettingsContainer.createDiv("additional");
-        const importAppFile = new Setting(importAdditional)
-            .setName("Import DnDAppFile")
-            .setDesc("Only import content that you own.");
-        const inputAppFile = createEl("input", {
-            attr: {
-                type: "file",
-                name: "dndappfile",
-                accept: ".xml",
-                multiple: true
-            }
-        });
-
-        inputAppFile.onchange = async () => {
-            const { files } = inputAppFile;
-            if (!files?.length) return;
-            try {
-                const { files } = inputAppFile;
-                if (!files?.length) return;
-                const monsters = await this.importer.import(files, "appfile");
-                if (monsters && monsters.length) {
-                    await this.plugin.saveMonsters(monsters);
-                }
-                this.display();
-            } catch (e) {}
-        };
-
-        importAppFile.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import DnDAppFile Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputAppFile);
-            b.onClick(() => inputAppFile.click());
-        });
-
-        const importImprovedInitiative = new Setting(importAdditional)
-            .setName("Import Improved Initiative Data")
-            .setDesc("Only import content that you own.");
-        const inputImprovedInitiative = createEl("input", {
-            attr: {
-                type: "file",
-                name: "improvedinitiative",
-                accept: ".json",
-                multiple: true
-            }
-        });
-
-        inputImprovedInitiative.onchange = async () => {
-            const { files } = inputImprovedInitiative;
-            if (!files?.length) return;
-            try {
-                const { files } = inputImprovedInitiative;
-                if (!files?.length) return;
-                const monsters = await this.importer.import(files, "improved");
-                if (monsters && monsters.length) {
-                    await this.plugin.saveMonsters(monsters);
-                }
-                this.display();
-            } catch (e) {}
-        };
-
-        importImprovedInitiative.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import Improved Initiative Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputImprovedInitiative);
-            b.onClick(() => inputImprovedInitiative.click());
-        });
-
-        const importCritterDB = new Setting(importAdditional)
-            .setName("Import CritterDB Data")
-            .setDesc("Only import content that you own.");
-        const inputCritterDB = createEl("input", {
-            attr: {
-                type: "file",
-                name: "critterdb",
-                accept: ".json",
-                multiple: true
-            }
-        });
-
-        inputCritterDB.onchange = async () => {
-            const { files } = inputCritterDB;
-            if (!files?.length) return;
-            try {
-                const { files } = inputCritterDB;
-                if (!files?.length) return;
-                const monsters = await this.importer.import(files, "critter");
-                if (monsters && monsters.length) {
-                    await this.plugin.saveMonsters(monsters);
-                }
-                this.display();
-            } catch (e) {}
-        };
-
-        importCritterDB.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import CritterDB Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputCritterDB);
-            b.onClick(() => inputCritterDB.click());
-        });
-
-        const import5eTools = new Setting(importAdditional)
-            .setName("Import 5e.tools Data")
-            .setDesc("Only import content that you own.");
-        const input5eTools = createEl("input", {
-            attr: {
-                type: "file",
-                name: "fivetools",
-                accept: ".json",
-                multiple: true
-            }
-        });
-
-        input5eTools.onchange = async () => {
-            const { files } = input5eTools;
-            if (!files?.length) return;
-            const monsters = await this.importer.import(files, "5e");
-            if (monsters && monsters.length) {
-                await this.plugin.saveMonsters(monsters);
-            }
-            this.display();
-        };
-
-        import5eTools.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import 5e.tools Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(input5eTools);
-            b.onClick(() => input5eTools.click());
-        });
-        const importTetra = new Setting(importAdditional)
-            .setName("Import TetraCube Data")
-            .setDesc("Only import content that you own.");
-        const inputTetra = createEl("input", {
-            attr: {
-                type: "file",
-                name: "tetra",
-                accept: ".json, .monster",
-                multiple: true
-            }
-        });
-        inputTetra.onchange = async () => {
-            const { files } = inputTetra;
-            if (!files?.length) return;
-            const monsters = await this.importer.import(files, "tetra");
-            if (monsters && monsters.length) {
-                await this.plugin.saveMonsters(monsters);
-            }
-            this.display();
-        };
-        importTetra.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import TetraCube Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputTetra);
-            b.onClick(() => inputTetra.click());
-        });
-        const importPF2EMonsterTools = new Setting(importAdditional)
-            .setName("Import PF2eMonsterTools Data")
-            .setDesc("Only import content that you own.");
-        const inputPF2EMonsterTools = createEl("input", {
-            attr: {
-                type: "file",
-                name: "PF2eMonsterTool",
-                accept: ".json, .monster",
-                multiple: true
-            }
-        });
-        inputPF2EMonsterTools.onchange = async () => {
-            const { files } = inputPF2EMonsterTools;
-            if (!files?.length) return;
-            const monsters = await this.importer.import(files, "PF2eMonsterTool");
-            if (monsters && monsters.length) {
-                await this.plugin.saveMonsters(monsters);
-            }
-            this.display();
-        };
-        importPF2EMonsterTools.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import PF2EMonsterTools Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputPF2EMonsterTools);
-            b.onClick(() => inputPF2EMonsterTools.click());
-        });
-        // import Pathbuilder
-        const importPathbuilder = new Setting(importAdditional)
-            .setName("Import Pathbuilder Data")
-            .setDesc("Import a PC or NPC exported from Pathbuilder2e.");
-        const inputPathbuilder = createEl("input", {
-            attr: {
-                type: "file",
-                name: "pathbuilder",
-                accept: ".json",
-                multiple: true
-            }
-        });
-        inputPathbuilder.onchange = async () => {
-            const { files } = inputPathbuilder;
-            if (!files.length) return;
-            const monsters = await this.importer.import(files, "pathbuilder");
-            if (monsters && monsters.length) {
-                await this.plugin.saveMonsters(monsters);
-            }
-            this.display();
-        };
-        importPathbuilder.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip(
-                "Import Pathbuilder Data"
-            );
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputPathbuilder);
-            b.onClick(() => inputPathbuilder.click());
-        });
-
-
-
-        const importGeneric = new Setting(importAdditional)
-            .setName("Import Generic Data")
-            .setDesc(
-                createFragment((e) => {
-                    e.createSpan({
-                        text: "Import generic JSON files. JSON objects will be imported "
-                    });
-                    e.createEl("strong", { text: "as-is" });
-                    e.createSpan({ text: " and all objects must have the " });
-                    e.createEl("code", { text: "name" });
-                    e.createSpan({ text: " property." });
-                })
-            );
-        const inputGeneric = createEl("input", {
-            attr: {
-                type: "file",
-                name: "generic",
-                accept: ".json, .monster",
-                multiple: true
-            }
-        });
-        inputGeneric.onchange = async () => {
-            const { files } = inputGeneric;
-            if (!files?.length) return;
-            const monsters = await this.importer.import(files, "generic");
-            if (monsters && monsters.length) {
-                await this.plugin.saveMonsters(monsters);
-            }
-            this.display();
-        };
-        importGeneric.addButton((b) => {
-            b.setButtonText("Choose File(s)").setTooltip("Import Generic Data");
-            b.buttonEl.addClass("statblock-file-upload");
-            b.buttonEl.appendChild(inputGeneric);
-            b.onClick(() => inputGeneric.click());
-        });
-    }
     generateMonsters(containerEl: HTMLDivElement) {
         containerEl.empty();
         new Setting(containerEl).setHeading().setName("Bestiary");
@@ -1281,6 +996,76 @@ class BuiltInLayoutsModal extends Modal {
                     this.onOpen();
                 })
             );
+        }
+    }
+}
+
+class FieldDefaultsModal extends Modal {
+    constructor(private plugin: StatBlockPlugin) {
+        super(plugin.app);
+    }
+    onOpen() {
+        this.titleEl.setText("Field defaults");
+        const { contentEl } = this;
+        const own = this.plugin.settings.fieldDefaults;
+        contentEl.empty();
+        contentEl.createEl("p", {
+            text: "These are filled in for the creature when you pick the field:"
+        });
+        const list = contentEl.createEl("ul");
+        for (const [key, meaning] of Object.entries(PLACEHOLDERS)) {
+            const li = list.createEl("li");
+            li.createEl("code", { text: `{${key}}` });
+            li.appendText(` ${meaning}`);
+        }
+        let name = "";
+        new Setting(contentEl)
+            .setName("Add a field")
+            .addText((t) =>
+                t.setPlaceholder("lair_actions").onChange((v) => (name = v))
+            )
+            .addButton((b) =>
+                b.setButtonText("Add").onClick(async () => {
+                    const field = name.trim();
+                    if (!field || field in own || field in FIELD_DEFAULTS)
+                        return;
+                    own[field] = fieldDefault(field);
+                    await this.plugin.saveSettings();
+                    this.onOpen();
+                })
+            );
+        const fields = new Set([
+            ...Object.keys(own),
+            ...Object.keys(FIELD_DEFAULTS)
+        ]);
+        for (const field of fields) {
+            const text = fieldDefault(field, own);
+            const setting = new Setting(contentEl)
+                .setName(field)
+                .setClass("statblock-field-default")
+                .addTextArea((t) => {
+                    t.inputEl.rows = Math.min(8, text.split("\n").length + 1);
+                    t.setValue(text).onChange(async (v) => {
+                        if (!v.trim() || v === FIELD_DEFAULTS[field])
+                            delete own[field];
+                        else own[field] = v;
+                        await this.plugin.saveSettings();
+                    });
+                });
+            if (field in own) {
+                setting.addExtraButton((b) =>
+                    b
+                        .setIcon(field in FIELD_DEFAULTS ? "rotate-ccw" : "trash")
+                        .setTooltip(
+                            field in FIELD_DEFAULTS ? "Use the original" : "Remove"
+                        )
+                        .onClick(async () => {
+                            delete own[field];
+                            await this.plugin.saveSettings();
+                            this.onOpen();
+                        })
+                );
+            }
         }
     }
 }

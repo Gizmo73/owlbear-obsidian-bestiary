@@ -3,7 +3,6 @@ import "obsidian";
 interface StatblockEvents {
     "fantasy-statblocks:settings-change": StatblockData;
     "fantasy-statblocks:frontmatter-change": boolean;
-    "fantasy-statblocks:srd-change": boolean;
     "fantasy-statblocks:loaded": null;
 }
 

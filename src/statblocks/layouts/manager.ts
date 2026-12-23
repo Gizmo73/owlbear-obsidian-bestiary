@@ -1,4 +1,5 @@
 import type {
+    AbilitiesItem,
     DefaultLayout,
     ItemWithProperties,
     Layout,
@@ -12,6 +13,7 @@ import {
     CSSProperties
 } from "./layout.css";
 import { DefaultLayouts } from ".";
+import { fieldsInCode } from "../../shared/fields";
 import { slugifyLayoutForCss } from "src/util/util";
 
 export default class LayoutManager {
@@ -264,15 +266,34 @@ export default class LayoutManager {
     ): Map<string, ItemWithProperties> {
         for (const block of blocks) {
             if ("nested" in block) {
-                this.#unwrapBlocks(block.nested, map);
+                this.#unwrapBlocks(block.nested ?? [], map);
+                continue;
+            }
+            if (block.type === "ifelse") {
+                for (const { nested } of block.conditions ?? [])
+                    this.#unwrapBlocks(nested ?? [], map);
                 continue;
             }
             if ("properties" in block) {
                 for (const prop of block.properties) {
-                    map.set(prop, block);
+                    if (prop) map.set(prop, block);
                 }
             }
         }
         return map;
+    }
+    /** Every field a layout uses, with how it's shown; undefined if only a script reads it. */
+    public getFields(layout: Layout): Map<string, string | undefined> {
+        const fields = new Map<string, string | undefined>();
+        const map = this.#unwrapBlocks(layout.blocks, new Map());
+        for (const [name, block] of map) {
+            fields.set(name, (block as StatblockItem).type);
+            const saves = (block as AbilitiesItem).savesProperty;
+            if (saves && !map.has(saves)) fields.set(saves, "saves");
+        }
+        for (const name of fieldsInCode(JSON.stringify(layout.blocks).replace(/\\"/g, '"'))) {
+            if (!fields.has(name)) fields.set(name, undefined);
+        }
+        return fields;
     }
 }

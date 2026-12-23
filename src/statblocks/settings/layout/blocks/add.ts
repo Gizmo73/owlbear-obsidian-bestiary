@@ -80,6 +80,15 @@ export function blockGenerator(type: string): StatblockItem {
                 calculate: true
             };
         }
+        case "abilities": {
+            return {
+                type: "abilities",
+                id: nanoid(),
+                properties: ["stats"],
+                savesProperty: "saves",
+                conditioned: true
+            };
+        }
         case "text": {
             return {
                 type: "text",

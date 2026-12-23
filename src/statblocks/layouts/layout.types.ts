@@ -7,6 +7,7 @@ export const StatblockItemTypes = [
     "subheading",
     "property",
     "table",
+    "abilities",
     "saves",
     "spells",
     "inline",
@@ -29,6 +30,7 @@ export const TypeNames: Array<[(typeof StatblockItemTypes)[number] | null, strin
     ["layout", "Layout"],
     ["action", "Action"],
     [null, "separator"],
+    ["abilities", "Ability Table"],
     ["heading", "Heading"],
     ["image", "Image"],
     ["property", "Property Line"],
@@ -115,6 +117,22 @@ type TableProps = {
     calculate: boolean;
     modifier?: string;
 };
+/** Ability scores in two rows of three, with modifiers and saves. Unset looks follow the layout's colours. */
+export type AbilitiesProps = {
+    type: "abilities";
+    savesProperty?: string;
+    labelColor?: string;
+    headerColor?: string;
+    textColor?: string;
+    modifierColor?: string;
+    saveColor?: string;
+    /** Sizes in em, spacing in px. */
+    labelSize?: number;
+    headerSize?: number;
+    textSize?: number;
+    gap?: number;
+    padding?: number;
+};
 type TraitsProps = {
     type: "traits";
     callback?: string;
@@ -172,6 +190,7 @@ export type TraitsItem = CommonProps & TraitsProps & GenericTextProp;
 export type SpellsItem = CommonProps & SpellsProps & GenericTextProp;
 export type SubHeadingItem = CommonProps & SubHeadingProps;
 export type TableItem = CommonProps & TableProps;
+export type AbilitiesItem = CommonProps & AbilitiesProps;
 export type ImageItem = CommonProps & ImageProps;
 export type TextItem = CommonProps & TextProps & GenericTextProp;
 
@@ -191,6 +210,7 @@ export type StatblockItem =
     | SpellsItem
     | SubHeadingItem
     | TableItem
+    | AbilitiesItem
     | ImageItem
     | TextItem
     | IfElseItem
@@ -227,6 +247,7 @@ export interface StatblockItemMap
     spells: SpellsItem;
     subheading: SubHeadingItem;
     table: TableItem;
+    abilities: AbilitiesItem;
     image: ImageItem;
     text: TextItem;
     ifelse: IfElseItem;

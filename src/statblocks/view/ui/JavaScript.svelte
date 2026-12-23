@@ -5,6 +5,7 @@
     import type StatBlockPlugin from "src/main";
 
     import { getContext } from "svelte";
+    import { showProblem } from "../problem";
     import type { Writable } from "svelte/store";
 
     export let block: JavaScriptItem;
@@ -24,6 +25,11 @@
                 }
             } catch (e) {
                 console.error(e);
+                showProblem(div, {
+                    line: null,
+                    text: "",
+                    message: `A JavaScript block in this layout failed: ${(e as Error).message}`
+                });
             }
         }
     };

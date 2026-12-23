@@ -142,6 +142,8 @@ export interface StatblockData {
     defaultLayouts: Record<string, DefaultLayout>;
     /** IDs of the built-in layouts the user added to their list. The rest are offered in settings. */
     builtInLayouts: string[];
+    /** The user's own text for a field picked from the suggestions. */
+    fieldDefaults: Record<string, string>;
     layouts: Layout[];
     default: string;
     useDice: boolean;
@@ -155,7 +157,6 @@ export interface StatblockData {
     };
     paths: string[];
     autoParse: boolean;
-    disableSRD: boolean;
     tryToRenderLinks: boolean;
     debug: boolean;
     notifiedOfFantasy: boolean;

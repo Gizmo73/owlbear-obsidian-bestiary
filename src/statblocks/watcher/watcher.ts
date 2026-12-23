@@ -16,6 +16,7 @@ import FSWorker, {
     QueueMessage,
     UpdateEventMessage,
     SaveMessage,
+    NoneMessage,
     DebugMessage
 } from "./watcher.worker";
 import { Bestiary } from "src/bestiary/bestiary";
@@ -169,6 +170,15 @@ class WatcherClass extends Component {
                                 } ${monster.name}`
                             );
                     }
+                }
+            );
+
+            worker.addEventListener(
+                "message",
+                (evt: MessageEvent<NoneMessage>) => {
+                    if (evt.data.type !== "none") return;
+                    if (this.watchPaths.has(evt.data.data))
+                        this.delete(evt.data.data);
                 }
             );
 

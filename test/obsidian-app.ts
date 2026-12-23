@@ -239,6 +239,13 @@ export class ToggleComponent extends Control {
   onChange(f: Any) { this.fn = f; return this; }
   setTooltip() { return this; }
 }
+export class ColorComponent extends ValueControl { constructor(el: HTMLElement) { super(el); this.inputEl.type = "color"; } }
+export class SliderComponent extends ValueControl {
+  constructor(el: HTMLElement) { super(el); this.inputEl.type = "range"; this.inputEl.addEventListener("input", () => undefined); }
+  setLimits(min: number, max: number, step: number) { Object.assign(this.inputEl, { min, max, step }); return this; }
+  setDynamicTooltip() { return this; }
+  getValue(): Any { return Number(this.inputEl.value); }
+}
 export class ButtonComponent extends Control {
   buttonEl: Any;
   constructor(el: HTMLElement) { super(); this.buttonEl = (el as Any).createEl("button"); }
@@ -268,6 +275,8 @@ export class Setting {
   private add(C: Any, f: Any) { const c = new C(this.controlEl); this.components.push(c); f(c); return this; }
   addText(f: Any) { return this.add(TextComponent, f); }
   addSearch(f: Any) { return this.add(SearchComponent, f); }
+  addColorPicker(f: Any) { return this.add(ColorComponent, f); }
+  addSlider(f: Any) { return this.add(SliderComponent, f); }
   addTextArea(f: Any) { return this.add(TextAreaComponent, f); }
   addDropdown(f: Any) { return this.add(DropdownComponent, f); }
   addToggle(f: Any) { return this.add(ToggleComponent, f); }

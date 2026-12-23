@@ -16,3 +16,11 @@ bridge uses. Main differences from the original:
 - Notes moved into a bestiary folder are read straight away.
 - Renaming a creature in a note removes its old name from the bestiary.
 - The parser workers no longer each bundle CodeMirror.
+- The importers and the SRD creatures are gone.
+- A code block that can't be read says which line is wrong and why (`shared/problems.ts`); one with only
+  the template's values shows a short message, and isn't in the bestiary until it has a name.
+- Field suggestions cover everything the layout uses, scripts and conditions included, and add a default
+  (`shared/fields.ts`), which can be changed in settings.
+- "Ability Table" block: modifiers and saves, with its own colours and sizes. Scripts that drew one are
+  converted when the plugin loads.
+- Empty spell levels and traits without a name or text aren't shown.

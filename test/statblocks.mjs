@@ -374,7 +374,85 @@ async function lineBreaks() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks()]);
+// ------------------------------------------------------------ problems, new creatures, suggestions, ability table
+async function writing() {
+  const code = 'const modCol = "#c8b8d4";\nconst saveCol = "#c5a8cd";\nconst statAbbr = ["Str", "Dex", "Con", "Int", "Wis", "Cha"];\n// stat-table ability-abbr-cell modifier-cell saving-throw-cell\nconst css = `table{ padding: 4px; border: 3px solid } table.stat-table th.header-cell {\n color: red;\n font-size: 0.6em; }`;';
+  const layout = structuredClone(newLayout);
+  Object.assign(layout, { id: "own1", name: "Own" });
+  layout.blocks.push({ type: "inline", id: "c1", properties: [], nested: [{ type: "javascript", id: "c2", code }] });
+  layout.blocks.push({ type: "ifelse", id: "c3", conditions: [{ condition: "return monster.cr_role", nested: [block("c4", "property", ["damage_immunities"])] }] });
+  layout.blocks.push({ type: "spells", id: "c5", properties: ["spells"] });
+  layout.blocks.push({ type: "javascript", id: "c6", code: "if (monster.boom) throw new Error('kaboom')" });
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify({ ...fsData, layouts: [layout], default: "own1" }) }, notes: { "Creatures/T.md": note("New Monster", 1), "Creatures/Wolf.md": note("Wolf", 13) } });
+  const names = () => page.evaluate(() => window.FantasyStatblocks.getBestiaryNames().join());
+
+  const wrong = await draw(page, 'name: Wolf\ndesc: "a\nb"\nac: 12: 3\n');
+  check("a mistake is shown in the note, with its line and reason", /problem on line 4/.test(wrong) && /ac: 12: 3/.test(wrong) && /second colon/.test(wrong), wrong);
+  const quiet = [await draw(page, ""), await draw(page, "name: New Monster\ncr: 0\nstats: [10,10,10,10,10,10]\nac:\nactions:\n  - name:\n    desc:\n")];
+  check("a new, empty statblock says so quietly", quiet.every((t) => t.trim() === "New creature, nothing to show yet"), quiet);
+  check("a failing layout script says so, and the rest is drawn", /JavaScript block in this layout failed: kaboom/.test(await draw(page, "name: Wolf\nac: 13\nboom: 1\n")) && (await page.locator("#out .statblock-heading, #out h2, #out .heading").count()) > 0);
+  check("the template's placeholder isn't in the bestiary", (await names()) === "Saved Ogre,Wolf", await names());
+  await page.evaluate((t) => window.__app.save("Creatures/T.md", t), note("Imp", 1));
+  await wait(page, 300);
+  await page.evaluate((t) => window.__app.save("Creatures/T.md", t), note("New Monster", 1));
+  await wait(page, 300);
+  check("...and a creature reset to it is dropped", (await names()) === "Saved Ogre,Wolf", await names());
+
+  const table = await draw(page, "name: Wolf\nstats: [8, 14, 10, 10, 10, 10]\nsaves:\n  - dexterity: 6\n  - Con: +3\nspells:\n  - \"Casts:\"\n  - Cantrips: light\n  - 1st level: \"\"\n  - 2nd level:\nactions:\n  - name:\n    desc:\n");
+  const cells = await page.evaluate(() => [...document.querySelectorAll("#out .statblock-abilities tr")].map((r) => [...r.children].map((c) => c.textContent).join(" ")));
+  check("the scripted ability table became the standard block", cells[1] === "Str -1 -1 Dex +2 +6 Con +0 +3" && cells[2] === "Int +0 +0 Wis +0 +0 Cha +0 +0", cells);
+  const look = await page.evaluate(() => { const g = (s) => getComputedStyle(document.querySelector(`#out .statblock-abilities ${s}`)); return [g("td.modifier").backgroundColor, g("td.save").backgroundColor, g("td.save").paddingTop, g("td.save").borderTopWidth]; });
+  check("...with the script's colours and spacing", look.join() === "rgb(200, 184, 212),rgb(197, 168, 205),4px,3px", look);
+  check("...after backing up the layout", (await page.evaluate(() => [...window.__app.disk].filter(([k, v]) => /before-(change|import)/.test(k) && v.includes("saving-throw-cell")).length)) > 0);
+  check("empty spell levels and unnamed actions aren't shown", /Cantrips/.test(table) && !/1st level|2nd level|Actions/.test(table), table);
+
+  // Picking fields in the editor, as Obsidian drives it.
+  const pick = (lines, field, line = lines.length - 1) =>
+    page.evaluate(([lines, field, line]) => {
+      const s = window.__suggest;
+      const editor = {
+        lines: [...lines], getValue() { return this.lines.join("\n"); }, getLine(n) { return this.lines[n]; },
+        getRange(a, b) { return [...this.lines.slice(0, b.line), this.lines[b.line].slice(0, b.ch)].join("\n"); },
+        replaceRange(t, a, b) { this.lines.splice(a.line, b.line - a.line + 1, ...(this.lines[a.line].slice(0, a.ch) + t + this.lines[b.line].slice(b.ch)).split("\n")); },
+        setCursor(l, c) { this.cursor = [l, c]; },
+      };
+      const at = s.onTrigger({ line, ch: lines[line].length }, editor, null);
+      if (!at) return null;
+      s.context = { ...at, editor };
+      const offered = s.getSuggestions(s.context);
+      if (offered.includes(field)) s.selectSuggestion(field);
+      return { offered, lines: editor.lines, cursor: editor.cursor };
+    }, [lines, field, line]);
+  const top = ["```statblock", "name: Imp", "cr: 5", "stats: [10,10,10,18,10,10]"];
+  const offered = (await pick([...top, "a"], "none")).offered;
+  check("fields from conditions and scripts are suggested", ["ac", "actions", "damage_immunities", "saves", "bestiary"].every((f) => offered.includes(f) || !f.includes("a")), offered);
+  const spells = await pick([...top, "spe"], "spells");
+  check("picking spells adds the whole list, filled in", spells.lines[5] === '  - "The Imp is a 5th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 15, +7 to hit with spell attacks). It has the following spells prepared:"' && spells.lines.length === 16 && spells.cursor.join() === "6,25", spells);
+  const actions = await pick([...top, "act"], "actions");
+  check("picking actions leaves the cursor on the name", actions.lines.slice(4).join("|") === 'actions:|  - name: |    desc: ""' && actions.cursor.join() === "5,10", actions);
+  check("nothing is suggested in the middle of quoted text", (await pick([...top, 'tactics: "Runs.', "act"], "actions")) === null);
+
+  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
+  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
+  await page.locator(".setting-item").filter({ hasText: "Field Defaults" }).getByRole("button", { name: "Edit" }).click();
+  const area = page.locator(".statblock-field-default").filter({ has: page.locator(".setting-item-name", { hasText: /^actions$/ }) }).locator("textarea");
+  await area.fill("actions:\n  - name: Multiattack{cursor}\n    desc: \"\"");
+  await area.blur();
+  await wait(page);
+  check("defaults can be changed in settings", (await pick([...top, "act"], "actions")).lines[5] === "  - name: Multiattack" && (await ours(page)).statblocks.fieldDefaults.actions.includes("Multiattack"));
+  await page.evaluate(() => document.querySelector(".modal-container").remove());
+
+  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^Own$/ }) }).getByLabel("Edit").click();
+  await wait(page, 300);
+  await page.locator(".statblock-creator-container").filter({ hasText: /^\s*Abilities/ }).last().locator('[aria-label="Edit Block"]').evaluate((b) => b.click());
+  await wait(page, 300);
+  const slider = page.locator(".setting-item").filter({ hasText: "Space between cells" }).locator("input");
+  check("the ability table's looks can be edited", (await slider.inputValue()) === "3" && (await page.locator(".setting-item").filter({ hasText: "Save background" }).locator("input").inputValue()) === "#c5a8cd", await page.evaluate(() => [...document.querySelectorAll(".modal")].at(-1)?.innerText));
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
+await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks(), writing()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

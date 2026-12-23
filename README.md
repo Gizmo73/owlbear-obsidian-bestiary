@@ -143,6 +143,13 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
 - **Layouts:** the list has your own layouts and your default. The included ones for other games are under
   *Built-in Layouts*; a note that names one still uses it.
 - Creatures you add or rename while the Creature pane is open turn up in it straight away.
+- **Mistakes** in a `statblock` block are shown in the note, with the line and what's wrong. A block that
+  only has the template's values says there's nothing to show yet, and joins your bestiary once it's named.
+- **Field suggestions:** type a field's name in a `statblock` block to add it with its default text, such as
+  the full spell list with save DC and attack bonus worked out from CR and stats. Change the defaults in
+  Settings → *Statblocks* → *Field Defaults*. Spell levels you leave empty aren't shown.
+- **Ability table:** a layout block with modifiers and saves; colours, text sizes and spacing are in its
+  settings.
 
 **Coming from Fantasy Statblocks**: disable it and restart Obsidian. Your layouts, settings and saved
 creatures are copied across, and its own files aren't touched, so you can go back by enabling it again.

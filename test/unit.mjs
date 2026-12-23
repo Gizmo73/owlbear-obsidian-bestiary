@@ -16,7 +16,8 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";`,
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";
+export * from "../src/shared/creature.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -332,6 +333,35 @@ const conv = S.realLineBreaks(lb);
 eq("converting \\n: real breaks, except before indented text and outside double quotes", [conv.text, conv.count, conv.kept], ['tactics: "One.\n  Two [[X]].\n\n  Three."\nt:\n  - name: S\n    desc: "a\\n    b\n      c \\\\n d"\nplain: a\\nb\n', 4, 1]);
 eq("...reads the same as before", parse(conv.text), parse(lb));
 eq("only statblock code blocks are touched", S.mapStatblocks("a\n```js\nx\n```\n```statblock\ny\n```\n```\nz\n```", (s) => s.toUpperCase()), "a\n```js\nx\n```\n```statblock\nY\n```\n```\nz\n```");
+
+// ------------------------------------------------------------ problems, new creatures, field defaults
+const problem = (s) => { const p = S.findProblem(s); return p && [p.line, p.message.slice(0, 32)]; };
+eq("a good statblock has no problem", [problem('name: A\ndesc: "one\n  two"\n'), problem("")], [null, null]);
+eq("problems are found on the right line, in plain words", [
+  problem('name: A\ndesc: "one\n  two\nac: 1'),
+  problem('name: A\ndesc: "one\n  two\n\n  three"\nac: 12: 3'),
+  problem("name: A\nac: 1\nac: 2"),
+  problem('t: "a\n  b"\nname: A\nac 12\nhp: 3'),
+  problem("name: A\ntraits:\n\t- name: X"),
+  problem("just text"),
+], [
+  [2, "The quote opened on this line is"],
+  [6, "There's a second colon in this t"],
+  [3, "This field is in the statblock t"],
+  [4, "This isn't a field with a value."],
+  [3, "This line is indented with a tab"],
+  [1, "A statblock is a list of fields,"],
+]);
+eq("a template isn't a creature until it has a name or something in it", [
+  { name: "New Monster", stats: [10, 10], speed: "30ft", cr: 0, ac: null, actions: [{ name: null, desc: null }], traits: null },
+  { name: "New Monster", ac: 12 }, { name: "Imp" }, { creature: "Imp" }, null, { traits: [{ name: "X" }] },
+].map(S.isUnfinished), [true, false, false, false, true, false]);
+eq("proficiency by CR", ["1/8", 0, 4, 5, "9", 17, 30].map(S.proficiency), [2, 2, 2, 3, 4, 6, 9]);
+const spells = S.fillDefault(S.fieldDefault("spells"), { name: "Jack Frost", cr: "9", hit_dice: "(22d10 + 44)", stats: [16, 14, 14, 14, 12, 18] });
+eq("spells come with name, level, DC and attack filled in", [spells.text.split("\n")[1], spells.text.split("\n").length, spells.line, spells.ch], ['  - "The Jack Frost is a 22nd-level spellcaster. Its spellcasting ability is Charisma (spell save DC 16, +8 to hit with spell attacks). It has the following spells prepared:"', 12, 2, 25]);
+eq("every default is valid", Object.keys(S.FIELD_DEFAULTS).filter((f) => { const p = S.findProblem(S.fillDefault(S.fieldDefault(f), {}).text); return p !== null; }), []);
+eq("own defaults win; unknown fields follow the layout", [S.fieldDefault("traits", { traits: "traits: x" }), S.fieldDefault("ac"), S.fieldDefault("lair", {}, "traits").split("\n")[0]], ["traits: x", "ac: ", "lair:"]);
+eq("fields a script reads are found", S.fieldsInCode('monster.cr_role ? monster.stats?.[2] : monster["hit_dice"]; monster.toString(); mymonster.x'), ["cr_role", "stats", "hit_dice"]);
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

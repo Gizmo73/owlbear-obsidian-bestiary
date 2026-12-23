@@ -7,6 +7,8 @@
     import SectionHeading from "./SectionHeading.svelte";
     import Subheading from "./Subheading.svelte";
     import Table from "./Table.svelte";
+    import Abilities from "./Abilities.svelte";
+    import { isBlank } from "../../../shared/creature";
     import Text from "./Text.svelte";
     import { createEventDispatcher, getAllContexts, getContext } from "svelte";
     import Image from "./Image.svelte";
@@ -63,7 +65,7 @@
             if (prop in monster) {
                 if (
                     Array.isArray(monster[prop]) &&
-                    (monster[prop] as Array<any>).length
+                    !isBlank(monster[prop])
                 ) {
                     return true;
                 }
@@ -332,6 +334,8 @@
                             )
                         };
                     } else {
+                        // A spell level without spells isn't shown.
+                        if (isBlank(current)) return acc;
                         try {
                             spell = {
                                 level: Object.keys(current).shift(),
@@ -422,6 +426,16 @@
                 });
                 break;
             }
+            case "abilities": {
+                new Abilities({
+                    target,
+                    props: {
+                        monster,
+                        item
+                    }
+                });
+                break;
+            }
             case "text": {
                 new Text({
                     target,
@@ -433,8 +447,12 @@
                 break;
             }
             case "traits": {
-                const blocks: Trait[] = monster[item.properties[0]] as Trait[];
-                if (!Array.isArray(blocks) || !blocks.length) return [];
+                const all = monster[item.properties[0]] as Trait[];
+                // Without the ones still to be filled in.
+                const blocks = Array.isArray(all)
+                    ? all.filter((t) => !isBlank(t))
+                    : [];
+                if (!blocks.length) return [];
 
                 const firstElement = createDivForStatblockItem(item, {
                     container: target

@@ -2,7 +2,6 @@ import fastCopy from "fast-copy";
 import type { Monster } from "index";
 import type StatBlockPlugin from "src/main";
 import { Watcher } from "src/watcher/watcher";
-import { BESTIARY_BY_NAME } from "./srd-bestiary";
 import { stringify } from "src/util/util";
 import type { EventRef, Events, Workspace } from "obsidian";
 
@@ -42,8 +41,6 @@ class BestiaryClass {
     #ephemeral: Map<string, Monster> = new Map();
 
     #resolved = false;
-
-    enableSRD: boolean;
 
     #indices: Map<string, Map<string, Set<string>>> = new Map();
 
@@ -137,26 +134,6 @@ class BestiaryClass {
         });
         plugin.register(() => Watcher.unload());
 
-        plugin.registerEvent(
-            plugin.app.workspace.on("fantasy-statblocks:srd-change", (srd) => {
-                this.enableSRD = srd;
-                if (srd) {
-                    this.#bestiary = new Map([
-                        ...BESTIARY_BY_NAME,
-                        ...this.#bestiary
-                    ]);
-                } else {
-                    this.#bestiary = new Map([
-                        ...this.#local,
-                        ...this.#ephemeral
-                    ]);
-                }
-            })
-        );
-        this.enableSRD = !plugin.settings.disableSRD;
-        if (this.enableSRD) {
-            this.#bestiary = new Map(BESTIARY_BY_NAME);
-        }
         for (const [, creature] of plugin.settings.monsters) {
             this.addLocalCreature(creature);
         }
@@ -242,8 +219,6 @@ class BestiaryClass {
         this.#local.delete(name);
         if (this.#ephemeral.has(name)) {
             this.#bestiary.set(name, this.#ephemeral.get(name));
-        } else if (this.enableSRD && BESTIARY_BY_NAME.has(name)) {
-            this.#bestiary.set(name, BESTIARY_BY_NAME.get(name));
         }
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();
@@ -269,11 +244,9 @@ class BestiaryClass {
         this.#removeFromIndex(this.#bestiary.get(name));
         this.#bestiary.delete(name);
         this.#ephemeral.delete(name);
-        // A creature saved in settings, or from the SRD, shows again under that name.
+        // A creature saved in settings shows again under that name.
         if (this.#local.has(name)) {
             this.#bestiary.set(name, this.#local.get(name));
-        } else if (this.enableSRD && BESTIARY_BY_NAME.has(name)) {
-            this.#bestiary.set(name, BESTIARY_BY_NAME.get(name));
         }
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();

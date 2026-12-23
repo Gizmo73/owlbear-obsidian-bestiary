@@ -173,3 +173,52 @@ export function restoreSnapshot(data: LayoutData, snapshot: LayoutSnapshot): voi
   if (snapshot.default) data.default = snapshot.default;
   repairLayoutIds(data); // older snapshots may hold layouts from before the IDs were repaired
 }
+
+// ------------------------------------------------------------ ability table
+
+/** Looks of the ability table block where the layout doesn't say otherwise. */
+export const ABILITY_TABLE = { labelSize: 1, headerSize: 0.5, textSize: 1, gap: 5, padding: 5 };
+
+type AnyBlock = Record<string, unknown>;
+
+/**
+ * Replace the ability table some layouts draw with a script by the standard block, keeping its colours
+ * and sizes (changes `data`). Returns the names of the layouts it changed.
+ */
+export function convertAbilityTables(data: LayoutData): string[] {
+  const walk = (blocks: unknown): boolean => {
+    if (!Array.isArray(blocks)) return false;
+    let changed = false;
+    for (const [i, block] of (blocks as AnyBlock[]).entries()) {
+      const table = block?.type === "javascript" ? abilityTable(block) : null;
+      if (table) {
+        blocks[i] = table;
+        changed = true;
+      }
+      if (walk(block?.nested)) changed = true;
+      for (const condition of (block?.conditions as AnyBlock[] | undefined) ?? []) if (walk(condition.nested)) changed = true;
+    }
+    return changed;
+  };
+  return [...data.layouts, ...Object.values(data.defaultLayouts)].filter((l) => walk(l.blocks)).map((l) => l.name);
+}
+
+function abilityTable(block: AnyBlock): AnyBlock | null {
+  const code = String(block.code ?? "");
+  const known = ["stat-table", "ability-abbr-cell", "modifier-cell", "saving-throw-cell", '["Str", "Dex", "Con", "Int", "Wis", "Cha"]'];
+  if (!known.every((part) => code.includes(part))) return null;
+  const find = (pattern: RegExp) => pattern.exec(code)?.[1];
+  const number = (pattern: RegExp, fallback: number) => Number(find(pattern) ?? fallback);
+  return {
+    type: "abilities",
+    id: block.id,
+    properties: ["stats"],
+    savesProperty: "saves",
+    conditioned: true,
+    modifierColor: find(/modCol\s*=\s*["'](#[\da-f]{3,8})["']/i),
+    saveColor: find(/saveCol\s*=\s*["'](#[\da-f]{3,8})["']/i),
+    headerSize: number(/th\.header-cell\s*\{[^}]*font-size:\s*([\d.]+)em/, ABILITY_TABLE.headerSize),
+    gap: number(/border:\s*([\d.]+)px/, ABILITY_TABLE.gap),
+    padding: number(/padding:\s*([\d.]+)px/, ABILITY_TABLE.padding),
+  };
+}

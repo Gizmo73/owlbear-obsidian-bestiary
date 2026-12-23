@@ -29,6 +29,7 @@ import { append } from "src/util/util";
 import { Linkifier } from "src/parser/linkify";
 import { Bestiary } from "src/bestiary/bestiary";
 import copy from "fast-copy";
+import { showProblem } from "./problem";
 
 type RendererParameters = {
     container: HTMLElement;
@@ -70,7 +71,15 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
 
         this.setLayout();
 
-        this.init();
+        this.init().catch((e) => {
+            console.error(e);
+            this.containerEl.empty();
+            showProblem(this.containerEl, {
+                line: null,
+                text: "",
+                message: `This creature couldn't be drawn: ${(e as Error).message}`
+            });
+        });
     }
     setLayout() {
         this.layout =
