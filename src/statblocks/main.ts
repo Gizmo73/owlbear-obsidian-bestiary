@@ -25,6 +25,7 @@ import type {
 import { Layout5e } from "./layouts/basic 5e/basic5e";
 import { StatblockSuggester } from "./suggest";
 import { DefaultLayouts } from "./layouts";
+import { escapeLineBreaks } from "../shared/linebreaks";
 import type { StatblockData } from "index";
 import LayoutManager from "./layouts/manager";
 import { CREATURE_VIEW, CreatureView } from "./combatant";
@@ -52,6 +53,7 @@ export const DICE_ROLLER_SOURCE = "FANTASY_STATBLOCKS_PLUGIN";
 const DEFAULT_DATA: StatblockData = {
     monsters: [],
     defaultLayouts: {},
+    builtInLayouts: [],
     layouts: [],
     default: Layout5e.name,
     useDice: true,
@@ -286,6 +288,7 @@ export default class StatBlockPlugin extends Component {
             ...DEFAULT_DATA,
             ...settings
         };
+        this.settings.builtInLayouts = [...(this.settings.builtInLayouts ?? [])];
         if (!this.settings.defaultLayoutsIntegrated) {
             for (const layout of this.settings.layouts) {
                 layout.id = nanoid();
@@ -436,7 +439,7 @@ export default class StatBlockPlugin extends Component {
     ) {
         try {
             /** Replace Links */
-            source = Linkifier.transformSource(source);
+            source = Linkifier.transformSource(escapeLineBreaks(source));
 
             /** Get Parameters */
             let params: StatblockParameters = parseYaml(source);

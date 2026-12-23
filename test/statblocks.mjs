@@ -160,6 +160,21 @@ async function settings() {
   check("both layouts are listed", (await row("My Layout").count()) === 1 && (await row("My Layout (old)").count()) === 1);
   check("creatures saved in settings are listed", /Saved Ogre/.test(await page.evaluate(() => window.__tab.containerEl.innerText)));
 
+  const rows = () => page.evaluate(() => [...document.querySelectorAll(".statblock-settings .setting-item")].filter((r) => r.querySelector('[aria-label="Edit"]') && r.querySelector('[aria-label="Export as JSON"]')).map((r) => r.querySelector(".setting-item-name").innerText).join());
+  check("built-in layouts aren't in the list", (await rows()) === "My Layout,My Layout (old)", await rows());
+  const options = () => page.evaluate(() => [...document.querySelector(".statblock-settings select").options].map((o) => o.textContent).join());
+  check("...nor offered as the default", (await options()) === "My Layout,My Layout (old)", await options());
+  check("...but a note that names one still gets it", /Armor Class/.test(await draw(page, "name: Wolf\nac: 13\nlayout: Basic 5e Layout\ntactics: Hides.\n")) && (await page.locator("#out .basic-5e-layout").count()) === 1);
+  await row("Built-in Layouts").getByRole("button", { name: "Browse" }).click();
+  check("...and they can be added from the menu", (await page.locator(".modal .setting-item").count()) === 10);
+  await page.locator(".modal .setting-item").filter({ hasText: "Basic 5e Layout" }).getByRole("button", { name: "Add" }).click();
+  await wait(page);
+  check("...which puts one in the list", (await rows()) === "Basic 5e Layout,My Layout,My Layout (old)" && (await page.locator(".modal .setting-item").count()) === 9, await rows());
+  await page.evaluate(() => document.querySelector(".modal-container").remove());
+  await row("Basic 5e Layout").getByLabel("Delete").click();
+  await wait(page);
+  check("...and deleting it hides it again", (await rows()) === "My Layout,My Layout (old)", await rows());
+
   await row("My Layout (old)").getByLabel("Delete").click();
   await wait(page);
   let data = (await ours(page)).statblocks;
@@ -331,7 +346,35 @@ async function server() {
   }
 }
 
-await Promise.all([takeover(), settings(), pane(), variants()]);
+// ------------------------------------------------------------ line breaks
+async function lineBreaks() {
+  const imp = note("Imp", 13).replace('"Hides."', '"Hides.\\nThen bites.\\n\\nFlees."');
+  const broken = note("Broken", 1).replace('"Hides."', '"a\\nb": "c"');
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/Imp.md": imp, "Creatures/Broken.md": broken, "Creatures/Wolf.md": note("Wolf", 13) } });
+  const text = (p) => page.evaluate((p) => window.__app.text.get(p), p);
+  const tactics = () => page.evaluate(() => window.FantasyStatblocks.getBestiary().get("Imp").tactics);
+  const drawn = await draw(page, 'name: Imp\nlayout: My Layout\ntactics: "Hides.\nThen bites.\n\nFlees."\n');
+  check("line breaks typed in quotes show as line breaks", /Hides\.\nThen bites\.\n\s*\nFlees\./.test(drawn), drawn);
+  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
+  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
+  const open = async () => { await page.getByRole("button", { name: "Find notes" }).click(); await wait(page); return page.locator(".modal").innerText(); };
+  const before = await tactics();
+  const shown = await open();
+  check("converting lists the notes first, and changes nothing yet", /3 \\ns? in the statblocks of 1 note/.test(shown) && /Creatures\/Imp\.md \(3\)/.test(shown) && /1 \\n will be left alone/.test(shown) && (await text("Creatures/Imp.md")) === imp, shown);
+  await page.getByRole("button", { name: "Convert", exact: true }).click();
+  await wait(page, 500);
+  check("...then writes real line breaks", (await text("Creatures/Imp.md")) === imp.replace("Hides.\\nThen bites.\\n\\nFlees.", "Hides.\n  Then bites.\n\n  Flees."), await text("Creatures/Imp.md"));
+  check("...that the bestiary reads the same", (await tactics()) === before && before === "Hides.\nThen bites.\n\nFlees.", await tactics());
+  check("...and leaves a statblock with a mistake alone", (await text("Creatures/Broken.md")) === broken);
+  await open();
+  await page.getByRole("button", { name: "Undo last conversion" }).click();
+  await wait(page, 400);
+  check("...and it can be undone", (await text("Creatures/Imp.md")) === imp && !/Undo/.test(await open()));
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
+await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

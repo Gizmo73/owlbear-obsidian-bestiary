@@ -17,6 +17,7 @@ import { slugifyLayoutForCss } from "src/util/util";
 export default class LayoutManager {
     public initialize(settings: StatblockData) {
         this.unload();
+        this.#settings = settings;
         this.#STYLESHEETS.clear();
         this.#layouts.clear();
         this.#defaults.clear();
@@ -24,7 +25,11 @@ export default class LayoutManager {
         this.setDefaultLayouts(settings.defaultLayouts);
         this.setLayouts(settings.layouts);
 
-        for (const layout of this.getAllLayouts()) {
+        // Hidden ones too: a note can still ask for them by name.
+        for (const layout of [
+            ...this.#defaults.values(),
+            ...this.#layouts.values()
+        ]) {
             this.addStyleSheet(layout);
         }
     }
@@ -166,9 +171,30 @@ export default class LayoutManager {
     public getCustomLayouts() {
         return this.#layouts.values();
     }
+    #settings: StatblockData;
+    /** The layouts in the user's list: their own, and the built-in ones they use. */
     public getAllLayouts() {
-        return [...this.#defaults.values(), ...this.#layouts.values()].filter(
-            (f) => !("removed" in f) || !(f as DefaultLayout).removed
+        return [
+            ...[...this.#defaults.values()].filter((l) => this.isListed(l)),
+            ...this.#layouts.values()
+        ];
+    }
+    /** A built-in layout is listed if it was added or edited, or is the default. */
+    public isListed(layout: DefaultLayout): boolean {
+        if (layout.removed) return false;
+        return (
+            // As stored by the user: one built-in layout ships marked as edited.
+            !!this.#settings?.defaultLayouts?.[layout.id]?.edited ||
+            layout.id === this.#default ||
+            !!this.#settings?.builtInLayouts?.includes(layout.id)
+        );
+    }
+    /** Find a layout by name, including built-in ones that aren't listed. */
+    public findLayout(...names: string[]): Layout | undefined {
+        const named = (l: Layout) => names.includes(l.name);
+        return (
+            this.getAllLayouts().find(named) ??
+            [...this.#defaults.values()].find(named)
         );
     }
     public getAllDefaultLayouts(): DefaultLayout[] {
@@ -179,8 +205,7 @@ export default class LayoutManager {
     }
     public getLayoutOrDefault(name: string) {
         return (
-            this.getAllLayouts().find((l) => l.name == name) ??
-            this.getDefaultLayout()
+            this.findLayout(name) ?? this.getDefaultLayout()
         );
     }
 

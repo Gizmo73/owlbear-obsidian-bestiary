@@ -75,15 +75,10 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
     setLayout() {
         this.layout =
             this.rendererParameters.layout ??
-            this.plugin.manager
-                .getAllLayouts()
-                .find(
-                    (layout) =>
-                        layout.name ==
-                            (this.params.layout ?? this.monster.layout) ||
-                        layout.name ==
-                            (this.params.statblock ?? this.monster.statblock)
-                ) ??
+            this.plugin.manager.findLayout(
+                this.params.layout ?? this.monster.layout,
+                this.params.statblock ?? this.monster.statblock
+            ) ??
             this.plugin.manager.getDefaultLayout();
     }
     get canSave() {

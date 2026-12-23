@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts";`,
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -317,6 +317,21 @@ eq("...but not if it's there unchanged", [S.addLayoutBack(d, snap.layouts[0], "r
 d = data(lay("z", "Z"));
 S.restoreSnapshot(d, snap);
 eq("restoring all replaces the lot", names(d), ["A"]);
+
+// ------------------------------------------------------------ line breaks in quotes
+const { load: yaml } = require("js-yaml");
+const parse = (s) => yaml(S.escapeLineBreaks(s));
+eq("a line break in quotes is a line break, however it's indented", parse('a: "one\n  two\n\nthree"\nb: 1'), { a: "one\ntwo\n\nthree", b: 1 });
+eq("...in traits, in single quotes, and with Windows line ends", parse("t:\n  - name: X\n    desc: 'it''s \"a\" \\d\n      b'\n  - desc: \"c\r\n      d\"\n"), { t: [{ name: "X", desc: "it's \"a\" \\d\nb" }, { desc: "c\nd" }] });
+eq("quotes that don't open quoted text are left alone", parse("speed: 30' fly 5'\nx: he said \"hi\n  there\" ok\n# don't\ny: [\"a\", 'b']\nz: |\n  \"q\n  r\n"), { speed: "30' fly 5'", x: 'he said "hi there" ok', y: ["a", "b"], z: '"q\nr\n' });
+eq("escapes in quotes keep their meaning", parse('a: "x \\"y\\" \\\\n z\\n1\n2"'), { a: 'x "y" \\n z\n1\n2' });
+eq("unclosed quotes are left for the parser", S.escapeLineBreaks('a: "one\n  two'), 'a: "one\n  two');
+eq("inside or outside quotes at the cursor", [S.endsInQuotes('a: "one\n tw'), S.endsInQuotes('a: "one"\nb'), S.endsInQuotes("a: 30'\nb")], [true, false, false]);
+const lb = 'tactics: "One.\\nTwo [[X]].\\n\\nThree."\nt:\n  - name: S\n    desc: "a\\n    b\\nc \\\\n d"\nplain: a\\nb\n';
+const conv = S.realLineBreaks(lb);
+eq("converting \\n: real breaks, except before indented text and outside double quotes", [conv.text, conv.count, conv.kept], ['tactics: "One.\n  Two [[X]].\n\n  Three."\nt:\n  - name: S\n    desc: "a\\n    b\n      c \\\\n d"\nplain: a\\nb\n', 4, 1]);
+eq("...reads the same as before", parse(conv.text), parse(lb));
+eq("only statblock code blocks are touched", S.mapStatblocks("a\n```js\nx\n```\n```statblock\ny\n```\n```\nz\n```", (s) => s.toUpperCase()), "a\n```js\nx\n```\n```statblock\nY\n```\n```\nz\n```");
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

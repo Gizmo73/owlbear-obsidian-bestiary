@@ -7,6 +7,7 @@ import {
     type EditorSuggestTriggerInfo,
     parseYaml
 } from "obsidian";
+import { endsInQuotes, escapeLineBreaks } from "../../shared/linebreaks";
 import type StatBlockPlugin from "src/main";
 import type { CommonProps } from "src/layouts/layout.types";
 import { Bestiary } from "src/bestiary/bestiary";
@@ -186,6 +187,8 @@ export class StatblockSuggester extends EditorSuggest<string> {
         const line = editor.getLine(cursor.line);
         //not inside the bracket
         this._context = SuggestContext.None;
+        // On a further line of quoted text, words aren't fields.
+        if (endsInQuotes(split.slice(start + 1, -1).join("\n"))) return null;
         if (/^name/.test(line)) return null;
         if (/^(dice|render)/.test(line)) {
             this._context = SuggestContext.Bool;
@@ -268,7 +271,9 @@ export class StatblockSuggester extends EditorSuggest<string> {
             //get existing property keys.
             //also get layout (if available);
 
-            const obj = parseYaml(doc.slice(0, end).join("\n"));
+            const obj = parseYaml(
+                escapeLineBreaks(doc.slice(0, end).join("\n"))
+            );
             this._keys = Object.keys(obj);
 
             this._layout =

@@ -137,6 +137,11 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
 - **Layout backups:** snapshots go to the `Statblock Backups` folder in your vault when Obsidian starts
   and before a layout is changed or deleted (the last 10 of each). Settings → Owlbear Bestiary Bridge →
   *Statblocks* → *Layout Backups* restores one layout or all of them.
+- **Line breaks:** inside quotes, a line break (Shift+Enter) in a `statblock` block shows as one; no `\n`
+  needed. Settings → *Statblocks* → *Convert \n to Line Breaks* rewrites the ones you already have, after
+  showing which notes change, and can undo it.
+- **Layouts:** the list has your own layouts and your default. The included ones for other games are under
+  *Built-in Layouts*; a note that names one still uses it.
 - Creatures you add or rename while the Creature pane is open turn up in it straight away.
 
 **Coming from Fantasy Statblocks**: disable it and restart Obsidian. Your layouts, settings and saved

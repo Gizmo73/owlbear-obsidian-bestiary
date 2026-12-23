@@ -154,9 +154,7 @@
         const classes: string[] = [];
         for (const block of blocks) {
             if (block.type == "layout") {
-                const layout = plugin.manager
-                    .getAllLayouts()
-                    .find((l) => l.id == block.layout);
+                const layout = plugin.manager.getLayout(block.layout);
                 if (layout) {
                     classes.push(slugifyLayoutForCss(layout.name));
                 }

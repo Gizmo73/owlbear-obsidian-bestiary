@@ -115,6 +115,10 @@ export class App {
   vault: Any = Object.assign(new Events(), {
     configDir: ".obsidian",
     getName: () => "Test Vault",
+    getFileByPath: (p: string) => this.notes.get(p) ?? null,
+    getMarkdownFiles: () => [...this.notes.values()],
+    read: async (f: TFile) => this.text.get(f.path),
+    process: async (f: TFile, fn: Any) => { const t = fn(this.text.get(f.path)); if (t !== this.text.get(f.path)) this.save(f.path, t); return t; },
     getAllLoadedFiles: () => [...this.notes.values()],
     cachedRead: async (f: TFile) => this.text.get(f.path),
     getAbstractFileByPath: (p: string) => {

@@ -4,6 +4,7 @@ import type { CachedMetadata, FrontMatterInfo } from "obsidian";
 import { transformTraits } from "src/util/util";
 import YAML from "yaml";
 import { LinkStringifier } from "src/parser/stringifier";
+import { escapeLineBreaks } from "../../shared/linebreaks";
 
 interface FileDetails {
     path: string;
@@ -96,7 +97,9 @@ class Parser {
                     )}`
                 );
 
-            const frontmatter = LinkStringifier.transformSource(statBlock);
+            const frontmatter = LinkStringifier.transformSource(
+                escapeLineBreaks(statBlock)
+            );
             const monster: Monster = Object.assign(
                 {},
                 YAML.parse(frontmatter),

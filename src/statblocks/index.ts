@@ -140,6 +140,8 @@ export interface Trait {
 export interface StatblockData {
     monsters: Array<[string, Monster]>;
     defaultLayouts: Record<string, DefaultLayout>;
+    /** IDs of the built-in layouts the user added to their list. The rest are offered in settings. */
+    builtInLayouts: string[];
     layouts: Layout[];
     default: string;
     useDice: boolean;

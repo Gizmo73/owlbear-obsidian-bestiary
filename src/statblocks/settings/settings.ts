@@ -1,6 +1,7 @@
 import {
     App,
     ButtonComponent,
+    Modal,
     normalizePath,
     Notice,
     PluginSettingTab,
@@ -22,6 +23,7 @@ import { Layout5e } from "src/layouts/basic 5e/basic5e";
 import type { DefaultLayout, Layout } from "src/layouts/layout.types";
 import { DICE_ROLLER_SOURCE, EXPECTED_AVERAGE } from "src/main";
 import { RestoreLayoutsModal } from "../../plugin/layout-backups";
+import { LineBreaksModal } from "../../plugin/line-breaks";
 import { layoutState } from "../../shared/layouts";
 import FantasyStatblockModal from "src/modal/modal";
 import { nanoid } from "src/util/util";
@@ -275,6 +277,19 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 );
             });
         new Setting(additionalContainer)
+            .setName("Convert \\n to Line Breaks")
+            .setDesc(
+                "In quoted text, a line break (Shift+Enter) shows as a line break. This replaces every \\n already in your statblocks with a real one. You'll see which notes change first."
+            )
+            .addButton((b) =>
+                b.setButtonText("Find notes").onClick(() => {
+                    new LineBreaksModal(
+                        this.app,
+                        this.plugin.host.layoutBackups.folder
+                    ).open();
+                })
+            );
+        new Setting(additionalContainer)
             .setName("Enable Debug Messages")
             .setDesc(
                 createFragment((e) => {
@@ -480,6 +495,19 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     })
             );
 
+        new Setting(statblockCreatorContainer)
+            .setName("Built-in Layouts")
+            .setDesc(
+                "Add one of the included layouts to your list: D&D 5e, Pathfinder 2e, 13th Age, Fate Core, Daggerheart, and Bunkers & Badasses. Notes that name one keep working without it being in the list."
+            )
+            .addButton((b) =>
+                b.setButtonText("Browse").onClick(() => {
+                    new BuiltInLayoutsModal(this.plugin, () =>
+                        this.generateLayouts(containerEl)
+                    ).open();
+                })
+            );
+
         this.generateBackups(statblockCreatorContainer, containerEl);
 
         const statblockAdditional =
@@ -507,6 +535,14 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 d.setValue(this.plugin.settings.default ?? Layout5e.id);
 
                 d.onChange(async (v) => {
+                    // A built-in layout that was the default stays in the list.
+                    const { builtInLayouts, default: old } =
+                        this.plugin.settings;
+                    if (
+                        DefaultLayouts.some(({ id }) => id === old) &&
+                        !builtInLayouts.includes(old)
+                    )
+                        builtInLayouts.push(old);
                     this.plugin.settings.default = v;
                     this.plugin.manager.setDefaultLayout(v);
                     await this.plugin.saveSettings();
@@ -596,28 +632,8 @@ export default class StatblockSettingTab extends PluginSettingTab {
     ) {
         layoutContainer.empty();
 
-        if (this.plugin.manager.getAllDefaultLayouts().some((f) => f.removed)) {
-            new Setting(layoutContainer)
-                .setName("Restore Default Layouts")
-                .addButton((b) => {
-                    b.setIcon("rotate-ccw").onClick(async () => {
-                        for (const layout of Object.values(
-                            this.plugin.settings.defaultLayouts
-                        )) {
-                            layout.removed = false;
-                            if (!layout.edited) {
-                                delete this.plugin.settings.defaultLayouts[
-                                    layout.id
-                                ];
-                            }
-                        }
-                        await this.plugin.saveSettings();
-                        this.generateLayouts(outerContainer);
-                    });
-                });
-        }
         for (const layout of this.plugin.manager.getAllDefaultLayouts()) {
-            if (layout.removed) continue;
+            if (!this.plugin.manager.isListed(layout)) continue;
 
             const setting = new Setting(layoutContainer)
                 .setName(layout.name)
@@ -699,6 +715,10 @@ export default class StatblockSettingTab extends PluginSettingTab {
                         .setTooltip("Delete")
                         .onClick(async () => {
                             layout.removed = true;
+                            this.plugin.settings.builtInLayouts =
+                                this.plugin.settings.builtInLayouts.filter(
+                                    (id) => id !== layout.id
+                                );
                             this.plugin.settings.defaultLayouts[layout.id] =
                                 layout;
                             await this.plugin.saveSettings();
@@ -1228,5 +1248,39 @@ class ConfirmImport extends FantasyStatblockModal {
     }
     onOpen() {
         this.display();
+    }
+}
+
+/** The included layouts that aren't in the user's list, to add from. */
+class BuiltInLayoutsModal extends Modal {
+    constructor(private plugin: StatBlockPlugin, private changed: () => void) {
+        super(plugin.app);
+    }
+    onOpen() {
+        this.titleEl.setText("Built-in layouts");
+        this.contentEl.empty();
+        const { manager, settings } = this.plugin;
+        const hidden = manager
+            .getAllDefaultLayouts()
+            .filter((layout) => !manager.isListed(layout));
+        if (!hidden.length) {
+            this.contentEl.createEl("p", { text: "They're all in your list." });
+        }
+        for (const layout of hidden) {
+            new Setting(this.contentEl).setName(layout.name).addButton((b) =>
+                b.setButtonText("Add").onClick(async () => {
+                    layout.removed = false;
+                    if (!layout.edited) {
+                        delete settings.defaultLayouts[layout.id];
+                    }
+                    if (!settings.builtInLayouts.includes(layout.id)) {
+                        settings.builtInLayouts.push(layout.id);
+                    }
+                    await this.plugin.saveSettings();
+                    this.changed();
+                    this.onOpen();
+                })
+            );
+        }
     }
 }
