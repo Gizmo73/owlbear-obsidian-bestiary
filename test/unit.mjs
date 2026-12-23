@@ -17,7 +17,7 @@ await build({
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
 export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";
-export * from "../src/shared/creature.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
+export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -362,6 +362,25 @@ eq("spells come with name, level, DC and attack filled in", [spells.text.split("
 eq("every default is valid", Object.keys(S.FIELD_DEFAULTS).filter((f) => { const p = S.findProblem(S.fillDefault(S.fieldDefault(f), {}).text); return p !== null; }), []);
 eq("own defaults win; unknown fields follow the layout", [S.fieldDefault("traits", { traits: "traits: x" }), S.fieldDefault("ac"), S.fieldDefault("lair", {}, "traits").split("\n")[0]], ["traits: x", "ac: ", "lair:"]);
 eq("fields a script reads are found", S.fieldsInCode('monster.cr_role ? monster.stats?.[2] : monster["hit_dice"]; monster.toString(); mymonster.x'), ["cr_role", "stats", "hit_dice"]);
+
+// ------------------------------------------------------------ bestiary view
+const rows = [
+  { name: "Imp", cr: 1, type: "Fiend (devil)", size: "Tiny", cr_role: "Skirmisher", ac: 13, hp: 10 },
+  { name: "Archmage", cr: "12", type: "humanoid", size: "Medium", cr_role: "Controller", environment: "Urban, Arctic" },
+  { name: "Rat", cr: "1/8", type: "beast", size: "tiny" },
+  { name: "Orc", cr: "1/2", type: "Humanoid", size: "Medium", ac: "9 (hide)" },
+  { name: "Thing", type: "beast", size: "Huge" },
+  { name: "New Monster", cr: 0 },
+].map((c) => S.toRow(c, `${c.name}.md`, { environment: ["[[Places/Swamp|Swamp]]", "[[Forest]]"] })).filter(Boolean);
+const named = (list) => list.map((r) => r.name).join();
+eq("rows sort by CR as a number, without a CR last either way", [named(S.sortRows(rows, "cr", false)), named(S.sortRows(rows, "cr", true))], ["Rat,Orc,Imp,Archmage,Thing", "Archmage,Imp,Orc,Rat,Thing"]);
+eq("sizes sort by size, AC by number", [named(S.sortRows(rows, "size", false)), named(S.sortRows(rows, "ac", true)).slice(0, 7)], ["Imp,Rat,Archmage,Orc,Thing", "Imp,Orc"]);
+const only = (f) => named(S.filterRows(rows, { ...S.NO_FILTERS, ...f }));
+eq("filters", [only({ crMin: "0.5", crMax: "1" }), only({ crMin: "1", crMax: "0.5" }), only({ type: "humanoid", size: "Medium" }), only({ type: "Fiend" }), only({ environment: "forest" }), only({ search: "ar ma" }), only({ role: "controller" })],
+  ["Imp,Orc", "Imp,Orc", "Archmage,Orc", "Imp", "Imp,Rat,Orc,Thing", "Archmage", "Archmage"]);
+eq("the statblock's environment wins over frontmatter", [rows[1].environment, rows[0].environment], [["Urban", "Arctic"], ["Swamp", "Forest"]]);
+const choices = S.filterChoices(rows);
+eq("filters offer what's there, once", [choices.cr.map((c) => c.label), choices.type, choices.size], [["1/8", "1/2", "1", "12"], ["beast", "Fiend", "humanoid"], ["Tiny", "Medium", "Huge"]]);
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

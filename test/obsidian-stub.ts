@@ -129,3 +129,7 @@ export class Setting {
     return this;
   }
 }
+export const Keymap = { isModEvent: () => false };
+export class BasesView {}
+export class NullValue {}
+export const setIcon = () => {};

@@ -374,6 +374,66 @@ async function lineBreaks() {
   await page.close();
 }
 
+// ------------------------------------------------------------ the Bestiary view in Bases
+async function bases() {
+  const creature = (name, fields, environment = "") => `---\nstatblock: inline\nenvironment: ${environment}\n---\n\`\`\`statblock\nname: ${name}\nac: 12\n${fields}\n\`\`\`\n`;
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: {
+    "Creatures/Wolf.md": creature("Wolf", "cr: 1/4\ntype: beast\nsize: Medium", "Forest"),
+    "Creatures/Lich.md": creature("Lich", "cr: 21\ntype: undead\nsize: Medium\ncr_role: Boss", "Crypt"),
+    "Creatures/Ogre.md": creature("Ogre", "cr: 2\ntype: giant\nsize: Large", "Hills"),
+    "Creatures/Young Ogre.md": creature("Young Ogre", "extends: Ogre\nsize: Medium"),
+    "Creatures/Elsewhere.md": creature("Elsewhere", "cr: 3"),
+    "Creatures/New.md": creature("New Monster", "cr: 0"),
+  } });
+  await page.evaluate(() => {
+    const saved = (window.__saved = {});
+    const config = { get: (k) => saved[k], set: (k, v) => { if (v === null) delete saved[k]; else saved[k] = v; }, getOrder: () => ["file.name", "note.tags"], getDisplayName: (id) => id.slice(5) };
+    window.__open = () => {
+      window.__view?.unload();
+      const view = (window.__view = window.__bases["owlbear-bestiary"].factory({ config }, document.body));
+      view.load();
+      window.__app.workspace.trigger("fantasy-statblocks:bestiary:updated"); // before the base has its notes
+      const files = [...window.__app.notes.values()].filter((f) => f.basename !== "Elsewhere");
+      view.data = { data: files.map((file) => ({ file, getValue: () => ({ renderTo: (el) => el.setText(`tag of ${file.basename}`) }) })) };
+      view.onDataUpdated();
+    };
+    window.__open();
+  });
+  const list = () => page.evaluate(() => [...document.querySelectorAll(".bestiary-view tbody tr")].map((r) => r.firstElementChild.textContent).join());
+  const choose = (label, value) => page.locator(`.bestiary-view select[aria-label="${label}"]`).selectOption(value);
+  check("the bestiary view lists named creatures from the base's notes", (await list()) === "Lich,Ogre,Wolf,Young Ogre", await list());
+  await page.getByRole("button", { name: "CR", exact: true }).click();
+  check("...sorted by CR, inherited ones too", (await list()) === "Wolf,Ogre,Young Ogre,Lich", await list());
+  await page.getByRole("button", { name: "CR", exact: true }).click();
+  check("...and the other way", (await list()) === "Lich,Ogre,Young Ogre,Wolf", await list());
+  const lich = await page.locator(".bestiary-view tbody tr").first().innerText();
+  check("...with the statblock's values, the environment and the base's own properties", /Lich\s+21\s+Boss\s+undead\s+Medium\s+12\s+Crypt\s+tag of Lich/.test(lich), lich);
+  const unset = await page.evaluate(() => [...document.querySelectorAll(".bestiary-view select")].map((s) => s.selectedOptions[0]?.textContent).join());
+  check("unset filters say what they filter", unset === "CR from,CR to,Any type,Any size,Any role,Any environment", unset);
+  await choose("CR to", "2");
+  await choose("Any size", "Medium");
+  check("filters combine", (await list()) === "Young Ogre,Wolf", await list());
+  await page.evaluate(() => window.__open());
+  check("...and are kept in the base, like the sort", (await list()) === "Young Ogre,Wolf", await list());
+  await page.locator(".bestiary-view").getByRole("button", { name: "Clear" }).click();
+  await page.locator(".bestiary-view-search").pressSequentially("ogre");
+  check("search narrows as you type", (await list()) === "Ogre,Young Ogre" && Object.keys(await page.evaluate(() => window.__saved)).join() === "sortColumn,sortDescending", await list());
+
+  await page.evaluate((t) => window.__app.save("Creatures/Ogre.md", t), creature("Ogre King", "cr: 7\nsize: Large"));
+  await wait(page, 700);
+  check("a renamed creature updates the list, keeping the search", (await list()).startsWith("Ogre King") && (await page.locator(".bestiary-view-search").inputValue()) === "ogre", await list());
+  await page.locator(".bestiary-view tbody tr").first().click();
+  await wait(page, 400);
+  const pane = await page.evaluate(() => window.__app.leaves.map((l) => l.view?.contentEl?.innerText).join());
+  check("clicking a creature shows it in the Creature pane", /Ogre King/.test(pane), pane);
+  await page.locator(".bestiary-view tbody tr a").first().click({ modifiers: ["Control"] });
+  check("Ctrl+click opens the note", JSON.stringify(await page.evaluate(() => window.__opened)) === '[["Creatures/Ogre.md","","tab"]]');
+  if (process.env.SHOT) await page.locator(".bestiary-view").screenshot({ path: process.env.SHOT });
+  await page.evaluate(() => window.__view.unload());
+  check("closing the base removes the view", (await page.locator(".bestiary-view").count()) === 0 && page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ problems, new creatures, suggestions, ability table
 async function writing() {
   const code = 'const modCol = "#c8b8d4";\nconst saveCol = "#c5a8cd";\nconst statAbbr = ["Str", "Dex", "Con", "Int", "Wis", "Cha"];\n// stat-table ability-abbr-cell modifier-cell saving-throw-cell\nconst css = `table{ padding: 4px; border: 3px solid } table.stat-table th.header-cell {\n color: red;\n font-size: 0.6em; }`;';
@@ -452,7 +512,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks(), writing()]);
+await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks(), writing(), bases()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

@@ -11,6 +11,7 @@ import StatblockSettingTab from "#statblocks/settings";
 import type { BridgeServer } from "./server";
 import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
 import { addLayoutBack, convertAbilityTables, layoutState, repairLayoutIds } from "../shared/layouts";
+import { registerBestiaryView } from "./bestiary-view";
 import { registerEncounters } from "./encounters";
 import {
   DEFAULT_PORT,
@@ -147,6 +148,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
 
     await this.startStatblocks();
     registerEncounters(this);
+    registerBestiaryView(this);
 
     window.OwlbearBridge = { addToOwlbear: (creature) => this.addToOwlbear(creature) };
     this.register(() => delete window.OwlbearBridge);
@@ -401,13 +403,14 @@ export default class OwlbearBestiaryBridge extends Plugin {
     return this.byKey.get(matchKey(name)) ?? null;
   }
 
-  /** Show a creature in the Creature pane, opening the pane if there isn't one. */
-  async showCreature(name: string): Promise<string | null> {
+  /** Show a creature in the Creature pane, opening the pane if there isn't one. `reveal`: also bring it to the front. */
+  async showCreature(name: string, reveal = false): Promise<string | null> {
     const api = window.FantasyStatblocks;
-    const exact = this.bestiaryName(name);
+    const exact = api?.getBestiary?.().has(name) ? name : this.bestiaryName(name);
     if (!api || !exact) return null;
     const other = this.statblocks ? null : (this.plugins.getPlugin(FANTASY_STATBLOCKS) as StatblocksPlugin | null);
     let view: CreatureView | undefined = this.statblocks ? await this.statblocks.findCreatureView() : other?.creature_view;
+    if (reveal) view = (await (this.statblocks ?? other)?.openCreatureView?.()) ?? view;
     // Already on screen: re-rendering would only flicker and lose the scroll position.
     if (this.paneShows(view, exact)) return exact;
     const creature = api.getBestiary?.().get(exact) ?? api.getCreatureFromBestiary(exact);

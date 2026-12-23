@@ -6,3 +6,4 @@
 @import "./layouts/BnB/xCSS/Bunkers-and-Badasses.css";
 @import "./combatant/combatant.css";
 @import "./layouts/daggerheart/xCSS/daggerheart-adversaries.scss";
+@import "../plugin/bestiary-view.css";

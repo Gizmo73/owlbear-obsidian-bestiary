@@ -138,7 +138,7 @@ export class App {
   workspace: Any = Object.assign(new Events(), {
     onLayoutReady: (fn: () => void) => void setTimeout(fn, 0),
     getActiveViewOfType: () => null,
-    openLinkText: () => {},
+    openLinkText: (...a: Any[]) => { (w.__opened ??= []).push(a); },
     getLeavesOfType: (t: string) => this.leaves.filter((l) => l.type === t),
     revealLeaf: async () => {},
     getRightLeaf: () => {
@@ -178,11 +178,19 @@ export class Plugin extends Component {
   registerHoverLinkSource() {}
   registerEditorSuggest(s: Any) { w.__suggest = s; }
   registerObsidianProtocolHandler(n: string, f: Any) { this.protocols[n] = f; }
+  registerBasesView(id: string, r: Any) { (w.__bases ??= {})[id] = r; return true; }
   registerView(t: string, f: Any) { this.app.views.set(t, f); this.register(() => this.app.views.delete(t)); }
   registerMarkdownCodeBlockProcessor(l: string, f: Any) { if (this.processors[l]) throw new Error("already registered"); this.processors[l] = f; }
 }
 
 // ------------------------------------------------------------ views and windows
+export class BasesView extends Component {
+  app: App = w.__app;
+  config: Any; data: Any;
+  constructor(controller: Any) { super(); this.config = controller.config; }
+}
+export class NullValue {}
+export const Keymap = { isModEvent: (e: MouseEvent) => (e.ctrlKey || e.button === 1 ? "tab" : false) };
 export class ItemView extends Component {
   containerEl = make("div");
   contentEl: Any;
