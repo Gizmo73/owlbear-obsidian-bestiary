@@ -6,17 +6,22 @@ import { Keymap, debounce, setIcon, type BasesPropertyId, type BasesView, type Q
 import type OwlbearBestiaryBridge from "./main";
 import {
   COLUMNS,
+  LISTS,
   NO_FILTERS,
   filterChoices,
   filterRows,
+  isPicked,
   sortRows,
   toRow,
   type Column,
   type Filters,
+  type ListFilter,
   type Row,
 } from "../shared/bestiary-view";
 
 const VIEW = "owlbear-bestiary";
+const SAVED = ["crMin", "crMax", ...LISTS] as const;
+const PLURALS: Record<ListFilter, string> = { type: "types", size: "sizes", role: "roles", environment: "environments" };
 const EVENTS = ["resolved", "updated"].map((e) => `fantasy-statblocks:bestiary:${e}`);
 
 export function registerBestiaryView(plugin: OwlbearBestiaryBridge) {
@@ -41,6 +46,8 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
     private sort: { column: Column; descending: boolean } = { column: "name", descending: false };
     /** The choices the filters were built with, to leave them alone (and open) when nothing changed. */
     private built = "";
+    /** Bring each filter up to date with what's picked. */
+    private refreshers: (() => void)[] = [];
 
     constructor(controller: QueryController, parent: HTMLElement) {
       super(controller);
@@ -58,6 +65,12 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
     onload() {
       const update = debounce(() => this.onDataUpdated(), 200, true);
       const workspace = this.app.workspace as unknown as { on(name: string, f: () => void): obsidian.EventRef };
+      const elsewhere = (event: Event) => {
+        if (!(event.target as HTMLElement).closest?.(".bestiary-view-pick")) this.closeLists();
+      };
+      const doc = this.el.ownerDocument; // may be a pop-out window's
+      doc.addEventListener("pointerdown", elsewhere);
+      this.register(() => doc.removeEventListener("pointerdown", elsewhere));
       for (const event of EVENTS) this.registerEvent(workspace.on(event, update));
     }
 
@@ -67,9 +80,9 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
 
     onDataUpdated() {
       if (!this.data) return; // the bestiary was read before the base was
-      for (const key of Object.keys(NO_FILTERS) as (keyof Filters)[]) {
-        if (key !== "search") this.filters[key] = String(this.config.get(key) ?? "");
-      }
+      for (const key of ["crMin", "crMax"] as const) this.filters[key] = String(this.config.get(key) ?? "");
+      // (One value on its own is from before more than one could be picked.)
+      for (const key of LISTS) this.filters[key] = [this.config.get(key) ?? []].flat().map(String);
       const column = String(this.config.get("sortColumn") ?? "");
       this.sort = { column: column in COLUMNS ? (column as Column) : "name", descending: this.config.get("sortDescending") === true };
       this.rows = this.read();
@@ -97,52 +110,108 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
       return rows;
     }
 
-    private setFilter(key: keyof Filters, value: string) {
-      this.filters[key] = value;
-      this.config.set(key, value || null);
-      this.renderFilters();
+    /** Keep a filter in the base, and show what it leaves. */
+    private changed(key: keyof Filters) {
+      const value = this.filters[key];
+      this.config.set(key, value.length ? value : null);
+      this.refresh();
       this.renderTable();
     }
 
     private renderFilters() {
       const choices = filterChoices(this.rows);
-      const state = JSON.stringify([choices, { ...this.filters, search: "" }]);
-      if (state === this.built) return;
-      this.built = state;
-      this.bar.empty();
-      const add = (key: keyof Filters, all: string, options: { value: string; label: string }[]) => {
-        const value = this.filters[key];
-        if (!options.length && !value) return;
-        const select = this.bar.createEl("select", { cls: "dropdown", attr: { "aria-label": all } });
-        select.createEl("option", { text: all, attr: { value: "" } });
-        for (const o of options) select.createEl("option", { value: o.value, text: o.label });
-        const chosen = options.find((o) => o.value.toLowerCase() === value.toLowerCase());
-        // Still in force though no creature has it any more: show it, so it can be cleared.
-        if (value && !chosen) select.createEl("option", { value, text: value });
-        select.value = chosen?.value ?? value;
-        select.toggleClass("is-active", !!value);
-        select.addEventListener("change", () => this.setFilter(key, select.value));
-      };
-      const same = (values: string[]) => values.map((v) => ({ value: v, label: v }));
-      const crs = (word: string) => choices.cr.map(({ value, label }) => ({ value, label: `CR ${word} ${label}` }));
-      add("crMin", "CR from", crs("from"));
-      add("crMax", "CR to", crs("to"));
-      add("type", "Any type", same(choices.type));
-      add("size", "Any size", same(choices.size));
-      add("role", "Any role", same(choices.role));
-      add("environment", "Any environment", same(choices.environment));
-      if (Object.entries(this.filters).some(([key, value]) => key !== "search" && value)) {
+      // Still in force though no creature has it any more: listed, so it can be cleared.
+      for (const key of LISTS) choices[key].push(...this.filters[key].filter((v) => !isPicked(choices[key], v)));
+      for (const value of [this.filters.crMin, this.filters.crMax]) {
+        if (value && !choices.cr.some((c) => c.value === value)) choices.cr.push({ value, label: value });
+      }
+      const state = JSON.stringify(choices);
+      if (state !== this.built) {
+        this.built = state;
+        this.bar.empty();
+        this.refreshers = [];
+        if (choices.cr.length) {
+          this.addLimit("crMin", "CR from", choices.cr);
+          this.addLimit("crMax", "CR to", choices.cr);
+        }
+        for (const key of LISTS) if (choices[key].length) this.addList(key, choices[key]);
         const clear = this.bar.createEl("button", { text: "Clear" });
         clear.addEventListener("click", () => {
-          for (const key of Object.keys(NO_FILTERS) as (keyof Filters)[]) {
-            if (key === "search" || !this.filters[key]) continue;
-            this.filters[key] = "";
-            this.config.set(key, null);
-          }
-          this.renderFilters();
+          this.filters = { ...NO_FILTERS, search: this.filters.search };
+          for (const key of SAVED) this.config.set(key, null);
+          this.refresh();
           this.renderTable();
         });
+        this.refreshers.push(() => clear.toggleClass("is-hidden", !SAVED.some((key) => this.filters[key].length)));
       }
+      this.refresh();
+    }
+
+    private refresh() {
+      for (const refresh of this.refreshers) refresh();
+    }
+
+    private addLimit(key: "crMin" | "crMax", label: string, options: { value: string; label: string }[]) {
+      const select = this.bar.createEl("select", { cls: "dropdown", attr: { "aria-label": label } });
+      select.createEl("option", { text: label, attr: { value: "" } });
+      for (const o of options) select.createEl("option", { text: `${label} ${o.label}`, attr: { value: o.value } });
+      select.addEventListener("change", () => {
+        this.filters[key] = select.value;
+        this.changed(key);
+      });
+      this.refreshers.push(() => {
+        select.value = this.filters[key];
+        select.toggleClass("is-active", !!this.filters[key]);
+      });
+    }
+
+    /** A button that opens a list to tick; it stays open until you click elsewhere. */
+    private addList(key: ListFilter, options: string[]) {
+      const wrap = this.bar.createDiv("bestiary-view-pick");
+      const button = wrap.createEl("button");
+      const panel = wrap.createDiv({ cls: "bestiary-view-options is-hidden" });
+      const boxes = options.map((option) => {
+        const label = panel.createEl("label");
+        const box = label.createEl("input", { type: "checkbox" });
+        label.createSpan({ text: option });
+        box.addEventListener("change", () => {
+          const others = this.filters[key].filter((v) => !isPicked([option], v));
+          this.filters[key] = box.checked ? [...others, option] : others;
+          this.changed(key);
+        });
+        return { box, option };
+      });
+      button.addEventListener("click", () => {
+        const opening = panel.hasClass("is-hidden");
+        this.closeLists();
+        if (!opening) return;
+        panel.removeClass("is-hidden");
+        button.setAttribute("aria-expanded", "true");
+        // Near the right edge, open to the left.
+        panel.toggleClass("is-left", panel.getBoundingClientRect().right > this.el.getBoundingClientRect().right);
+      });
+      wrap.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || panel.hasClass("is-hidden")) return;
+        event.stopPropagation();
+        this.closeLists();
+        button.focus();
+      });
+      this.refreshers.push(() => {
+        const picked = this.filters[key];
+        button.setText(picked.length > 2 ? `${picked.length} ${PLURALS[key]}` : picked.join(" or ") || `Any ${key}`);
+        // Also the tooltip, for what doesn't fit on the button.
+        button.setAttribute("aria-label", [`Filter by ${key}`, picked.join(", ")].filter(Boolean).join(": "));
+        button.toggleClass("is-active", picked.length > 0);
+        for (const { box, option } of boxes) box.checked = isPicked(picked, option);
+      });
+    }
+
+    private closeLists() {
+      this.bar.querySelectorAll(".bestiary-view-options").forEach((panel) => {
+        panel.classList.add("is-hidden");
+        panel.classList.remove("is-left");
+      });
+      this.bar.querySelectorAll("[aria-expanded]").forEach((button) => button.removeAttribute("aria-expanded"));
     }
 
     private renderTable() {

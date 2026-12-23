@@ -376,8 +376,8 @@ const named = (list) => list.map((r) => r.name).join();
 eq("rows sort by CR as a number, without a CR last either way", [named(S.sortRows(rows, "cr", false)), named(S.sortRows(rows, "cr", true))], ["Rat,Orc,Imp,Archmage,Thing", "Archmage,Imp,Orc,Rat,Thing"]);
 eq("sizes sort by size, AC by number", [named(S.sortRows(rows, "size", false)), named(S.sortRows(rows, "ac", true)).slice(0, 7)], ["Imp,Rat,Archmage,Orc,Thing", "Imp,Orc"]);
 const only = (f) => named(S.filterRows(rows, { ...S.NO_FILTERS, ...f }));
-eq("filters", [only({ crMin: "0.5", crMax: "1" }), only({ crMin: "1", crMax: "0.5" }), only({ type: "humanoid", size: "Medium" }), only({ type: "Fiend" }), only({ environment: "forest" }), only({ search: "ar ma" }), only({ role: "controller" })],
-  ["Imp,Orc", "Imp,Orc", "Archmage,Orc", "Imp", "Imp,Rat,Orc,Thing", "Archmage", "Archmage"]);
+eq("filters", [only({ crMin: "0.5", crMax: "1" }), only({ crMin: "1", crMax: "0.5" }), only({ type: ["humanoid"], size: ["Medium"] }), only({ type: ["Fiend", "Beast"] }), only({ environment: ["forest", "urban"] }), only({ search: "ar ma" }), only({ role: ["controller", "Skirmisher"] })],
+  ["Imp,Orc", "Imp,Orc", "Archmage,Orc", "Imp,Rat,Thing", "Imp,Archmage,Rat,Orc,Thing", "Archmage", "Imp,Archmage"]);
 eq("the statblock's environment wins over frontmatter", [rows[1].environment, rows[0].environment], [["Urban", "Arctic"], ["Swamp", "Forest"]]);
 const choices = S.filterChoices(rows);
 eq("filters offer what's there, once", [choices.cr.map((c) => c.label), choices.type, choices.size], [["1/8", "1/2", "1", "12"], ["beast", "Fiend", "humanoid"], ["Tiny", "Medium", "Huge"]]);

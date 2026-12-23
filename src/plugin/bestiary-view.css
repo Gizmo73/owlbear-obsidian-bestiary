@@ -12,8 +12,47 @@
   flex: 1 1 10em;
   max-width: 20em;
 }
-.bestiary-view-filters select.is-active {
+.bestiary-view-filters .is-active {
   box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+.bestiary-view .is-hidden {
+  display: none;
+}
+.bestiary-view-pick {
+  position: relative;
+}
+.bestiary-view-options {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: var(--layer-popover, 30);
+  min-width: 100%;
+  max-height: 16em;
+  overflow-y: auto;
+  padding: var(--size-4-1);
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-s);
+}
+.bestiary-view-options.is-left {
+  left: auto;
+  right: 0;
+}
+.bestiary-view-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  padding: var(--size-4-1) var(--size-4-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bestiary-view-options label:hover {
+  background-color: var(--background-modifier-hover);
+}
+/* Room for an open list when few creatures are shown. */
+.bestiary-view:has([aria-expanded]) {
+  min-height: 22em;
 }
 .bestiary-view-count {
   margin: var(--size-4-2) 0;

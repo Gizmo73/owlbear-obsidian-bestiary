@@ -28,17 +28,19 @@ export const COLUMNS = {
 } as const;
 export type Column = keyof typeof COLUMNS;
 
-/** What the user picked; empty means all. CRs are as numbers: "0.5". */
+/** What the user picked; empty means all. CRs are as numbers: "0.5". In a list, any of them will do. */
 export interface Filters {
   search: string;
   crMin: string;
   crMax: string;
-  type: string;
-  size: string;
-  role: string;
-  environment: string;
+  type: string[];
+  size: string[];
+  role: string[];
+  environment: string[];
 }
-export const NO_FILTERS: Filters = { search: "", crMin: "", crMax: "", type: "", size: "", role: "", environment: "" };
+export const NO_FILTERS: Filters = { search: "", crMin: "", crMax: "", type: [], size: [], role: [], environment: [] };
+export const LISTS = ["type", "size", "role", "environment"] as const;
+export type ListFilter = (typeof LISTS)[number];
 
 const text = (value: unknown) => (isBlank(value) || typeof value === "object" ? "" : String(value).trim());
 
@@ -72,7 +74,8 @@ export function toRow(creature: Record<string, unknown>, path: string, frontmatt
 
 /** "Humanoid (elf, wizard)" is a humanoid. */
 const baseType = (type: string) => type.replace(/[(,].*$/s, "").trim();
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const isPicked = (picked: string[], value: string) => picked.some((p) => p.toLowerCase() === value.toLowerCase());
+const passes = (picked: string[], ...values: string[]) => !picked.length || values.some((v) => isPicked(picked, v));
 
 export function filterRows(rows: Row[], f: Filters): Row[] {
   const words = f.search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -84,10 +87,10 @@ export function filterRows(rows: Row[], f: Filters): Row[] {
       words.every((w) => r.name.toLowerCase().includes(w)) &&
       (min === null || (r.crValue !== null && r.crValue >= min)) &&
       (max === null || (r.crValue !== null && r.crValue <= max)) &&
-      (!f.type || same(baseType(r.type), f.type)) &&
-      (!f.size || same(r.size, f.size)) &&
-      (!f.role || same(r.role, f.role)) &&
-      (!f.environment || r.environment.some((e) => same(e, f.environment))),
+      passes(f.type, baseType(r.type)) &&
+      passes(f.size, r.size) &&
+      passes(f.role, r.role) &&
+      passes(f.environment, ...r.environment),
   );
 }
 

@@ -408,10 +408,24 @@ async function bases() {
   check("...and the other way", (await list()) === "Lich,Ogre,Young Ogre,Wolf", await list());
   const lich = await page.locator(".bestiary-view tbody tr").first().innerText();
   check("...with the statblock's values, the environment and the base's own properties", /Lich\s+21\s+Boss\s+undead\s+Medium\s+12\s+Crypt\s+tag of Lich/.test(lich), lich);
-  const unset = await page.evaluate(() => [...document.querySelectorAll(".bestiary-view select")].map((s) => s.selectedOptions[0]?.textContent).join());
+  const unset = await page.evaluate(() => [...document.querySelectorAll(".bestiary-view-filters > select, .bestiary-view-pick > button")].map((s) => s.selectedOptions?.[0]?.textContent ?? s.textContent).join());
   check("unset filters say what they filter", unset === "CR from,CR to,Any type,Any size,Any role,Any environment", unset);
   await choose("CR to", "2");
-  await choose("Any size", "Medium");
+  const pick = (key, ...values) => (async () => {
+    await page.getByRole("button", { name: `Filter by ${key}` }).click();
+    for (const v of values) await page.locator(".bestiary-view-options:not(.is-hidden) label").filter({ hasText: v }).click();
+  })();
+  await pick("type", "beast", "undead", "giant");
+  check("several can be ticked in one go", (await page.locator(".bestiary-view-options:not(.is-hidden)").count()) === 1 && (await page.evaluate(() => window.__saved.type.join())) === "beast,undead,giant");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.locator(".bestiary-view-options:not(.is-hidden) label").filter({ hasText: "giant" }).click();
+  check("...and any of them will do", (await list()) === "Wolf", await list());
+  await page.locator(".bestiary-view-count").click();
+  check("a click elsewhere closes the list", (await page.locator(".bestiary-view-options:not(.is-hidden)").count()) === 0);
+  await pick("type", "undead", "beast");
+  await page.keyboard.press("Escape");
+  check("unticking everything drops the filter; Escape closes the list", !("type" in (await page.evaluate(() => window.__saved))) && (await list()) === "Ogre,Young Ogre,Wolf" && (await page.locator(".bestiary-view-options:not(.is-hidden)").count()) === 0, await list());
+  await page.evaluate(() => { window.__saved.size = "Medium"; window.__open(); }); // one value, as the first version saved it
   check("filters combine", (await list()) === "Young Ogre,Wolf", await list());
   await page.evaluate(() => window.__open());
   check("...and are kept in the base, like the sort", (await list()) === "Young Ogre,Wolf", await list());
@@ -428,7 +442,6 @@ async function bases() {
   check("clicking a creature shows it in the Creature pane", /Ogre King/.test(pane), pane);
   await page.locator(".bestiary-view tbody tr a").first().click({ modifiers: ["Control"] });
   check("Ctrl+click opens the note", JSON.stringify(await page.evaluate(() => window.__opened)) === '[["Creatures/Ogre.md","","tab"]]');
-  if (process.env.SHOT) await page.locator(".bestiary-view").screenshot({ path: process.env.SHOT });
   await page.evaluate(() => window.__view.unload());
   check("closing the base removes the view", (await page.locator(".bestiary-view").count()) === 0 && page.errors.length === 0, page.errors);
   await page.close();
