@@ -1,0 +1,31 @@
+// The statblock code (src/statblocks, from Fantasy Statblocks) is built by esbuild but not checked by
+// this project's stricter tsc. This is the part of it the bridge uses; tsconfig.json points tsc here.
+import type { Component, Plugin } from "obsidian";
+import type { LayoutBackups } from "../layout-backups";
+import type { LayoutData } from "../../shared/layouts";
+
+export interface StatblockData extends LayoutData {
+  monsters: [string, Record<string, unknown>][];
+  [key: string]: unknown;
+}
+
+export interface StatblockHost extends Plugin {
+  loadStatblockData(): StatblockData | null;
+  saveStatblockData(data: StatblockData): Promise<void>;
+  layoutBackups: LayoutBackups;
+}
+
+export interface CreatureView {
+  render(creature: unknown): Promise<void>;
+  statblockEl?: HTMLElement;
+}
+
+export default class Statblocks extends Component {
+  constructor(host: StatblockHost);
+  settings: StatblockData;
+  start(): Promise<void>;
+  findCreatureView(): Promise<CreatureView | undefined>;
+  openCreatureView(): Promise<CreatureView>;
+  manager: { initialize(data: StatblockData): void };
+  saveMonsters(monsters: Record<string, unknown>[]): Promise<void>;
+}

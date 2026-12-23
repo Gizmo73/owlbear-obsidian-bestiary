@@ -1,0 +1,19 @@
+{
+    "compilerOptions": {
+        "baseUrl": ".",
+        "paths": {
+            "src/*": ["./*"],
+            "index": ["./index"]
+        },
+        "target": "es2020",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "lib": ["dom", "esnext"],
+        "types": ["svelte", "node"],
+        "allowJs": true,
+        "skipLibCheck": true,
+        "useDefineForClassFields": false,
+        "verbatimModuleSyntax": true
+    },
+    "include": ["**/*.ts", "**/*.svelte"]
+}

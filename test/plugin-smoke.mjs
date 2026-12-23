@@ -23,6 +23,9 @@ await writeFile(
 }`,
 );
 
+// Statblocks themselves are covered by test/statblocks.mjs; here Fantasy Statblocks is still enabled.
+await writeFile(join(tmp, "statblocks-stub.ts"), "export default class {}");
+
 const bundle = await build({
   entryPoints: [join(root, "src", "plugin", "main.ts")],
   bundle: true,
@@ -36,6 +39,7 @@ const bundle = await build({
       name: "stubs",
       setup(b) {
         b.onResolve({ filter: /^obsidian$/ }, () => ({ path: join(root, "test", "obsidian-stub.ts") }));
+        b.onResolve({ filter: /^#statblocks/ }, () => ({ path: join(tmp, "statblocks-stub.ts") }));
         b.onResolve({ filter: /^\.\/server$/ }, () => ({ path: join(tmp, "server-stub.ts") }));
       },
     },
@@ -162,7 +166,7 @@ check("Add to Owlbear pushes the creature by its bestiary name", await page.eval
 // ------------------------------------------------------------ Initiative Tracker still on
 const coexist = await page.evaluate(async () => {
   const Plugin = window.PluginModule.default;
-  const app = { ...window.__plugin.app, plugins: { ...window.__plugin.app.plugins, enabledPlugins: new Set(["initiative-tracker"]) } };
+  const app = { ...window.__plugin.app, plugins: { ...window.__plugin.app.plugins, enabledPlugins: new Set(["initiative-tracker", "obsidian-5e-statblocks"]) } };
   const p = new Plugin(app, { id: "x", version: "t" });
   p.data = { importedFromInitiativeTracker: 1 };
   await p.onload();

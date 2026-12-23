@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts";`,
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -284,6 +284,39 @@ if (existsSync(vault)) {
 } else {
   console.log("SKIP  vault search checks (campaign-master not checked out next to this repo)");
 }
+
+// ------------------------------------------------------------ statblock layouts
+const lay = (id, name, n = 1) => ({ id, name, blocks: Array.from({ length: n }, (_, i) => ({ id: `b${i}` })) });
+const data = (...layouts) => ({ default: "x", layouts, defaultLayouts: {} });
+const names = (d) => d.layouts.map((l) => l.name);
+const uniqueIds = (d) => new Set(d.layouts.map((l) => l.id)).size === d.layouts.length;
+let d = data(lay("x", "New Layout", 2), lay("x", "Mine"));
+S.repairLayoutIds(d, { adoptUnnamed: true });
+eq("shared ID: the unnamed newer edit takes the name, the ID and so the default", [names(d), d.layouts[0].id, uniqueIds(d)], [["Mine", "Mine (old)"], "x", true]);
+d = data(lay("x", "A"), lay("x", "B"), lay("y", "C"), lay("y", "C"));
+S.repairLayoutIds(d);
+eq("shared ID otherwise: the one that was drawn keeps it; names kept unless equal", [names(d), d.layouts[1].id, d.layouts[3].id, uniqueIds(d)], [["A", "B", "C (2)", "C"], "x", "y", true]);
+d = data(lay("x", "New Layout"), lay("y", "B"));
+eq("nothing to repair, nothing changed", [S.repairLayoutIds(d, { adoptUnnamed: true }), names(d)], [[], ["New Layout", "B"]]);
+d = data(lay("", "A"), lay(undefined, "B"));
+S.repairLayoutIds(d);
+eq("layouts without an ID get one", d.layouts.every((l) => l.id) && uniqueIds(d), true);
+
+const at = (s) => new Date(2026, 0, 1, 10, 0, s);
+const files = Array.from({ length: 12 }, (_, i) => S.snapshotFileName("before-change", at(i + 10)));
+const start = S.snapshotFileName("startup", at(1));
+const manual = Array.from({ length: 12 }, (_, i) => S.snapshotFileName("manual", at(i + 30)));
+eq("pruning keeps ten of a kind, other kinds, by-hand ones and other files", S.snapshotsToPrune([...files, start, ...manual, "notes.json"], 10).sort(), files.slice(0, 2));
+const snap = S.parseSnapshot(JSON.stringify(S.makeSnapshot(S.layoutState(data(lay("x", "A", 3))), "startup", at(1))));
+eq("other JSON isn't taken for a snapshot", [S.parseSnapshot('{"layouts":[]}'), S.parseSnapshot("oops")], [null, null]);
+d = data(lay("x", "A", 1));
+S.addLayoutBack(d, snap.layouts[0], "restored");
+eq("a layout comes back beside a changed one of the same name", [names(d), uniqueIds(d)], [["A", "A (restored)"], true]);
+d = data(lay("x", "A", 3));
+eq("...but not if it's there unchanged", [S.addLayoutBack(d, snap.layouts[0], "restored"), d.layouts.length], [null, 1]);
+d = data(lay("z", "Z"));
+S.restoreSnapshot(d, snap);
+eq("restoring all replaces the lot", names(d), ["A"]);
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

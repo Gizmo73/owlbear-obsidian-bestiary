@@ -9,7 +9,12 @@
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "paths": {
+      "#statblocks": ["./src/plugin/types/statblocks.d.ts"],
+      "#statblocks/settings": ["./src/plugin/types/statblock-settings.d.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/statblocks"]
 }

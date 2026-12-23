@@ -1,10 +1,16 @@
-// Owlbear Bestiary Bridge: lets the "Obsidian Bestiary" Owlbear Rodeo extension
-// search your Fantasy Statblocks bestiary and open creatures in the Creature pane.
+// Owlbear Bestiary Bridge: draws `statblock` code blocks, keeps the bestiary, and lets the
+// "Obsidian Bestiary" Owlbear Rodeo extension search it and open creatures in the Creature pane.
+// The statblock half is Fantasy Statblocks' code (src/statblocks). While that plugin itself is still
+// enabled this one leaves statblocks to it, and only does the Owlbear half.
 // It also owns the campaign's combat data (players, parties, encounters, token
 // images) and the `encounter` code block, so Initiative Tracker isn't needed.
 
-import { App, Notice, Plugin, PluginSettingTab, Setting, debounce } from "obsidian";
-import { startBridgeServer, type BridgeServer } from "./server";
+import { App, Notice, Platform, Plugin, PluginSettingTab, Setting, debounce } from "obsidian";
+import Statblocks, { type StatblockData } from "#statblocks";
+import StatblockSettingTab from "#statblocks/settings";
+import type { BridgeServer } from "./server";
+import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
+import { addLayoutBack, layoutState, repairLayoutIds } from "../shared/layouts";
 import { registerEncounters } from "./encounters";
 import {
   DEFAULT_PORT,
@@ -41,6 +47,9 @@ interface CreatureView {
   statblockEl?: HTMLElement;
 }
 
+/** Fantasy Statblocks, where it's still installed as a plugin of its own. */
+const FANTASY_STATBLOCKS = "obsidian-5e-statblocks";
+
 interface StatblocksPlugin {
   creature_view?: CreatureView;
   openCreatureView?: () => Promise<CreatureView>;
@@ -67,6 +76,14 @@ interface Settings {
   encounters: StagedEncounter[];
   /** When Initiative Tracker's data was imported (0 = not yet). */
   importedFromInitiativeTracker: number;
+  /** Creatures, layouts and options for statblocks (what Fantasy Statblocks keeps in its data.json). */
+  statblocks: StatblockData | null;
+  /** When Fantasy Statblocks' data was imported (0 = not yet). */
+  importedFromFantasyStatblocks: number;
+  /** Vault folder for layout backups. */
+  layoutBackupFolder: string;
+  /** The user has been told how to switch over from Fantasy Statblocks. */
+  toldAboutStatblocks: boolean;
 }
 
 const freshSettings = (): Settings => ({
@@ -78,6 +95,10 @@ const freshSettings = (): Settings => ({
   creatureArt: {},
   encounters: [],
   importedFromInitiativeTracker: 0,
+  statblocks: null,
+  importedFromFantasyStatblocks: 0,
+  layoutBackupFolder: DEFAULT_BACKUP_FOLDER,
+  toldAboutStatblocks: false,
 });
 
 type Plugins = { getPlugin(id: string): unknown; enabledPlugins: Set<string> };
@@ -85,7 +106,7 @@ type Plugins = { getPlugin(id: string): unknown; enabledPlugins: Set<string> };
 export default class OwlbearBestiaryBridge extends Plugin {
   settings: Settings = freshSettings();
   private server: BridgeServer | null = null;
-  private statusEl!: HTMLElement;
+  private statusEl: HTMLElement | null = null;
   private clients = 0;
   private serverState: "starting" | "listening" | "failed" = "starting";
   private index: BestiaryEntry[] = [];
@@ -93,6 +114,9 @@ export default class OwlbearBestiaryBridge extends Plugin {
   private byKey = new Map<string, string>();
   /** Whether this plugin draws `encounter` blocks (only when Initiative Tracker is off). */
   encounterBlocks = false;
+  /** The statblock half; null while Fantasy Statblocks is still enabled and doing that job. */
+  statblocks: Statblocks | null = null;
+  layoutBackups = new LayoutBackups({ app: this.app, backupFolder: () => this.settings.layoutBackupFolder });
 
   get plugins(): Plugins {
     return (this.app as unknown as { plugins: Plugins }).plugins;
@@ -107,8 +131,8 @@ export default class OwlbearBestiaryBridge extends Plugin {
   }
 
   async onload() {
-    this.settings = { ...freshSettings(), ...((await this.loadData()) as Partial<Settings> | null) };
-    this.statusEl = this.addStatusBarItem();
+    await this.readSettings();
+    if (Platform.isDesktopApp) this.statusEl = this.addStatusBarItem();
     this.addSettingTab(new BridgeSettingTab(this.app, this));
 
     const rebuild = debounce(() => this.rebuildIndex(true), 1500, true);
@@ -121,6 +145,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
       this.registerEvent((this.app.workspace as unknown as WorkspaceEvents).on(event, rebuild));
     }
 
+    await this.startStatblocks();
     registerEncounters(this);
 
     window.OwlbearBridge = { addToOwlbear: (creature) => this.addToOwlbear(creature) };
@@ -139,6 +164,103 @@ export default class OwlbearBestiaryBridge extends Plugin {
     });
   }
 
+  // ------------------------------------------------------------ statblocks
+
+  get fantasyStatblocksEnabled(): boolean {
+    return this.plugins.enabledPlugins.has(FANTASY_STATBLOCKS);
+  }
+
+  private async startStatblocks() {
+    this.addCommand({
+      id: "import-fantasy-statblocks",
+      name: "Import layouts and saved creatures from Fantasy Statblocks",
+      callback: () => void this.importFromFantasyStatblocks(true),
+    });
+    if (this.fantasyStatblocksEnabled) {
+      if (!this.settings.toldAboutStatblocks) {
+        this.settings.toldAboutStatblocks = true;
+        await this.saveSettings();
+        new Notice(
+          "Owlbear Bestiary Bridge can now draw statblocks itself. To switch over, disable Fantasy Statblocks and restart Obsidian: your layouts and creatures are copied across.",
+          15000,
+        );
+      }
+      return;
+    }
+    if (!this.settings.importedFromFantasyStatblocks) await this.importFromFantasyStatblocks(false);
+    const data = this.settings.statblocks;
+    if (data?.layouts) {
+      const repaired = repairLayoutIds(data);
+      if (repaired.length) console.info(`[owlbear-bestiary-bridge] layouts repaired: ${repaired.join("; ")}`);
+    }
+    this.statblocks = this.addChild(new Statblocks(this));
+    await this.statblocks.start();
+    await this.layoutBackups.startup(this.statblocks.settings);
+  }
+
+  loadStatblockData(): StatblockData | null {
+    return this.settings.statblocks;
+  }
+
+  async saveStatblockData(data: StatblockData) {
+    await this.layoutBackups.saving(data);
+    this.settings.statblocks = data;
+    await this.saveSettings();
+  }
+
+  /**
+   * Copy Fantasy Statblocks' settings, layouts and saved creatures in, from its data.json (which stays
+   * as it is). The first time everything is taken over; after that only what's missing is added.
+   */
+  async importFromFantasyStatblocks(manual: boolean) {
+    const path = `${this.app.vault.configDir}/plugins/${FANTASY_STATBLOCKS}/data.json`;
+    let source: StatblockData;
+    try {
+      if (!(await this.app.vault.adapter.exists(path))) {
+        if (manual) new Notice("No Fantasy Statblocks data found to import.");
+        return;
+      }
+      const raw = JSON.parse(await this.app.vault.adapter.read(path)) as Partial<StatblockData> | null;
+      if (!raw || typeof raw !== "object") throw new Error("it is empty");
+      source = { ...raw, layouts: raw.layouts ?? [], monsters: raw.monsters ?? [], defaultLayouts: raw.defaultLayouts ?? {} };
+    } catch (err) {
+      new Notice(`Fantasy Statblocks' data could not be imported: ${(err as Error).message}`, 10000);
+      return;
+    }
+    if (manual && !this.statblocks) {
+      new Notice("Disable Fantasy Statblocks and restart Obsidian first: its data is imported then.", 8000);
+      return;
+    }
+    // As found, before anything is repaired or renamed.
+    await this.layoutBackups.write(layoutState(source), "before-import");
+    const repaired = repairLayoutIds(source, { adoptUnnamed: true });
+    const ours = this.settings.statblocks;
+    let layouts = source.layouts.length;
+    let creatures = source.monsters.length;
+    if (!ours) {
+      this.settings.statblocks = source;
+    } else {
+      layouts = source.layouts.filter((l) => addLayoutBack(ours, l, "imported")).length;
+      const have = new Set(ours.monsters.map(([name]) => name));
+      const missing = source.monsters.filter(([name]) => !have.has(name));
+      creatures = missing.length;
+      if (this.statblocks) {
+        this.statblocks.manager.initialize(ours);
+        await this.statblocks.saveMonsters(missing.map(([, creature]) => creature));
+      } else {
+        ours.monsters.push(...missing);
+      }
+    }
+    this.settings.importedFromFantasyStatblocks = Date.now();
+    await this.saveSettings();
+    const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    new Notice(
+      `Imported from Fantasy Statblocks: ${count(layouts, "layout")} and ${count(creatures, "saved creature")}.` +
+        (repaired.length ? `\n\nSome layouts shared an ID and were separated:\n${repaired.join("\n")}` : ""),
+      15000,
+    );
+  }
+
   async onunload() {
     await this.server?.close();
   }
@@ -146,9 +268,11 @@ export default class OwlbearBestiaryBridge extends Plugin {
   // ------------------------------------------------------------ server
 
   async startServer() {
+    if (!Platform.isDesktopApp) return; // no Node, and no Owlbear to connect to
     await this.server?.close();
     this.serverState = "starting";
     this.renderStatus();
+    const { startBridgeServer } = await import("./server"); // loads Node modules, so desktop only
     this.server = startBridgeServer({
       port: this.settings.port,
       allowedOrigins: EXTENSION_ORIGINS,
@@ -272,19 +396,18 @@ export default class OwlbearBestiaryBridge extends Plugin {
     return this.byKey.get(matchKey(name)) ?? null;
   }
 
-  /** Same as Fantasy Statblocks' own obsidian://creature-pane handler. */
+  /** Show a creature in the Creature pane, opening the pane if there isn't one. */
   async showCreature(name: string): Promise<string | null> {
     const api = window.FantasyStatblocks;
     const exact = this.bestiaryName(name);
     if (!api || !exact) return null;
-    const fs = this.plugins.getPlugin("obsidian-5e-statblocks") as StatblocksPlugin | null;
+    const other = this.statblocks ? null : (this.plugins.getPlugin(FANTASY_STATBLOCKS) as StatblocksPlugin | null);
+    let view: CreatureView | undefined = this.statblocks ? await this.statblocks.findCreatureView() : other?.creature_view;
     // Already on screen: re-rendering would only flicker and lose the scroll position.
-    if (this.paneShows(fs?.creature_view, exact)) return exact;
+    if (this.paneShows(view, exact)) return exact;
     const creature = api.getBestiary?.().get(exact) ?? api.getCreatureFromBestiary(exact);
-    let view: CreatureView | undefined;
-    if (fs?.creature_view) view = fs.creature_view;
-    else if (fs?.openCreatureView) view = await fs.openCreatureView();
-    else return null;
+    view ??= await (this.statblocks ?? other)?.openCreatureView?.();
+    if (!view) return null;
     await view.render(creature);
     const node = view.statblockEl?.firstElementChild;
     this.pane = node ? { name: exact, view, node } : null;
@@ -453,8 +576,41 @@ export default class OwlbearBestiaryBridge extends Plugin {
     );
   }
 
+  /** What data.json holds, to skip saves that would change nothing. */
+  private onDisk = "";
+
+  private async readSettings() {
+    const data = (await this.loadData()) as Partial<Settings> | null;
+    this.onDisk = JSON.stringify(data);
+    this.settings = { ...freshSettings(), ...data };
+  }
+
+  /**
+   * Only writes if something changed: starting up on one device mustn't rewrite the file, or an old
+   * copy there could replace newer settings from another through sync.
+   */
   async saveSettings() {
+    const text = JSON.stringify(this.settings);
+    if (text === this.onDisk) return;
+    this.onDisk = text;
     await this.saveData(this.settings);
+  }
+
+  /** Obsidian calls this when data.json was changed by something else, such as sync from another device. */
+  async onExternalSettingsChange() {
+    const mine = this.settings.statblocks;
+    await this.readSettings();
+    if (this.statblocks) {
+      if (this.settings.statblocks) {
+        this.statblocks.settings = this.settings.statblocks;
+        this.statblocks.manager.initialize(this.settings.statblocks);
+        this.layoutBackups.remember(this.settings.statblocks);
+      } else {
+        this.settings.statblocks = mine;
+      }
+    }
+    this.push({ push: "partiesChanged" });
+    this.push({ push: "encountersChanged" });
   }
 }
 
@@ -465,6 +621,9 @@ interface WorkspaceEvents {
 const LAYOUT_CALLBACK = "try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}";
 
 class BridgeSettingTab extends PluginSettingTab {
+  private page: "owlbear" | "statblocks" = "owlbear";
+  private statblockTab: StatblockSettingTab | null = null;
+
   constructor(
     app: App,
     private plugin: OwlbearBestiaryBridge,
@@ -473,13 +632,50 @@ class BridgeSettingTab extends PluginSettingTab {
   }
 
   display() {
+    this.hide();
     const { containerEl } = this;
-    const s = this.plugin.settings;
     containerEl.empty();
+    const { statblocks } = this.plugin;
+    if (!statblocks) {
+      new Setting(containerEl)
+        .setName("Statblocks")
+        .setDesc(
+          "Fantasy Statblocks is still enabled, so it draws your statblocks. Disable it and restart Obsidian to let this plugin do it: your layouts, settings and saved creatures are copied across.",
+        );
+      this.showOwlbear(containerEl);
+      return;
+    }
+    const pages = new Setting(containerEl);
+    for (const [page, label] of [["owlbear", "Owlbear"], ["statblocks", "Statblocks"]] as const) {
+      pages.addButton((b) => {
+        b.setButtonText(label).onClick(() => {
+          this.page = page;
+          this.display();
+        });
+        if (page === this.page) b.setCta();
+      });
+    }
+    const pageEl = containerEl.createDiv();
+    if (this.page === "owlbear") {
+      this.showOwlbear(pageEl);
+      return;
+    }
+    this.statblockTab = new StatblockSettingTab(this.app, statblocks);
+    this.statblockTab.containerEl = pageEl;
+    void this.statblockTab.display();
+  }
+
+  hide() {
+    this.statblockTab?.hide();
+    this.statblockTab = null;
+  }
+
+  private showOwlbear(containerEl: HTMLElement) {
+    const s = this.plugin.settings;
 
     new Setting(containerEl)
       .setName("Show selected tokens in the Creature pane")
-      .setDesc("When you select a linked token in Owlbear, open its statblock in Fantasy Statblocks' Creature pane.")
+      .setDesc("When you select a linked token in Owlbear, open its statblock in the Creature pane.")
       .addToggle((t) =>
         t.setValue(s.showOnSelect).onChange(async (v) => {
           s.showOnSelect = v;
@@ -512,7 +708,7 @@ class BridgeSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("“Add to Owlbear” button for statblocks")
       .setDesc(
-        "In Fantasy Statblocks → Layouts → your layout, set an Action block's callback to this, and delete the old Initiative Tracker buttons.",
+        "In your statblock layout, set an Action block's callback to this, and delete the old Initiative Tracker buttons.",
       )
       .addText((t) => {
         t.setValue(LAYOUT_CALLBACK).setDisabled(true);

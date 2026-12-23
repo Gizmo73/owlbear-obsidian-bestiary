@@ -7,7 +7,7 @@ Two parts work together:
 
 - **Obsidian Bestiary**: an Owlbear Rodeo extension (in `src/extension`, published from `docs/`).
 - **Owlbear Bestiary Bridge**: an Obsidian plugin (in `src/plugin`, built into `dist/`) that
-  shares your [Fantasy Statblocks](https://github.com/javalent/fantasy-statblocks) bestiary
+  draws your `statblock` code blocks and shares your bestiary
   with the extension over a local connection (`127.0.0.1`, port 27190). It also keeps your
   players, parties, encounters and token images, and draws `encounter` blocks, so
   Initiative Tracker isn't needed.
@@ -35,7 +35,7 @@ Two parts work together:
   goblin enemies. Your GM-only HP text shows it as `#2 5/7`.
 - **GM-only HP text** above linked tokens (green / amber when bloodied / red at 0 or below).
 - **Creature pane follows your selection**: click a token in Owlbear and its statblock
-  opens in Fantasy Statblocks' Creature pane in Obsidian. Spell `[[wikilinks]]` work as usual.
+  opens in the Creature pane in Obsidian. Spell `[[wikilinks]]` work as usual.
 
 **Turn order** (toolbar icon → panel)
 - The panel has two tabs: **Map** (the tokens on the map are the fight) and **Theatre** (see below). Party,
@@ -129,6 +129,20 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
 - **Add to Owlbear** button on statblocks (see Install): drops one hidden, linked token of that
   creature into the current scene, handy for reinforcements.
 
+**Statblocks**
+- `statblock` code blocks, layouts and the Creature pane come from
+  [Fantasy Statblocks](https://github.com/javalent/fantasy-statblocks) 4.10.3 (MIT), whose code is now
+  part of the plugin (`src/statblocks`). They also work on mobile; the Owlbear connection is desktop only.
+- **Layout backups:** snapshots go to the `Statblock Backups` folder in your vault when Obsidian starts
+  and before a layout is changed or deleted (the last 10 of each). Settings → Owlbear Bestiary Bridge →
+  *Statblocks* → *Layout Backups* restores one layout or all of them.
+- Creatures you add or rename while the Creature pane is open turn up in it straight away.
+
+**Coming from Fantasy Statblocks**: disable it and restart Obsidian. Your layouts, settings and saved
+creatures are copied across, and its own files aren't touched, so you can go back by enabling it again.
+Layouts that shared an internal ID (which made them delete together) get one each. Hotkeys for its
+commands need setting again. While it's enabled, this plugin leaves statblocks to it.
+
 **Coming from Initiative Tracker**: on first run the bridge plugin copies Initiative Tracker's
 players, parties and saved encounters (the saved encounters land in Owlbear's encounter list).
 Re-run it any time from settings or the command palette; it only adds what's missing. Then
@@ -137,19 +151,19 @@ button. Until then the command above works alongside it.
 
 ## Install
 
-Requires Obsidian desktop with Fantasy Statblocks, and Owlbear Rodeo open in Obsidian's
+Requires Obsidian (desktop for the Owlbear half), and Owlbear Rodeo open in Obsidian's
 web viewer (tested with Obsidian 1.13.7).
 
 1. **Obsidian plugin**, with [BRAT](https://github.com/TfTHacker/obsidian42-brat):
    BRAT → *Add beta plugin* → `Gizmo73/owlbear-obsidian-bestiary` → latest version, then
    enable *Owlbear Bestiary Bridge* in Settings → Community plugins. BRAT keeps it updated
-   from this repo's releases. (Manual alternative: copy `main.js` and `manifest.json` from the
-   latest release into `<vault>/.obsidian/plugins/owlbear-bestiary-bridge/`.)
+   from this repo's releases. (Manual alternative: copy `main.js`, `manifest.json` and
+   `styles.css` from the latest release into `<vault>/.obsidian/plugins/owlbear-bestiary-bridge/`.)
    The status bar shows `Owlbear: waiting`, then `Owlbear: connected`.
 2. **Owlbear extension**: Profile → Extensions → *Add Custom Extension* →
    `https://gizmo73.github.io/owlbear-obsidian-bestiary/manifest.json`, then enable it
    in your room.
-3. **Add to Owlbear button** (optional): in Fantasy Statblocks → Layouts → your layout, set an
+3. **Add to Owlbear button** (optional): in the plugin's settings → Statblocks → your layout, set an
    *Action* block's callback to `try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}`
    and delete the old Initiative Tracker action buttons. The plugin's settings have a Copy button
    for this line.
@@ -170,6 +184,6 @@ npm test            # unit checks, the plugin against a fake Obsidian, and the e
 **Releasing the plugin**: bump `version` in `package.json`, run `npm run build`, commit, then
 either push a bare version tag (`git tag 0.1.2 && git push origin 0.1.2`) or create the release
 on GitHub (Releases → *Draft a new release* → new tag `0.1.2` on the branch → *Publish*). The
-*Release Obsidian plugin* workflow builds it and attaches `main.js` and `manifest.json`, which is
-what BRAT installs. Tags with a suffix (`0.2.0-beta.1`) become pre-releases. The Owlbear
+*Release Obsidian plugin* workflow builds it and attaches `main.js`, `manifest.json` and
+`styles.css`, which is what BRAT installs. Tags with a suffix (`0.2.0-beta.1`) become pre-releases. The Owlbear
 extension updates separately: GitHub Pages serves whatever is in `docs/` on the Pages branch.

@@ -62,6 +62,12 @@ export function debounce<T extends (...a: unknown[]) => unknown>(fn: T) {
 
 export class MarkdownView {}
 
+export class Modal {}
+
+export const Platform = { isDesktopApp: true };
+
+export const normalizePath = (p: string) => p;
+
 export class Plugin {
   commands: Record<string, unknown>[] = [];
   processors: Record<string, (source: string, el: HTMLElement, ctx: unknown) => void> = {};

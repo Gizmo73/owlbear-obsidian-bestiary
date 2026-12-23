@@ -7,16 +7,28 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node test/unit.mjs && node test/plugin-smoke.mjs && node test/e2e.mjs"
+    "test": "node test/unit.mjs && node test/plugin-smoke.mjs && node build.mjs && node test/statblocks.mjs && node test/e2e.mjs"
   },
   "devDependencies": {
+    "@codemirror/lang-javascript": "6.2.2",
+    "@javalent/utilities": "1.1.6",
     "@owlbear-rodeo/sdk": "^3.1.0",
     "@types/node": "^22.10.2",
     "@types/ws": "^8.5.12",
+    "@xmldom/xmldom": "0.9.12",
+    "dom-to-image": "2.6.0",
     "esbuild": "^0.25.10",
+    "esbuild-sass-plugin": "3.3.1",
+    "esbuild-svelte": "0.8.1",
+    "fast-copy": "3.0.2",
     "js-yaml": "^4.1.0",
     "obsidian": "^1.8.7",
+    "svelte": "4.2.19",
+    "svelte-dnd-action": "0.9.50",
+    "svelte-multiselect": "10.2.0",
+    "svelte-preprocess": "6.0.2",
     "typescript": "^5.6.3",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "yaml": "2.5.1"
   }
 }

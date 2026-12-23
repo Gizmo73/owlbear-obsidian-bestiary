@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pluginBuild, stylesBuild } from "./build-plugin.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -58,13 +59,11 @@ await mkdir(pluginOut, { recursive: true });
 await build({
   entryPoints: [join(root, "src", "plugin", "main.ts")],
   outfile: join(pluginOut, "main.js"),
-  bundle: true,
   format: "cjs",
-  platform: "node",
-  target: "es2020",
-  external: ["obsidian", "electron", "bufferutil", "utf-8-validate"],
-  logLevel: "warning",
+  minify: true,
+  ...pluginBuild,
 });
+await build({ ...stylesBuild, outfile: join(pluginOut, "styles.css"), minify: true });
 const manifest = JSON.parse(await readFile(join(root, "src", "plugin", "manifest.json"), "utf8"));
 manifest.version = pkg.version;
 await writeFile(join(pluginOut, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
