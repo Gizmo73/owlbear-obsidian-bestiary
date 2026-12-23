@@ -146,7 +146,8 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
 - **Bestiary view** (Obsidian 1.10 or newer): in a Base, add a view and choose *Bestiary* as its layout. It
   lists the creatures of the base's notes straight from their statblocks, sorted by CR as a number, with
   search and filters for CR range, type, size, role and environment (tick as many of each as you like). The base's own filters choose the notes;
-  its sort menu isn't used. Click a creature for the Creature pane, Ctrl/Cmd+click for its note.
+  its sort menu isn't used. Click a creature for the Creature pane, or the note button beside its name to open its
+  note in a new tab (hover for a preview).
   Environment comes from an `environment` field in the statblock, or else the note's frontmatter.
 - **Mistakes** in a `statblock` block are shown in the note, with the line and what's wrong. A block that
   only has the template's values says there's nothing to show yet, and joins your bestiary once it's named.

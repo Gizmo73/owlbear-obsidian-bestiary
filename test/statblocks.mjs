@@ -442,6 +442,14 @@ async function bases() {
   check("clicking a creature shows it in the Creature pane", /Ogre King/.test(pane), pane);
   await page.locator(".bestiary-view tbody tr a").first().click({ modifiers: ["Control"] });
   check("Ctrl+click opens the note", JSON.stringify(await page.evaluate(() => window.__opened)) === '[["Creatures/Ogre.md","","tab"]]');
+  await page.evaluate(() => {
+    window.__opened = [];
+    window.__app.workspace.on("hover-link", (h) => (window.__hovered = [h.linktext, h.source]));
+    window.__app.leaves[0].view.contentEl.dataset.before = window.__app.leaves[0].view.contentEl.innerText;
+  });
+  await page.getByRole("button", { name: "Open note: Young Ogre" }).click();
+  const opened = await page.evaluate(() => { const el = window.__app.leaves[0].view.contentEl; return [JSON.stringify(window.__opened), window.__hovered?.join(), el.dataset.before === el.innerText]; });
+  check("the note button previews and opens the note, and leaves the pane alone", opened.join("|") === '[["Creatures/Young Ogre.md","","tab"]]|Creatures/Young Ogre.md,owlbear-bestiary|true', opened);
   await page.evaluate(() => window.__view.unload());
   check("closing the base removes the view", (await page.locator(".bestiary-view").count()) === 0 && page.errors.length === 0, page.errors);
   await page.close();

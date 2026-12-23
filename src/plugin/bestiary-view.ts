@@ -26,6 +26,7 @@ const EVENTS = ["resolved", "updated"].map((e) => `fantasy-statblocks:bestiary:$
 
 export function registerBestiaryView(plugin: OwlbearBestiaryBridge) {
   if (typeof plugin.registerBasesView !== "function") return; // Obsidian before 1.10
+  plugin.registerHoverLinkSource(VIEW, { display: "Bestiary view", defaultMod: false });
   let View: (new (controller: QueryController, parent: HTMLElement) => BasesView) | undefined;
   plugin.registerBasesView(VIEW, {
     name: "Bestiary",
@@ -38,6 +39,7 @@ export function registerBestiaryView(plugin: OwlbearBestiaryBridge) {
 const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
   class BestiaryView extends obsidian.BasesView {
     type = VIEW;
+    hoverPopover: obsidian.HoverPopover | null = null;
     private el: HTMLElement;
     private bar: HTMLElement;
     private table: HTMLElement;
@@ -258,7 +260,11 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
         const tr = body.createEl("tr");
         for (const column of Object.keys(COLUMNS) as Column[]) {
           const td = tr.createEl("td");
-          if (column === "name") td.createEl("a", { text: row.name, href: "#" });
+          if (column === "name") {
+            const cell = td.createDiv("bestiary-view-name");
+            cell.createEl("a", { text: row.name, href: "#" });
+            this.addNoteButton(cell, row);
+          }
           else if (column === "environment") td.setText(row.environment.join(", "));
           else td.setText(row[column]);
         }
@@ -268,6 +274,26 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
           if (event.button === 1) this.open(event, row);
         });
       }
+    }
+
+    /** Opens the note in a new tab, so the list stays; hovering previews it. */
+    private addNoteButton(cell: HTMLElement, row: Row) {
+      const button = cell.createEl("button", { cls: "clickable-icon", attr: { "aria-label": `Open note: ${row.name}` } });
+      setIcon(button, "file-text");
+      button.addEventListener("click", (event) => {
+        event.stopPropagation(); // the row shows the creature
+        void this.app.workspace.openLinkText(row.path, "", "tab");
+      });
+      button.addEventListener("mouseover", (event) =>
+        this.app.workspace.trigger("hover-link", {
+          event,
+          source: VIEW,
+          hoverParent: this,
+          targetEl: button,
+          linktext: row.path,
+          sourcePath: "",
+        }),
+      );
     }
 
     private renderProperty(td: HTMLElement, entry: obsidian.BasesEntry | undefined, id: BasesPropertyId) {
