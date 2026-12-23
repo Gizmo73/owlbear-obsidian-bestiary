@@ -271,14 +271,23 @@ export class Setting {
   addExtraButton(f: Any) { return this.add(ExtraButtonComponent, f); }
 }
 export class AbstractInputSuggest<T> {
-  constructor(public app: App, public inputEl: Any) { (w.__inputSuggests ??= []).push(this); }
+  /** What the open list shows. */
+  shown: Any[] = [];
+  constructor(public app: App, public inputEl: Any) {
+    (w.__inputSuggests ??= []).push(this);
+    inputEl.addEventListener("input", () => { this.shown = (this as Any).getSuggestions(inputEl.value); });
+  }
   onSelect(f: Any) { (this as Any).cb = f; return this; }
   selectSuggestion(v: T, e: Any) { (this as Any).cb?.(v, e); }
   setValue() {}
   close() {}
 }
 export class EditorSuggest<T> { context: Any = null; constructor(public app: App) {} close() {} }
-export class MarkdownView {}
+export class MarkdownView {
+  constructor(public file: TFile, public text: string) {}
+  getViewData() { return this.text; }
+  async save() { w.__app.save(this.file.path, this.text); }
+}
 export const MarkdownRenderer = {
   async render(_app: Any, md: string, el: Any) {
     const p = el.createEl("p");

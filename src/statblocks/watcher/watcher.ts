@@ -82,13 +82,13 @@ class WatcherClass extends Component {
             this.vault.on("rename", async (abstractFile, oldPath) => {
                 if (!this.plugin.settings.autoParse) return;
                 if (!(abstractFile instanceof TFile)) return;
-                if (!this.watchPaths.has(oldPath)) return;
 
                 if (this.plugin.settings.debug)
                     console.debug(
                         `Fantasy Statblocks: Handling rename of ${oldPath} to ${abstractFile.path}`
                     );
-                await this.delete(oldPath);
+                if (this.watchPaths.has(oldPath)) await this.delete(oldPath);
+                // Also when it wasn't watched before: it may have been moved into a bestiary folder.
                 this.parsePath(abstractFile);
             })
         );
@@ -121,9 +121,13 @@ class WatcherClass extends Component {
                             this.plugin.app.vault.getAbstractFileByPath(path);
                         this.queue.delete(path);
                         if (abstract instanceof TFile) {
+                            // Always answer: the worker waits for it before doing anything else.
                             const data = await this.getFileInformation(
                                 abstract
-                            );
+                            ).catch((e): null => {
+                                console.error(e);
+                                return null;
+                            });
 
                             worker.postMessage<FileCacheMessage>(
                                 data ?? { type: "file" }

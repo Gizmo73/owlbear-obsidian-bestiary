@@ -10,5 +10,7 @@ bridge uses. Main differences from the original:
 - Layouts keep unique IDs, copies keep their colours, deleting removes only that layout, and any
   character works in a layout's name.
 - The Creature pane refreshes its search as creatures change and keeps its place when the plugin reloads.
+- Searching in the Creature pane first saves open creature notes, so new creatures are found right away.
+- Notes moved into a bestiary folder are read straight away.
 - Renaming a creature in a note removes its old name from the bestiary.
 - The parser workers no longer each bundle CodeMirror.

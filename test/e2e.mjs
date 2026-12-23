@@ -271,6 +271,7 @@ check("a permanent assignment clears the mark", JSON.stringify(await reskinOf())
   // Default is the statblock; a renamed plate (not the creature's own name, not "#N") wins, on any token.
   const setPlates = (a, b) => page.evaluate(([a, b]) => host.editItems((items) => { const g = items.filter((x) => x.id.startsWith("g")); g[0].text.plainText = a; g[1].text.plainText = b; }), [a, b]);
   const listed = () => frame("popover").locator("ol.order li.monster .name").allInnerTexts();
+  await page.waitForTimeout(5000); // the extension rewrites a token's plate at most 3 times in 5 s (makeWriteGuard)
   await setPlates("Mira", "Hobgoblin 2");
   await page.waitForTimeout(700);
   const names = await listed();

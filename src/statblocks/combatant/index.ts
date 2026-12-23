@@ -2,6 +2,7 @@ import type { Monster } from "index";
 import {
     type Component,
     ItemView,
+    MarkdownView,
     type WorkspaceLeaf,
     debounce,
     ExtraButtonComponent,
@@ -10,6 +11,7 @@ import {
 import { Bestiary } from "src/bestiary/bestiary";
 import type StatBlockPlugin from "src/main";
 import { MonsterSuggestionModal } from "src/util/creature";
+import { Watcher } from "src/watcher/watcher";
 
 export const CREATURE_VIEW = "fantasy-statblocks-creature-pane";
 
@@ -53,10 +55,14 @@ export class CreatureView extends ItemView {
             Bestiary.getBestiaryCreatures()
         );
         // Creatures added while the pane is open have to turn up in its search too.
-        const refresh = debounce(
-            () => (suggester.items = Bestiary.getBestiaryCreatures()),
-            100
-        );
+        const refresh = debounce(() => {
+            suggester.items = Bestiary.getBestiaryCreatures();
+            // Mid-search: look again, so a creature that just arrived is listed without retyping.
+            const { inputEl } = search;
+            if (inputEl.value && inputEl.ownerDocument.activeElement === inputEl)
+                inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }, 100);
+        search.inputEl.addEventListener("focus", () => this.#saveOpenNotes());
         for (const event of ["resolved", "updated"] as const) {
             this.registerEvent(
                 // @ts-ignore both are declared, but not as one overload
@@ -79,6 +85,22 @@ export class CreatureView extends ItemView {
                 await this.render();
                 search.setValue("");
             });
+    }
+    /**
+     * Obsidian saves a note a couple of seconds after the last keystroke, and creatures are read from
+     * saved notes. Going to the search saves them now, so one that was just written can be found.
+     */
+    async #saveOpenNotes() {
+        for (const { view } of this.app.workspace.getLeavesOfType("markdown")) {
+            if (!(view instanceof MarkdownView) || !view.file) continue;
+            if (!Watcher.pathContainsFile(view.file)) continue;
+            try {
+                const saved = await this.app.vault.cachedRead(view.file);
+                if (view.getViewData() !== saved) await view.save();
+            } catch (e) {
+                console.error(e);
+            }
+        }
     }
     #statblock: Component | null = null;
     async render(creature?: Partial<Monster>) {

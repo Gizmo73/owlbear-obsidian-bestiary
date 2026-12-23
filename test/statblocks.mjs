@@ -235,6 +235,40 @@ async function pane() {
   await wait(page, 500);
   check("...but leaves another note's creature of that name alone", (await inSearch()) === "Dire Wolf,Owlbear,Saved Ogre,Wolf", await inSearch());
 
+  const search = page.locator(".creature-view-top-pane input");
+  const listed = () => page.evaluate(() => window.__inputSuggests.find((s) => s.inputEl.closest(".creature-view-top-pane")).shown.map((r) => r.item.name).join());
+  await page.evaluate((t) => { // typed into an open note, not saved by Obsidian yet
+    window.__app.save("Creatures/New.md", "---\nstatblock: inline\n---\n");
+    const view = new window.ObsidianStub.MarkdownView(window.__app.notes.get("Creatures/New.md"), t);
+    window.__app.leaves.push({ type: "markdown", view });
+  }, note("Frost Imp", 13));
+  await search.fill("Frost"); // focuses it first
+  check("a creature typed a moment ago isn't known yet...", (await listed()) === "", await listed());
+  await wait(page, 500);
+  check("...but searching saves its note, and it appears in the open results without retyping", (await listed()) === "Frost Imp", await listed());
+  const mtime = () => page.evaluate(() => window.__app.notes.get("Creatures/New.md").stat.mtime);
+  const before = await mtime();
+  await search.blur();
+  await search.focus();
+  await wait(page, 200);
+  check("a note without changes isn't saved again", (await mtime()) === before);
+  await page.evaluate(() => { window.__app.leaves = window.__app.leaves.filter((l) => l.type !== "markdown"); });
+  await search.fill("");
+
+  await page.evaluate((t) => window.__app.save("Inbox/Moved.md", t), note("Moved Imp", 13));
+  await wait(page, 300);
+  check("a note outside the bestiary folders isn't read", !/Moved Imp/.test(await inSearch()));
+  await page.evaluate(() => {
+    const app = window.__app, f = app.notes.get("Inbox/Moved.md"), to = "Creatures/Moved.md";
+    app.notes.delete(f.path);
+    app.text.set(to, app.text.get(f.path));
+    f.path = to;
+    app.notes.set(to, f);
+    app.vault.trigger("rename", f, "Inbox/Moved.md");
+  });
+  await wait(page, 400);
+  check("...until it's moved into one", /Moved Imp/.test(await inSearch()), await inSearch());
+
   for (let i = 0; i < 5; i++) await page.evaluate((n) => window.__app.leaves[0].view.render(window.FantasyStatblocks.getBestiary().get(n)), i % 2 ? "Wolf" : "Owlbear");
   check("redrawing the pane doesn't pile up listeners", (await page.evaluate(() => window.__app.workspace.count("fantasy-statblocks:bestiary:creature-added"))) === 1);
   await page.evaluate(() => window.__plugin.unload());
