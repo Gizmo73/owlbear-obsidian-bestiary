@@ -275,7 +275,7 @@ check("a permanent assignment clears the mark", JSON.stringify(await reskinOf())
   await setPlates("Mira", "Hobgoblin 2");
   await page.waitForTimeout(700);
   const names = await listed();
-  check("a renamed token is listed by its plate, a token named for its statblock by the statblock", names.includes("Mira") && names.some((n) => /^Hobgoblin \d$/.test(n)), `${names}`);
+  check("a renamed token is listed by its plate (numbered, as there are two), a token named for its statblock by the statblock", names.includes("Mira 1") && names.some((n) => /^Hobgoblin \d$/.test(n)), `${names}`);
   await setPlates("", "");
   await page.waitForTimeout(700);
 }
