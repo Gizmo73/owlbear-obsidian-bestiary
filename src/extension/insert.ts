@@ -7,6 +7,7 @@ import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { CreatureSpec } from "../shared/encounter";
 import type { TokenArt } from "../shared/protocol";
 import type { BestiarySearch } from "../shared/search";
+import { addCombatants, type TheatreState } from "../shared/theatre";
 import { nextNumbers, tokenEntryId } from "../shared/turns";
 import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
 import { fitToSquares, sitsOnCorners } from "../shared/tokensize";
@@ -120,6 +121,22 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
     });
   }
   return result;
+}
+
+/** Creatures into the theatre list. Unknown creatures can't be added (there's no statblock). */
+export function listCreatures(theatre: TheatreState, specs: CreatureSpec[], search: BestiarySearch | null): { theatre: TheatreState; unknown: string[] } {
+  const unknown: string[] = [];
+  for (const spec of specs) {
+    const entry = search?.find(spec.name);
+    if (!entry) {
+      unknown.push(spec.name);
+      continue;
+    }
+    const base = creatureFromEntry(entry);
+    const maxHp = spec.hp ?? base.maxHp;
+    theatre = addCombatants(theatre, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+  }
+  return { theatre, unknown };
 }
 
 /** "Added Goblin ×5, Hobgoblin (hidden); Mystery Beast unlinked (not in your bestiary)" */

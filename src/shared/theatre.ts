@@ -5,13 +5,16 @@ import { matchKey } from "./names";
 import {
   EMPTY_COMBAT,
   acting,
+  buildEntries,
   nextNumbers,
   pcId,
+  publicOrder,
   tokenEntryId,
   type CombatState,
   type Entry,
   type MonsterToken,
   type PcToken,
+  type PublicOrder,
 } from "./turns";
 
 export interface Combatant {
@@ -171,4 +174,10 @@ export function theatreTokens(t: TheatreState): { monsters: MonsterToken[]; pcs:
     monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
     pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true })),
   };
+}
+
+/** What players see of the list: names only, whichever tab the GM is on. */
+export function theatreOrder(t: TheatreState): PublicOrder & { active: boolean } {
+  const { monsters, pcs } = theatreTokens(t);
+  return { active: t.active, ...publicOrder(buildEntries(monsters, pcs, t.combat), t.combat) };
 }

@@ -1,8 +1,8 @@
 // Changing the fight: saving, theatre switch, HP, holding, skull, bin, turns.
 
 import { applyHp, parseHpInput } from "../../shared/hp";
-import { EMPTY_THEATRE, removeEntry, type TheatreState, updateCombatant } from "../../shared/theatre";
-import { type CombatState, type Entry, publicOrder, rerollMonsters as rerollMonstersInit, rollD20, rollMissing as rollMissingInit, step } from "../../shared/turns";
+import { EMPTY_THEATRE, removeEntry, theatreOrder, type TheatreState, updateCombatant } from "../../shared/theatre";
+import { type CombatState, type Entry, rerollMonsters as rerollMonstersInit, rollD20, rollMissing as rollMissingInit, step } from "../../shared/turns";
 import { clean, COMBAT_KEY, readCreature, THEATRE_KEY, THEATRE_ORDER_KEY, TOKEN_KEY } from "../common";
 import OBR from "@owlbear-rodeo/sdk";
 import { combatantOf, entries, render, ui } from "./store";
@@ -26,8 +26,7 @@ export async function save(next: Partial<CombatState>) {
 /** Store the theatre combat in the room (no map needed) and publish what players see. */
 export async function writeTheatre() {
   ui.theatre = { ...ui.theatre, rev: ui.theatre.rev + 1 };
-  const published = publicOrder(entries(), ui.theatre.combat);
-  await OBR.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean({ active: ui.theatre.active, ...published }) });
+  await OBR.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean(theatreOrder(ui.theatre)) });
 }
 
 export async function changeTheatre(next: TheatreState) {

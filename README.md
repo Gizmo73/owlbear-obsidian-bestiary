@@ -126,8 +126,9 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   *Add to Owlbear* and linking tokens from the right-click menu; creatures without hit dice keep their
   average. A `Goblin, 10`-style HP in an encounter block still wins. Sizes and Max HP need the
   updated Owlbear Bestiary Bridge plugin.
-- **Add to Owlbear** button on statblocks (see Install): drops one hidden, linked token of that
-  creature into the current scene, handy for reinforcements.
+- **Add to Owlbear** button on statblocks (see Install): adds one of that creature, handy for
+  reinforcements: a hidden, linked token on the Map tab, or a row in the list on the Theatre tab. With no
+  map open it goes in the Theatre list.
 
 **Statblocks**
 - `statblock` code blocks, layouts and the Creature pane come from

@@ -907,6 +907,29 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("Clear list (two clicks) empties it", (await rows().count()) === 0 && (await room())?.combatants.length === 0);
   await P().locator("body").screenshot({ path: join(tmp, "panel-theatre.png") });
 
+  // "Add to Owlbear" on a statblock follows the tab, and doesn't need a map.
+  const note = () => page.evaluate(() => host.state.notifications.at(-1)?.message ?? "");
+  server.broadcast({ push: "addCreature", name: "Goblin" });
+  server.broadcast({ push: "addCreature", name: "Goblin" });
+  await page.waitForTimeout(500);
+  check("Add to Owlbear on the Theatre tab: into the list (two quick ones both count), nothing on the map", (await rows().count()) === 2 && (await room())?.combatants.map((c) => c.n).join() === "1,2" && (await page.evaluate(() => host.state.items.length)) === itemsBefore && /Added Goblin to the Theatre list/.test(await note()), await note());
+  await P().locator("#tab-map").click();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { host.state.noScene = true; });
+  server.broadcast({ push: "addCreature", name: "Goblin" });
+  await page.waitForTimeout(500);
+  check("Add to Owlbear with no map open: into the Theatre list, and says so", (await room())?.combatants.length === 3 && (await room())?.active === false && (await page.evaluate(() => host.state.items.length)) === itemsBefore && /No map is open, so Goblin went in the Theatre list/.test(await note()), await note());
+  server.broadcast({ push: "addCreature", name: "Nobody Knows" });
+  await page.waitForTimeout(400);
+  check("...an unknown creature is reported", (await room())?.combatants.length === 3 && /isn't in your bestiary/.test(await note()), await note());
+  await page.evaluate(() => { host.state.noScene = false; });
+  await P().locator("#tab-theatre").click();
+  await page.waitForTimeout(300);
+  check("...and the list shows them all on the Theatre tab", (await rows().count()) === 3);
+  await P().locator("#clear-theatre").click();
+  await P().locator("#clear-theatre").click();
+  await page.waitForTimeout(250);
+
   await P().locator("#tab-map").click();
   await page.waitForTimeout(300);
   check("leaving theatre mode brings the map's order back, untouched", (await rows().count()) > 0 && (await page.evaluate(() => host.state.items.length)) === itemsBefore && (await roomOrder())?.active === false);

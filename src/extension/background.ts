@@ -10,16 +10,18 @@ import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
 import type { StagedEncounter } from "../shared/encounter";
 import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
-import { readTheatre } from "../shared/theatre";
+import { readTheatre, theatreOrder } from "../shared/theatre";
 import { buildEntries, nameplate, nextNumbers, pruneGone, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
 import { BridgeClient } from "./bridge";
 import { startLabels } from "./labels";
 import { showRings } from "./rings";
-import { describeInsert, insertCreatures } from "./insert";
+import { describeError } from "./assets";
+import { describeInsert, insertCreatures, listCreatures } from "./insert";
 import {
   COMBAT_KEY,
   MENU_ID,
   THEATRE_KEY,
+  THEATRE_ORDER_KEY,
   ORDER_KEY,
   TOKEN_KEY,
   asset,
@@ -199,8 +201,33 @@ async function encounterRequest(
   }
 }
 
-/** "Add to Owlbear" from a statblock in Obsidian: one hidden, linked token at the view centre. */
+/** One at a time: each add starts from the list the one before it saved. */
+let listing: Promise<unknown> = Promise.resolve();
+
+function addToList(name: string, mapOpen: boolean): Promise<void> {
+  const add = async () => {
+    const before = readTheatre((await OBR.room.getMetadata())[THEATRE_KEY]);
+    const { theatre, unknown } = listCreatures(before, [{ name, count: 1 }], search);
+    if (unknown.length) {
+      await OBR.notification.show(`${name} isn't in your bestiary, so it can't go in the Theatre list.`, "WARNING");
+      return;
+    }
+    const next = { ...theatre, rev: before.rev + 1 };
+    await OBR.room.setMetadata({ [THEATRE_KEY]: clean(next), [THEATRE_ORDER_KEY]: clean(theatreOrder(next)) });
+    await OBR.notification.show(mapOpen ? `Added ${name} to the Theatre list.` : `No map is open, so ${name} went in the Theatre list.`, "SUCCESS");
+  };
+  const done = listing.then(add);
+  listing = done.catch(() => undefined);
+  return done;
+}
+
+/**
+ * "Add to Owlbear" from a statblock in Obsidian, to the tab the GM is on: one hidden, linked token at
+ * the view centre, or a row in the Theatre list. With no map open it's always the list.
+ */
 async function addCreature(name: string) {
+  const mapOpen = await OBR.scene.isReady();
+  if (theatreOn || !mapOpen) return addToList(name, mapOpen);
   const result = await insertCreatures([{ name, count: 1 }], {
     search,
     art: encounters?.art ?? {},
@@ -417,7 +444,12 @@ function startGm() {
       if (push.push === "bestiaryChanged" && push.version !== index?.version) void fetchBestiary();
       if (push.push === "partiesChanged") void fetchParties();
       if (push.push === "encountersChanged") void fetchEncounters();
-      if (push.push === "addCreature") void addCreature(push.name).catch((err) => console.warn("[obsidian-bestiary] add failed", err));
+      if (push.push === "addCreature") {
+        void addCreature(push.name).catch((err) => {
+          console.warn("[obsidian-bestiary] add failed", err);
+          void OBR.notification.show(`Couldn't add ${push.name}: ${describeError(err)}`, "ERROR");
+        });
+      }
     },
   });
   bridge.start();

@@ -125,7 +125,7 @@
     OBR_NOTIFICATION_CLOSE: () => ({}),
     OBR_ACTION_SET_WIDTH: () => ({}),
     OBR_ACTION_SET_HEIGHT: () => ({}),
-    OBR_SCENE_IS_READY: () => ({ ready: true }),
+    OBR_SCENE_IS_READY: () => ({ ready: !state.noScene }),
     OBR_SCENE_READY_SUBSCRIBE: () => undefined,
     OBR_SCENE_GRID_GET_DPI: () => ({ dpi: 150 }),
     OBR_SCENE_ITEMS_GET_ITEMS: (d) => ({ items: state.items.filter((i) => d.ids.includes(i.id)) }),

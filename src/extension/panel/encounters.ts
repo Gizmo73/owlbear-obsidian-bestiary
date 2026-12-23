@@ -4,10 +4,9 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { type CreatureSpec, type StagedEncounter, encounterFromTokens, summarize } from "../../shared/encounter";
 import { BestiarySearch } from "../../shared/search";
-import { addCombatants } from "../../shared/theatre";
 import { describeError } from "../assets";
-import { creatureFromEntry, esc, loadIndex, readCombat, readCreature } from "../common";
-import { describeInsert, insertCreatures } from "../insert";
+import { esc, loadIndex, readCombat, readCreature } from "../common";
+import { describeInsert, insertCreatures, listCreatures } from "../insert";
 import { channel } from "./bus";
 import { changeTheatre } from "./combat";
 import { ICON } from "./icons";
@@ -29,23 +28,10 @@ export const exactCreature = (name: string) => loadIndex()?.creatures.find((c) =
 
 export const searchBestiary = (query: string) => bestiarySearch()?.search(query, 6) ?? [];
 
-/** Creatures into the theatre list. Unknown creatures can't be added (there's no statblock). */
 function addToTheatre(specs: CreatureSpec[]) {
-  const search = bestiarySearch();
-  let next = ui.theatre;
-  const unknown: string[] = [];
-  for (const spec of specs) {
-    const entry = search?.find(spec.name);
-    if (!entry) {
-      unknown.push(spec.name);
-      continue;
-    }
-    const base = creatureFromEntry(entry);
-    const maxHp = spec.hp ?? base.maxHp;
-    next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-  }
+  const { theatre, unknown } = listCreatures(ui.theatre, specs, bestiarySearch());
   ui.encounterNotice = unknown.length ? `Not in your bestiary: ${unknown.join(", ")}.` : "";
-  void changeTheatre(next);
+  void changeTheatre(theatre);
 }
 
 /** Creatures onto the map: hidden, linked, numbered, and held out of the turn order until revealed. */

@@ -4137,6 +4137,35 @@
       combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
     };
   }
+  function numbered(taken, base, from) {
+    for (let k = from; ; k++) {
+      const name = `${base} ${k}`;
+      if (!taken.has(name.toLowerCase())) return name;
+    }
+  }
+  function addCombatants(t, creature, count) {
+    const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
+    const numbers = nextNumbers(used, count);
+    const taken = new Set(t.combatants.map((c) => c.display.toLowerCase()));
+    const added = numbers.map((n, i) => {
+      const display = numbered(taken, "Creature", 1);
+      taken.add(display.toLowerCase());
+      const c = { id: `c${t.seq + i + 1}`, creature: creature.name, n, display, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+      if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
+      return c;
+    });
+    return { ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] };
+  }
+  function theatreTokens(t) {
+    return {
+      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
+      pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
+    };
+  }
+  function theatreOrder(t) {
+    const { monsters, pcs } = theatreTokens(t);
+    return { active: t.active, ...publicOrder(buildEntries(monsters, pcs, t.combat), t.combat) };
+  }
 
   // src/shared/protocol.ts
   var MIN_PROTOCOL_VERSION = 1;
@@ -4719,6 +4748,20 @@
     }
     return result;
   }
+  function listCreatures(theatre, specs, search2) {
+    const unknown = [];
+    for (const spec of specs) {
+      const entry = search2?.find(spec.name);
+      if (!entry) {
+        unknown.push(spec.name);
+        continue;
+      }
+      const base = creatureFromEntry(entry);
+      const maxHp = spec.hp ?? base.maxHp;
+      theatre = addCombatants(theatre, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+    }
+    return { theatre, unknown };
+  }
   function describeInsert(r, hidden, withAdded = true) {
     const parts = [];
     const linked = r.placed.filter((p) => p.linked);
@@ -4859,7 +4902,26 @@
       channel.post({ type: "encounters", payload: encounters, error: err.message });
     }
   }
+  var listing = Promise.resolve();
+  function addToList(name, mapOpen) {
+    const add = async () => {
+      const before = readTheatre((await lib_default.room.getMetadata())[THEATRE_KEY]);
+      const { theatre, unknown } = listCreatures(before, [{ name, count: 1 }], search);
+      if (unknown.length) {
+        await lib_default.notification.show(`${name} isn't in your bestiary, so it can't go in the Theatre list.`, "WARNING");
+        return;
+      }
+      const next = { ...theatre, rev: before.rev + 1 };
+      await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(next), [THEATRE_ORDER_KEY]: clean(theatreOrder(next)) });
+      await lib_default.notification.show(mapOpen ? `Added ${name} to the Theatre list.` : `No map is open, so ${name} went in the Theatre list.`, "SUCCESS");
+    };
+    const done = listing.then(add);
+    listing = done.catch(() => void 0);
+    return done;
+  }
   async function addCreature(name) {
+    const mapOpen = await lib_default.scene.isReady();
+    if (theatreOn || !mapOpen) return addToList(name, mapOpen);
     const result = await insertCreatures([{ name, count: 1 }], {
       search,
       art: encounters?.art ?? {},
@@ -5031,7 +5093,12 @@
         if (push.push === "bestiaryChanged" && push.version !== index?.version) void fetchBestiary();
         if (push.push === "partiesChanged") void fetchParties();
         if (push.push === "encountersChanged") void fetchEncounters();
-        if (push.push === "addCreature") void addCreature(push.name).catch((err) => console.warn("[obsidian-bestiary] add failed", err));
+        if (push.push === "addCreature") {
+          void addCreature(push.name).catch((err) => {
+            console.warn("[obsidian-bestiary] add failed", err);
+            void lib_default.notification.show(`Couldn't add ${push.name}: ${describeError(err)}`, "ERROR");
+          });
+        }
       }
     });
     bridge.start();

@@ -687,6 +687,10 @@
       pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
     };
   }
+  function theatreOrder(t) {
+    const { monsters, pcs } = theatreTokens(t);
+    return { active: t.active, ...publicOrder(buildEntries(monsters, pcs, t.combat), t.combat) };
+  }
 
   // node_modules/@owlbear-rodeo/sdk/lib/api/PlayerApi.js
   var __awaiter = function(thisArg, _arguments, P, generator) {
@@ -4571,8 +4575,7 @@
   }
   async function writeTheatre() {
     ui.theatre = { ...ui.theatre, rev: ui.theatre.rev + 1 };
-    const published = publicOrder(entries(), ui.theatre.combat);
-    await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean({ active: ui.theatre.active, ...published }) });
+    await lib_default.room.setMetadata({ [THEATRE_KEY]: clean(ui.theatre), [THEATRE_ORDER_KEY]: clean(theatreOrder(ui.theatre)) });
   }
   async function changeTheatre(next) {
     ui.theatre = next;
@@ -4899,6 +4902,20 @@
     }
     return result;
   }
+  function listCreatures(theatre, specs, search) {
+    const unknown = [];
+    for (const spec of specs) {
+      const entry = search?.find(spec.name);
+      if (!entry) {
+        unknown.push(spec.name);
+        continue;
+      }
+      const base = creatureFromEntry(entry);
+      const maxHp = spec.hp ?? base.maxHp;
+      theatre = addCombatants(theatre, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+    }
+    return { theatre, unknown };
+  }
   function describeInsert(r, hidden, withAdded = true) {
     const parts = [];
     const linked = r.placed.filter((p) => p.linked);
@@ -4931,21 +4948,9 @@
   var exactCreature = (name) => loadIndex()?.creatures.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
   var searchBestiary = (query) => bestiarySearch()?.search(query, 6) ?? [];
   function addToTheatre(specs) {
-    const search = bestiarySearch();
-    let next = ui.theatre;
-    const unknown = [];
-    for (const spec of specs) {
-      const entry = search?.find(spec.name);
-      if (!entry) {
-        unknown.push(spec.name);
-        continue;
-      }
-      const base = creatureFromEntry(entry);
-      const maxHp = spec.hp ?? base.maxHp;
-      next = addCombatants(next, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-    }
+    const { theatre, unknown } = listCreatures(ui.theatre, specs, bestiarySearch());
     ui.encounterNotice = unknown.length ? `Not in your bestiary: ${unknown.join(", ")}.` : "";
-    void changeTheatre(next);
+    void changeTheatre(theatre);
   }
   async function addToMap(specs) {
     ui.insertingEncounter = true;

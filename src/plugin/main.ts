@@ -515,7 +515,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
       return;
     }
     this.push({ push: "addCreature", name });
-    new Notice(`Adding ${name} to Owlbear (hidden)`);
+    new Notice(`Adding ${name} to Owlbear`);
   }
 
   // ------------------------------------------------------------ Initiative Tracker import
