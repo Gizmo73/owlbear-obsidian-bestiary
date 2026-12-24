@@ -17,7 +17,7 @@ await build({
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
 export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";
-export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
+export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -381,6 +381,33 @@ eq("filters", [only({ crMin: "0.5", crMax: "1" }), only({ crMin: "1", crMax: "0.
 eq("the statblock's environment wins over frontmatter", [rows[1].environment, rows[0].environment], [["Urban", "Arctic"], ["Swamp", "Forest"]]);
 const choices = S.filterChoices(rows);
 eq("filters offer what's there, once", [choices.cr.map((c) => c.label), choices.type, choices.size], [["1/8", "1/2", "1", "12"], ["beast", "Fiend", "humanoid"], ["Tiny", "Medium", "Huge"]]);
+
+// ------------------------------------------------------------ layout editor
+const T = S.T;
+const tree = () => [
+  { type: "property", id: "a", properties: ["ac"] },
+  { type: "group", id: "g", nested: [{ type: "property", id: "b" }, { type: "inline", id: "r", nested: [{ type: "text", id: "c" }, { type: "text", id: "d" }] }] },
+  { type: "collapse", id: "k", nested: [{ type: "group", id: "kg", nested: [{ type: "text", id: "e" }] }] },
+  { type: "ifelse", id: "i", conditions: [{ condition: "x", nested: [{ type: "group", id: "ig", nested: [] }] }] },
+];
+/** "a g(b r(c d)) ..." */
+const outline = (list) => list.map((b) => { const inner = b.nested ?? b.conditions?.flatMap((c) => c.nested); return b.id + (inner ? `(${outline(inner)})` : ""); }).join(" ");
+const moved = (id, target) => { const t = tree(); const ok = T.move(t, id, target); return ok ? outline(t) : false; };
+const stepped = (id, way) => { const t = tree(); const target = T.step(t, id, way); return target ? (T.move(t, id, target), outline(t)) : null; };
+eq("blocks move within a list, into groups and out", [moved("a", { parent: null, index: 3 }), moved("c", { parent: "r", index: 2 }), moved("d", { parent: null, index: 0 }), moved("a", { parent: "ig", index: 0 })], [
+  "g(b r(c d)) k(kg(e)) a i(ig())", "a g(b r(d c)) k(kg(e)) i(ig())", "d a g(b r(c)) k(kg(e)) i(ig())", "g(b r(c d)) k(kg(e)) i(ig(a))"]);
+eq("moves that can't be are refused", [moved("g", { parent: "r", index: 0 }), moved("g", { parent: "g", index: 0 }), moved("a", { parent: null, index: 1 }), moved("kg", { parent: null, index: 0 }), moved("a", { parent: "k", index: 0 }), moved("a", { parent: "b", index: 0 })], [false, false, false, false, false, false]);
+eq("buttons step one place", [stepped("g", "up"), stepped("a", "down"), stepped("a", "up"), stepped("a", "in"), stepped("k", "in"), stepped("c", "out"), stepped("e", "out"), stepped("a", "out")], [
+  "g(b r(c d)) a k(kg(e)) i(ig())", "g(b r(c d)) a k(kg(e)) i(ig())", null, "g(a b r(c d)) k(kg(e)) i(ig())", "a g(b r(c d) k(kg(e))) i(ig())", "a g(b r(d) c) k(kg(e)) i(ig())", "a g(b r(c d)) k(kg()) e i(ig())", null]);
+const t1 = tree(); T.remove(t1, "r"); T.insert(t1, { type: "text", id: "n" }, { parent: "kg", index: 0 });
+eq("removing and adding", [outline(t1), T.remove(t1, "kg"), T.insert(t1, { type: "text", id: "z" }, { parent: "nope", index: 0 })], ["a g(b) k(kg(n e)) i(ig())", false, false]);
+let nth = 0; const twins = [{ type: "text", id: "x" }, { type: "group", nested: [{ type: "text", id: "x" }] }]; T.giveIds(twins, () => `new${++nth}`);
+eq("every block gets its own ID", outline(twins), "x new1(new2)");
+const h = new T.History([1]); h.push([1, 2], "t"); h.push([1, 2, 3], "t"); h.push([9]); h.push([9]);
+eq("undo takes typing back in one go, and redo returns", [h.undo(), h.undo(), h.canUndo, h.redo(), h.redo(), h.canRedo], [[1, 2, 3], [1], false, [1, 2, 3], [9], false]);
+const sampled = T.withSamples({ name: "Imp", ac: 13, actions: [{ name: null }] }, new Map([["ac", "property"], ["actions", "traits"], ["stats", "property"], ["lair", "traits"], ["pet", "text"], ["image", "image"], ["odd", undefined], ["cr_role", undefined]]));
+eq("samples only fill the gaps, in a shape that fits", [[...sampled.sampled].join(), sampled.creature.ac, sampled.creature.stats.length, sampled.creature.lair[0].name, sampled.creature.pet], ["actions,stats,lair,pet", 13, 6, "Sample", "Sample pet"]);
+eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1, hp: 2 }, { name: "C", x: 1, y: 2, z: 3 }], ["ac", "hp"]).name, T.fullest([], [])], ["B", null]);
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

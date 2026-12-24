@@ -23,6 +23,7 @@
     import { Linkifier } from "src/parser/linkify";
     import Action from "./Action.svelte";
     import type { Writable } from "svelte/store";
+    import type { EditingOptions } from "src/editing";
 
     const dispatch = createEventDispatcher();
 
@@ -102,7 +103,65 @@
               );
     };
 
+    /**
+     * In the layout editor every block is one element with its ID, holding all it draws, so it can be
+     * picked and moved as one. (Otherwise the parts are separate, to be divided over the columns.)
+     */
+    const editing: EditingOptions | undefined = (
+        getContext<any>("renderer") as { rendererParameters?: any }
+    )?.rendererParameters?.editing;
+    /** Inside another layout: those blocks aren't this layout's to edit. */
+    let foreign = false;
     const getElementForStatblockItem = (
+        item: StatblockItem,
+        params: ContainerAndClasses = {}
+    ): HTMLElement[] => {
+        if (!editing || foreign) return drawStatblockItem(item, params);
+        const el = createDiv("statblock-edit-block");
+        el.dataset.block = item.id;
+        params.container?.append(el);
+        if (item.type === "ifelse") {
+            // Every branch, whatever the creature: otherwise it couldn't be edited.
+            for (const { condition, nested } of item.conditions ?? []) {
+                const branch = el.createDiv("statblock-edit-branch");
+                const rule = (condition ?? "")
+                    .trim()
+                    .replace(/^return\s+/, "")
+                    .replace(/\s+/g, " ");
+                branch.createDiv({
+                    cls: "statblock-edit-tag",
+                    text: rule ? `Only if: ${rule}` : "Otherwise"
+                });
+                for (const block of nested ?? [])
+                    getElementForStatblockItem(block, { container: branch });
+            }
+        } else {
+            foreign = item.type === "layout";
+            const parts = drawStatblockItem(item, { classes: params.classes });
+            foreign = false;
+            el.append(
+                ...parts.filter(
+                    (part) =>
+                        !parts.some((p) => p !== part && p.contains(part))
+                )
+            );
+        }
+        const drawn = el.querySelector(
+            "*:not(.statblock-item-container):not(.statblock-inline-item):not(.flex-container:empty):not(.statblock-javascript:empty)"
+        );
+        if (!drawn) {
+            el.empty();
+            el.addClass("is-empty");
+            el.createDiv({
+                cls: "statblock-edit-empty",
+                text: editing.describe(item)
+            });
+        }
+        if (editing.isSample(item)) el.addClass("is-sample");
+        return [el];
+    };
+
+    const drawStatblockItem = (
         item: StatblockItem,
         params: ContainerAndClasses = {}
     ): HTMLElement[] => {

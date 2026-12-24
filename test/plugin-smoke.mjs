@@ -24,7 +24,7 @@ await writeFile(
 );
 
 // Statblocks themselves are covered by test/statblocks.mjs; here Fantasy Statblocks is still enabled.
-await writeFile(join(tmp, "statblocks-stub.ts"), "export default class {}");
+await writeFile(join(tmp, "statblocks-stub.ts"), "export default class {}\nexport const creatures = () => [], drawStatblock = null, newBlock = null, openBlockOptions = null, saveBlocks = null;");
 
 const bundle = await build({
   entryPoints: [join(root, "src", "plugin", "main.ts")],

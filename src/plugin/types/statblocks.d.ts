@@ -2,6 +2,7 @@
 // this project's stricter tsc. This is the part of it the bridge uses; tsconfig.json points tsc here.
 import type { Component, Plugin } from "obsidian";
 import type { LayoutBackups } from "../layout-backups";
+import type { Block } from "../../shared/layout-tree";
 import type { LayoutData } from "../../shared/layouts";
 
 export interface StatblockData extends LayoutData {
@@ -9,10 +10,17 @@ export interface StatblockData extends LayoutData {
   [key: string]: unknown;
 }
 
+export interface StatblockLayout {
+  id: string;
+  name: string;
+  blocks: Block[];
+}
+
 export interface StatblockHost extends Plugin {
   loadStatblockData(): StatblockData | null;
   saveStatblockData(data: StatblockData): Promise<void>;
   layoutBackups: LayoutBackups;
+  editLayout(id: string): void;
 }
 
 export interface CreatureView {
@@ -26,6 +34,11 @@ export default class Statblocks extends Component {
   start(): Promise<void>;
   findCreatureView(): Promise<CreatureView | undefined>;
   openCreatureView(): Promise<CreatureView>;
-  manager: { initialize(data: StatblockData): void };
+  manager: {
+    initialize(data: StatblockData): void;
+    getDefaultLayout(): StatblockLayout;
+    getLayout(id: string): StatblockLayout | null;
+    getFields(layout: StatblockLayout): Map<string, string | undefined>;
+  };
   saveMonsters(monsters: Record<string, unknown>[]): Promise<void>;
 }

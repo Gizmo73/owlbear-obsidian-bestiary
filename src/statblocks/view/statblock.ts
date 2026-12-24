@@ -30,12 +30,15 @@ import { Linkifier } from "src/parser/linkify";
 import { Bestiary } from "src/bestiary/bestiary";
 import copy from "fast-copy";
 import { showProblem } from "./problem";
+import type { EditingOptions } from "src/editing";
 
 type RendererParameters = {
     container: HTMLElement;
     plugin: StatBlockPlugin;
     context?: string;
     layout?: Layout;
+    /** Drawn in the layout editor. */
+    editing?: EditingOptions;
 } & (
     | {
           monster: Monster;
@@ -80,6 +83,23 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
                 message: `This creature couldn't be drawn: ${(e as Error).message}`
             });
         });
+    }
+    onload() {
+        if (this.rendererParameters.editing) return;
+        // Draw again when this layout is saved.
+        this.registerEvent(
+            this.plugin.app.workspace.on(
+                "fantasy-statblocks:layout-changed",
+                (id: string) => {
+                    if (this.layout?.id !== id) return;
+                    this.layout =
+                        this.plugin.manager.getLayout(id) ?? this.layout;
+                    this.$ui?.$destroy();
+                    this.containerEl.empty();
+                    this.draw();
+                }
+            )
+        );
     }
     setLayout() {
         this.layout =
@@ -392,6 +412,10 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
     async init() {
         this.containerEl.empty();
         this.monster = (await this.build()) as Monster;
+        this.draw();
+        this.watchExtensions();
+    }
+    draw() {
         this.$ui = new Statblock({
             target: this.containerEl,
             props: {
@@ -428,6 +452,8 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
             );
         });
 
+    }
+    watchExtensions() {
         let extensionNames = Bestiary.getExtensionNames(
             this.monster,
             new Set()

@@ -213,7 +213,7 @@ async function settings() {
   check("...and all three come back from a backup", data.layouts.length === 3, data.layouts.map((l) => l.name));
   check("...ready to draw without a restart", /Tactics/.test(await draw(page, "name: Wolf\nlayout: My Layout\ntactics: Hides.\n")));
 
-  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^My Layout$/ }) }).getByLabel("Edit").click();
+  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^My Layout$/ }) }).getByLabel("Colours and other options").click();
   await wait(page, 400);
   check("the layout editor opens", (await page.locator(".modal .vertical-tab-content, .modal .vertical-tab-content-container, .modal .statblock-creator").count()) > 0 && page.errors.length === 0, page.errors.join(" | ") || (await page.evaluate(() => document.querySelector(".modal")?.innerText)));
   check("no errors", page.errors.length === 0, page.errors);
@@ -374,6 +374,171 @@ async function lineBreaks() {
   await page.close();
 }
 
+// ------------------------------------------------------------ the layout editor
+async function editor() {
+  const layout = { id: "ed1", name: "Mine", cssProperties: { primaryColor: "#123456" }, blocks: [
+    block("e1", "heading", ["name"], { size: 1 }),
+    { type: "group", id: "e2", properties: [], heading: "Defences", nested: [
+      { type: "inline", id: "e3", properties: [], nested: [block("e4", "property", ["ac"], { display: "Armor" }), block("e5", "property", ["hp"], { display: "Health", conditioned: true })] },
+      block("e6", "property", ["damage_immunities"], { display: "Immune", conditioned: true }),
+    ] },
+    block("e7", "traits", ["actions"], { heading: "Actions" }),
+    { type: "ifelse", id: "e8", conditions: [{ condition: "return monster.level > 20", nested: [{ type: "group", id: "e9", properties: [], nested: [block("e10", "text", [], { text: "Mighty [[Link]]" })] }] }] },
+    block("e11", "image", ["image"]),
+  ] };
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify({ ...fsData, layouts: [layout], default: "ed1" }) }, notes: { "Creatures/Wolf.md": note("Wolf", 13), "Creatures/Bat.md": "---\nstatblock: inline\n---\n```statblock\nname: Bat\n```\n" } });
+  await page.addStyleTag({ content: ".layout-editor { height: 640px; } :root { --size-4-8: 32px; --size-4-12: 48px; --interactive-accent: #7b6cd9; --text-on-accent: white; }" });
+  await draw(page, "name: Wolf\nac: 13\n"); // a note that's open meanwhile
+  const openEditor = () => page.evaluate(async () => { window.__app.setting = { close() {} }; window.__plugin.editLayout("ed1"); });
+  await openEditor();
+  await wait(page, 700);
+  const stage = page.locator(".layout-editor-statblock:not(.is-loading)");
+  const at = (id) => stage.locator(`[data-block="${id}"]`);
+  const order = () => page.evaluate(() => {
+    const walk = (el) => [...el.querySelectorAll("[data-block]")].filter((b) => b.parentElement.closest("[data-block]") === (el.dataset?.block ? el : null)).map((b) => { const inner = walk(b); return (b.dataset.block.startsWith("e") && b.dataset.block.length < 4 ? b.dataset.block : "new") + (inner ? `(${inner})` : ""); }).join(" ");
+    return walk(document.querySelector(".layout-editor-statblock:not(.is-loading)"));
+  });
+  const start0 = "e1 e2(e3(e4 e5) e6) e7 e8(e9(e10)) e11";
+  const settle = () => wait(page, 350);
+  const click = async (id, options) => { await at(id).click(options); };
+  const trail = () => page.locator(".layout-editor-trail").innerText().then((t) => t.replace(/\s+/g, " ").trim());
+
+  check("the editor shows the layout with the fullest creature", (await order()) === start0 && /Wolf/.test(await stage.innerText()) && (await page.getByLabel("Creature to show").inputValue()) === "Wolf", await order());
+  check("...what the creature lacks as faint samples, conditions as well", (await at("e6").getAttribute("class")).includes("is-sample") && /poison/.test(await at("e6").innerText()) && !(await at("e4").getAttribute("class")).includes("is-sample") && /Only if: monster.level > 20/.test(await at("e8").innerText()), await stage.innerText());
+  check("...and a name for what can't be drawn", /Image \(nothing to show\)/.test(await at("e11").innerText()));
+  await page.getByLabel("Show all fields").click();
+  await settle();
+  check("samples can be switched off", !(await at("e6").isVisible()) && (await at("e4").isVisible()));
+  await page.getByLabel("Show all fields").click();
+  await settle();
+
+  await click("e4");
+  check("a click picks an element, and says where it is", (await trail()) === "Statblock › Defences › Row › Armor" && (await page.locator(".is-selected").getAttribute("data-block")) === "e4", await trail());
+  if (process.env.SHOT) await page.locator(".layout-editor").screenshot({ path: process.env.SHOT });
+  await page.locator(".layout-editor-crumb", { hasText: "Defences" }).click();
+  check("...and the trail picks the group around it", (await page.locator(".is-selected").getAttribute("data-block")) === "e2");
+  await click("e10");
+  check("links in it do nothing here", (await page.evaluate(() => window.__opened)) === undefined && (await trail()) === "Statblock › Only if › Group › Mighty [[Link]]", await trail());
+
+  // Buttons, undo and redo
+  await click("e6");
+  await page.getByLabel("Move into the group next to it").click();
+  await settle();
+  check("buttons move it", (await order()) === "e1 e2(e3(e4 e5 e6)) e7 e8(e9(e10)) e11", await order());
+  await page.getByLabel("Move out of its group").click();
+  await page.getByLabel("Move out of its group").click();
+  await settle();
+  check("...step by step", (await order()) === "e1 e2(e3(e4 e5)) e6 e7 e8(e9(e10)) e11", await order());
+  await page.locator(".layout-editor-stage").press("Control+z");
+  await page.getByLabel("Undo").click();
+  await page.locator(".layout-editor-stage").press("Control+z");
+  await settle();
+  check("undo goes back all the way", (await order()) === start0 && (await page.getByLabel("Undo").isDisabled()), await order());
+  await page.locator(".layout-editor-stage").press("Control+Shift+z");
+  await settle();
+  check("redo", (await order()) === "e1 e2(e3(e4 e5 e6)) e7 e8(e9(e10)) e11", await order());
+  await page.getByLabel("Undo").click();
+  await settle();
+
+  // Dragging
+  const drag = async (from, to, dx, dy, drop = true) => {
+    if (from === "e2") { await click("e6"); await page.locator(".layout-editor-crumb", { hasText: "Defences" }).click(); }
+    else await click(from);
+    const a = await page.locator(".layout-editor-grip").boundingBox();
+    const b = await at(to).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width * dx, b.y + b.height * dy, { steps: 6 });
+    if (drop) { await page.mouse.up(); await settle(); }
+  };
+  await drag("e7", "e4", 0.2, 0.5, false);
+  const line = await page.locator(".layout-editor-line").innerText();
+  const still = await order();
+  if (process.env.SHOT) await page.locator(".layout-editor").screenshot({ path: process.env.SHOT.replace(".png", "-drag.png") });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await settle();
+  check("dragging shows where it will land and moves nothing yet", line === "in Row" && still === start0, [line, still]);
+  check("...and Escape lets go without a change", (await order()) === start0 && (await page.getByLabel("Undo").isDisabled()), await order());
+  await drag("e7", "e4", 0.2, 0.5);
+  check("dropping beside an element in a row", (await order()) === "e1 e2(e3(e7 e4 e5) e6) e8(e9(e10)) e11", await order());
+  await drag("e7", "e1", 0.5, 0.1);
+  check("...and back out, to the top", (await order()) === "e7 e1 e2(e3(e4 e5) e6) e8(e9(e10)) e11", await order());
+  await drag("e2", "e10", 0.5, 0.8);
+  check("...a whole group into a condition", (await order()) === "e7 e1 e8(e9(e10 e2(e3(e4 e5) e6))) e11", await order());
+  for (let i = 0; i < 3; i++) await page.locator(".layout-editor-stage").press("Control+z");
+  await settle();
+  check("...all undone", (await order()) === start0, await order());
+
+  // Adding, changing, removing
+  await click("e7");
+  await page.getByLabel("Add before").click();
+  await page.locator(".layout-editor-adder input").fill("lair");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-add.png") });
+  await page.keyboard.press("Enter");
+  await settle();
+  check("adding a field puts it there, with a sample", (await order()) === "e1 e2(e3(e4 e5) e6) new e7 e8(e9(e10)) e11" && /Lair actions/.test(await page.locator(".is-selected").innerText()), [await order(), await page.locator(".is-selected").innerText()]);
+  const heading = page.locator(".layout-editor-panel .setting-item").filter({ hasText: "Heading" }).locator("input");
+  await heading.fill("");
+  await heading.pressSequentially("Battlefield");
+  await settle();
+  check("typing in the panel shows at once and keeps the box", /Battlefield/.test(await page.locator(".is-selected").innerText()) && (await heading.evaluate((e) => e === document.activeElement)));
+  await page.getByLabel("Undo").click();
+  await settle();
+  check("...undone in one go", /Lair actions/.test(await page.locator(".is-selected").innerText()), await page.locator(".is-selected").innerText());
+  for (const [what, name] of [["divider", "Divider"], ["row", "Row"], ["pet mood", "Pet mood"]]) {
+    await page.getByLabel("Add after").click();
+    await page.locator(".layout-editor-adder input").fill(what);
+    await page.locator(".layout-editor-choice").first().click();
+    await settle();
+    check(`adding: ${name}`, (await trail()) === `Statblock › ${name}`, await trail());
+  }
+  await click("e11");
+  await page.locator(".layout-editor-stage").press("Delete");
+  await settle();
+  check("Delete removes the element", (await at("e11").count()) === 0);
+
+  // Saving
+  const stored = async () => (await ours(page)).statblocks.layouts[0];
+  const noteText = () => page.evaluate(() => document.querySelector("#out").innerText);
+  check("nothing is stored before Save", (await stored()).blocks.length === 5 && /Not saved/.test(await page.locator(".layout-editor-bar").innerText()));
+  await click("e4");
+  await page.locator(".layout-editor-panel .setting-item").filter({ hasText: "Label" }).locator("input").fill("Shield");
+  await settle();
+  const before = await noteText();
+  await page.evaluate(() => { window.FantasyStatblocks; const l = window.__plugin.settings.statblocks.layouts[0]; l.cssProperties.primaryColor = "#abcdef"; }); // changed in the older editor meanwhile
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await wait(page, 700);
+  const saved = await stored();
+  check("Save stores the blocks and keeps the colours", saved.blocks.length === 8 && JSON.stringify(saved.blocks).includes("Shield") && saved.cssProperties.primaryColor === "#abcdef", saved);
+  check("...backs up what was there", (await page.evaluate(() => [...window.__app.disk].some(([k, v]) => k.startsWith("Statblock Backups/") && v.includes('"e11"')))));
+  check("...and statblocks on screen follow", /Armor/.test(before) && /Shield/.test(await noteText()), await noteText());
+  check("...with nothing left to save", !/Not saved/.test(await page.locator(".layout-editor-bar").innerText()));
+
+  await page.getByLabel("Undo").click();
+  check("...and undo still works after it", (await page.getByRole("button", { name: "Save", exact: true }).isEnabled()) && /Armor/.test(await trail()), await trail());
+  await page.getByLabel("Redo").click();
+  await settle();
+  check("...as does redo", !(await page.getByRole("button", { name: "Save", exact: true }).isEnabled()));
+
+  // Real columns, and closing with changes
+  await page.getByLabel("Preview real columns").click();
+  await settle();
+  check("the preview is the statblock as notes show it", (await stage.locator("[data-block]").count()) === 0 && /Shield/.test(await stage.innerText()));
+  await page.getByLabel("Preview real columns").click();
+  await settle();
+  await click("e7");
+  await page.locator(".layout-editor-stage").press("Alt+ArrowUp");
+  await settle();
+  const unsaved = await order();
+  await page.evaluate(async () => { const leaf = window.__app.leaves.at(-1); await leaf.view.onClose(); leaf.view.unload(); leaf.view.containerEl.remove(); leaf.detach(); });
+  await openEditor();
+  await wait(page, 700);
+  check("closing with changes keeps them for next time", (await order()) === unsaved && (await page.evaluate(() => window.__notices.some((n) => /aren't saved/.test(n)))), [await order(), unsaved]);
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ the Bestiary view in Bases
 async function bases() {
   const creature = (name, fields, environment = "") => `---\nstatblock: inline\nenvironment: ${environment}\n---\n\`\`\`statblock\nname: ${name}\nac: 12\n${fields}\n\`\`\`\n`;
@@ -523,7 +688,7 @@ async function writing() {
   check("defaults can be changed in settings", (await pick([...top, "act"], "actions")).lines[5] === "  - name: Multiattack" && (await ours(page)).statblocks.fieldDefaults.actions.includes("Multiattack"));
   await page.evaluate(() => document.querySelector(".modal-container").remove());
 
-  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^Own$/ }) }).getByLabel("Edit").click();
+  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^Own$/ }) }).getByLabel("Colours and other options").click();
   await wait(page, 300);
   await page.locator(".statblock-creator-container").filter({ hasText: /^\s*Abilities/ }).last().locator('[aria-label="Edit Block"]').evaluate((b) => b.click());
   await wait(page, 300);
@@ -533,7 +698,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks(), writing(), bases()]);
+await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

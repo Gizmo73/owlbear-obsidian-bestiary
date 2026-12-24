@@ -87,6 +87,7 @@ export class Plugin {
     return document.body.createDiv({ cls: "status-bar-item" });
   }
   addSettingTab() {}
+  registerView() {}
   addCommand(c: Record<string, unknown>) {
     this.commands.push(c);
   }
@@ -133,3 +134,4 @@ export const Keymap = { isModEvent: () => false };
 export class BasesView {}
 export class NullValue {}
 export const setIcon = () => {};
+export class ItemView {}

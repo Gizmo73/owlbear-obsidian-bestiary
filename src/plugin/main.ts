@@ -13,6 +13,7 @@ import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
 import { addLayoutBack, convertAbilityTables, layoutState, repairLayoutIds } from "../shared/layouts";
 import { registerBestiaryView } from "./bestiary-view";
 import { registerEncounters } from "./encounters";
+import { openLayoutEditor, registerLayoutEditor } from "./layout-editor";
 import {
   DEFAULT_PORT,
   EXTENSION_ORIGINS,
@@ -149,6 +150,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     await this.startStatblocks();
     registerEncounters(this);
     registerBestiaryView(this);
+    registerLayoutEditor(this);
 
     window.OwlbearBridge = { addToOwlbear: (creature) => this.addToOwlbear(creature) };
     this.register(() => delete window.OwlbearBridge);
@@ -207,6 +209,11 @@ export default class OwlbearBestiaryBridge extends Plugin {
 
   loadStatblockData(): StatblockData | null {
     return this.settings.statblocks;
+  }
+
+  /** For the statblock settings. */
+  editLayout(id: string) {
+    void openLayoutEditor(this, id);
   }
 
   async saveStatblockData(data: StatblockData) {

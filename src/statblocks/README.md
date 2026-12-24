@@ -23,4 +23,7 @@ bridge uses. Main differences from the original:
   (`shared/fields.ts`), which can be changed in settings.
 - "Ability Table" block: modifiers and saves, with its own colours and sizes. Scripts that drew one are
   converted when the plugin loads.
+- The layout editor is new (`src/plugin/layout-editor.ts`, through `editing.ts`). With `editing` set, the
+  renderer draws each block as one element with its ID. The original editor is still there for the rest.
+- Statblocks on screen are drawn again when their layout is saved.
 - Empty spell levels and traits without a name or text aren't shown.

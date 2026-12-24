@@ -4,6 +4,7 @@ import {
     Modal,
     normalizePath,
     Notice,
+    Platform,
     PluginSettingTab,
     setIcon,
     Setting,
@@ -12,6 +13,7 @@ import {
 
 import type StatBlockPlugin from "src/main";
 import LayoutEditor from "./layout/LayoutEditor.svelte";
+import { layoutChanged } from "src/editing";
 
 import fastCopy from "fast-copy";
 
@@ -630,6 +632,15 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 .addExtraButton((b) => {
                     b.setIcon("pencil")
                         .setTooltip("Edit")
+                        .setDisabled(Platform.isMobile)
+                        .onClick(() => {
+                            this.plugin.app.setting.close();
+                            this.plugin.host.editLayout(layout.id);
+                        });
+                })
+                .addExtraButton((b) => {
+                    b.setIcon("palette")
+                        .setTooltip("Colours and other options")
                         .onClick(() => {
                             const modal = new CreateStatblockModal(
                                 this.plugin,
@@ -647,6 +658,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
                                     layout.id,
                                     modal.layout
                                 );
+                                layoutChanged(this.plugin, layout.id);
                                 this.generateLayouts(outerContainer);
                             };
                             modal.open();
@@ -722,6 +734,15 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 .addExtraButton((b) => {
                     b.setIcon("pencil")
                         .setTooltip("Edit")
+                        .setDisabled(Platform.isMobile)
+                        .onClick(() => {
+                            this.plugin.app.setting.close();
+                            this.plugin.host.editLayout(layout.id);
+                        });
+                })
+                .addExtraButton((b) => {
+                    b.setIcon("palette")
+                        .setTooltip("Colours and other options")
                         .onClick(() => {
                             const modal = new CreateStatblockModal(
                                 this.plugin,
@@ -750,6 +771,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
                                     layout.id,
                                     modal.layout
                                 );
+                                layoutChanged(this.plugin, layout.id);
                                 this.generateLayouts(outerContainer);
                             };
                             modal.open();

@@ -12,6 +12,7 @@
     "esModuleInterop": true,
     "paths": {
       "#statblocks": ["./src/plugin/types/statblocks.d.ts"],
+      "#statblocks/editing": ["./src/plugin/types/statblock-editing.d.ts"],
       "#statblocks/settings": ["./src/plugin/types/statblock-settings.d.ts"]
     }
   },

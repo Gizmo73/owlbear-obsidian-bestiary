@@ -154,6 +154,11 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
 - **Field suggestions:** type a field's name in a `statblock` block to add it with its default text, such as
   the full spell list with save DC and attack bonus worked out from CR and stats. Change the defaults in
   Settings → *Statblocks* → *Field Defaults*. Spell levels you leave empty aren't shown.
+- **Layout editor** (desktop): the pencil beside a layout in the settings opens it as a statblock you edit
+  directly. Click an element to select it, drag it or use the buttons to move it, and press + to add a field,
+  heading, row or divider. Nothing changes in your notes until you press Save, which backs up the layout
+  first; there's undo and redo. *Show all fields* fills in what the creature doesn't have with faint samples.
+  Colours, fonts and dice rules are under the palette button.
 - **Ability table:** a layout block with modifiers and saves; colours, text sizes and spacing are in its
   settings.
 

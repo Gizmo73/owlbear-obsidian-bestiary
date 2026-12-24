@@ -56,7 +56,7 @@ export const pluginBuild = {
   target: "es2020",
   external,
   // ...but the WebSocket server needs the real ws, not its "doesn't work in the browser" stub.
-  alias: { "#statblocks/settings": join(statblocks, "settings", "settings.ts"), "#statblocks": join(statblocks, "main.ts"), ws: join(wsDir, "wrapper.mjs") },
+  alias: { "#statblocks/settings": join(statblocks, "settings", "settings.ts"), "#statblocks/editing": join(statblocks, "editing.ts"), "#statblocks": join(statblocks, "main.ts"), ws: join(wsDir, "wrapper.mjs") },
   banner: {
     js: `/*!\nOwlbear Bestiary Bridge. Source: https://github.com/Gizmo73/owlbear-obsidian-bestiary\n\nIncludes Fantasy Statblocks (https://github.com/javalent/fantasy-statblocks):\n\n${license}\n*/`,
   },

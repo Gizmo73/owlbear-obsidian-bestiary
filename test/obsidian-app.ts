@@ -141,10 +141,12 @@ export class App {
     openLinkText: (...a: Any[]) => { (w.__opened ??= []).push(a); },
     getLeavesOfType: (t: string) => this.leaves.filter((l) => l.type === t),
     revealLeaf: async () => {},
+    getLeaf: () => w.__app.workspace.getRightLeaf(),
     getRightLeaf: () => {
       const leaf: Any = {
         parent: { children: [] },
-        setViewState: async ({ type }: Any) => { leaf.type = type; leaf.view = this.views.get(type)(leaf); document.body.append(leaf.view.containerEl); },
+        getViewState: () => ({ type: leaf.type, state: leaf.view?.getState?.() ?? {} }),
+        setViewState: async ({ type, state }: Any) => { leaf.type = type; leaf.view = this.views.get(type)(leaf); document.body.append(leaf.view.containerEl); if (state) { leaf.view.load(); await leaf.view.onOpen(); await leaf.view.setState(state, {}); } },
         detach: () => { leaf.detached = true; this.leaves = this.leaves.filter((l) => l !== leaf); },
       };
       this.leaves.push(leaf);
@@ -196,6 +198,8 @@ export class ItemView extends Component {
   contentEl: Any;
   app: App;
   constructor(public leaf: Any) { super(); this.app = w.__app; this.containerEl.createDiv(); this.contentEl = this.containerEl.createDiv("view-content"); }
+  async setState() {}
+  registerDomEvent() {}
 }
 export class Modal {
   modalEl = make("div", "modal");

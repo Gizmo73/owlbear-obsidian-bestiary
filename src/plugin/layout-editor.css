@@ -1,0 +1,268 @@
+.layout-editor.view-content {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.layout-editor .is-hidden {
+  display: none;
+}
+.layout-editor-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.layout-editor-bar,
+.layout-editor-trail,
+.layout-editor-buttons,
+.layout-editor-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+.layout-editor-bar {
+  padding: var(--size-4-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.layout-editor-bar .dropdown {
+  max-width: 14em;
+}
+.layout-editor-toggle {
+  gap: var(--size-4-1);
+  font-size: var(--font-ui-small);
+}
+.layout-editor-gap {
+  flex: 1;
+}
+.layout-editor-unsaved {
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+}
+.layout-editor button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.layout-editor-trail {
+  gap: var(--size-4-1);
+  padding: var(--size-4-1) var(--size-4-3);
+  color: var(--text-faint);
+  min-height: 2em;
+}
+.layout-editor button.layout-editor-crumb {
+  all: unset;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.layout-editor button.layout-editor-crumb.is-current {
+  color: var(--text-normal);
+}
+.layout-editor button.layout-editor-crumb:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+}
+.layout-editor-stage {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  padding: var(--size-4-8) var(--size-4-12);
+  outline: none;
+}
+.layout-editor-canvas {
+  position: relative;
+}
+.layout-editor-statblock.is-loading {
+  position: absolute;
+  inset: 0 0 auto 0;
+  visibility: hidden;
+}
+
+/* The blocks */
+.layout-editor-canvas.is-editing .statblock-content {
+  cursor: default;
+}
+.layout-editor-canvas.is-editing .statblock-edit-block :is(a, button) {
+  cursor: default;
+}
+.statblock-edit-block {
+  position: relative;
+  border-radius: 2px;
+}
+/* Rows share their width as they do without the element around each part. */
+.statblock-inline-item > .statblock-edit-block {
+  min-width: 1em;
+}
+.statblock-edit-block.is-hovered {
+  outline: 1px dashed var(--interactive-accent);
+  outline-offset: 1px;
+}
+.statblock-edit-block.is-selected {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+  cursor: grab;
+}
+.statblock-edit-block.is-dragged {
+  opacity: 0.35;
+}
+.statblock-edit-block.is-sample {
+  opacity: 0.5;
+}
+.statblock-edit-empty,
+.statblock-edit-tag {
+  color: var(--text-muted);
+  background-color: var(--background-secondary);
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+  border-radius: var(--radius-s);
+  padding: 0 var(--size-4-1);
+}
+.statblock-edit-tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statblock-edit-empty {
+  border: 1px dashed var(--background-modifier-border-hover);
+}
+.statblock-edit-branch {
+  border-left: 2px solid var(--background-modifier-border-hover);
+  padding-left: var(--size-4-1);
+}
+.hides-empty .statblock-edit-block.is-empty:not(.is-selected) {
+  display: none;
+}
+.layout-editor-stage.is-dragging,
+.layout-editor-stage.is-dragging * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* Over the statblock */
+.layout-editor-tools {
+  position: absolute;
+  pointer-events: none;
+}
+.is-dragging .layout-editor-tools {
+  visibility: hidden;
+}
+.layout-editor-tools > * {
+  position: absolute;
+  pointer-events: auto;
+}
+.layout-editor-grip {
+  left: -26px;
+  top: 0;
+  padding: 2px;
+  cursor: grab;
+  color: var(--text-on-accent);
+  background-color: var(--interactive-accent);
+  border-radius: var(--radius-s);
+  display: flex;
+  touch-action: none;
+}
+/* Beside the element rather than on it, so it stays readable. */
+.layout-editor button.layout-editor-add {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 50%;
+  color: var(--text-on-accent);
+  background-color: var(--interactive-accent);
+  right: -28px;
+}
+.layout-editor-add.is-before {
+  top: -10px;
+}
+.layout-editor-add.is-after {
+  bottom: -10px;
+}
+.layout-editor button.layout-editor-add.is-last {
+  right: calc(50% - 10px);
+  bottom: -26px;
+}
+.layout-editor button.layout-editor-add.is-inside {
+  right: 4px;
+  top: calc(50% - 10px);
+}
+.is-sideways .layout-editor-add:is(.is-before, .is-after) {
+  top: -26px;
+  bottom: auto;
+}
+.layout-editor .is-sideways button.layout-editor-add.is-before {
+  left: -10px;
+  right: auto;
+}
+.layout-editor .is-sideways button.layout-editor-add.is-after {
+  right: -10px;
+}
+.is-sideways .layout-editor-grip {
+  left: calc(50% - 11px);
+  top: -27px;
+}
+.layout-editor-line {
+  position: absolute;
+  z-index: 1;
+  background-color: var(--interactive-accent);
+  pointer-events: none;
+}
+.layout-editor-line span {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 2px);
+  padding: 0 var(--size-4-1);
+  white-space: nowrap;
+  color: var(--text-on-accent);
+  background-color: var(--interactive-accent);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+}
+
+.layout-editor-panel {
+  width: 300px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: var(--size-4-3);
+  border-left: 1px solid var(--background-modifier-border);
+}
+.layout-editor-panel h4 {
+  margin: 0;
+}
+.layout-editor-kind {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.layout-editor-buttons {
+  margin: var(--size-4-2) 0;
+}
+.layout-editor-panel .setting-item:has(input[type="text"], textarea) {
+  display: block;
+}
+.layout-editor-panel :is(input[type="text"], textarea) {
+  width: 100%;
+  margin-top: var(--size-4-1);
+}
+
+.layout-editor-adder input[type="search"] {
+  width: 100%;
+}
+.layout-editor-adder h6 {
+  margin: var(--size-4-3) 0 var(--size-4-1);
+  color: var(--text-muted);
+}
+.layout-editor-adder button.layout-editor-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  margin-bottom: 2px;
+  text-align: left;
+  background: none;
+  box-shadow: none;
+}
+.layout-editor-adder button.layout-editor-choice:is(:hover, :focus-visible) {
+  background-color: var(--background-modifier-hover);
+}
+.layout-editor-adder small {
+  color: var(--text-muted);
+}
