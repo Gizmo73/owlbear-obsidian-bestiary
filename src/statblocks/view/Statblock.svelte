@@ -185,14 +185,11 @@
                     {#key columns}
                         <ColumnContainer
                             {columns}
-                            {maxColumns}
                             {statblock}
                             {ready}
                             {classes}
                             {layout}
                             {plugin}
-                            on:save
-                            on:export
                         />
                     {/key}
                     <Bar />

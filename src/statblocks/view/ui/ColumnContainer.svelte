@@ -10,10 +10,10 @@
     import Abilities from "./Abilities.svelte";
     import { isBlank } from "../../../shared/creature";
     import Text from "./Text.svelte";
-    import { createEventDispatcher, getAllContexts, getContext } from "svelte";
+    import { getAllContexts, getContext } from "svelte";
     import Image from "./Image.svelte";
     import type { Layout, StatblockItem } from "src/layouts/layout.types";
-    import { /* linkifySpells, */ slugify, stringify } from "src/util/util";
+    import { slugify, stringify } from "src/util/util";
     import Collapse from "./Collapse.svelte";
     import JavaScript from "./JavaScript.svelte";
     import Content from "./Content.svelte";
@@ -26,17 +26,11 @@
     import type { EditingOptions } from "src/editing";
     import { shownCondition } from "../script";
 
-    const dispatch = createEventDispatcher();
-
     export let statblock: StatblockItem[];
     export let ready: boolean;
     export let classes: string[];
     export let layout: Layout;
     export let columns: number;
-    export const maxColumns: number = columns;
-    export const detached = false;
-    export const targets: HTMLElement[] = [];
-
     export let plugin: StatBlockPlugin;
 
     const monsterStore = getContext<Writable<Monster>>("monster");
@@ -45,6 +39,19 @@
     const ensureColon = (header: string) => {
         if (/[^a-zA-Z0-9]$/.test(header)) return header;
         return `${header}:`;
+    };
+    const targets: HTMLElement[] = [];
+
+    /** These draw one field, and are all made the same way. */
+    const FIELDS: Partial<Record<StatblockItem["type"], any>> = {
+        abilities: Abilities,
+        heading: Heading,
+        image: Image,
+        property: PropertyLine,
+        saves: Saves,
+        subheading: Subheading,
+        table: Table,
+        text: Text
     };
     type Spell = { level?: string; spells: string };
     type SpellBlock = { header: string; spells: Array<Spell> };
@@ -64,24 +71,12 @@
         if (!("properties" in item)) return true;
         if (!item.properties.length) return true;
         return item.properties.some((prop) => {
-            if (prop in monster) {
-                if (
-                    Array.isArray(monster[prop]) &&
-                    !isBlank(monster[prop])
-                ) {
-                    return true;
-                }
-                if (
-                    typeof monster[prop] === "string" &&
-                    (monster[prop] as string).length
-                ) {
-                    return true;
-                }
-                if (typeof monster[prop] === "number") {
-                    return true;
-                }
-            }
-            return false;
+            const value = monster[prop];
+            return (
+                typeof value === "number" ||
+                (typeof value === "string" && value.length > 0) ||
+                (Array.isArray(value) && !isBlank(value))
+            );
         });
     };
 
@@ -91,17 +86,42 @@
         item: StatblockItem,
         params: ContainerAndClasses = {}
     ) => {
-        return params.container
-            ? params.container.createDiv(
-                  `statblock-item-container ${slugify(item.type)}-container ${(
-                      params.classes ?? []
-                  ).join(" ")}`
-              )
-            : createDiv(
-                  `statblock-item-container ${slugify(item.type)}-container ${(
-                      params.classes ?? []
-                  ).join(" ")}`
-              );
+        const cls = `statblock-item-container ${slugify(item.type)}-container ${(
+            params.classes ?? []
+        ).join(" ")}`;
+        return params.container ? params.container.createDiv(cls) : createDiv(cls);
+    };
+    const addSectionHeading = (item: StatblockItem, target: HTMLElement) =>
+        new SectionHeading({ target, props: { monster, item }, context });
+
+    /** Text ending in a colon, or without one, is a header; a level with spells goes under it. */
+    const readSpells = (list: unknown[]): SpellBlock[] => {
+        const blocks: SpellBlock[] = [];
+        const link = (spells: string) =>
+            Linkifier.linkifySpells(spells, context.get("context") as string);
+        for (const entry of list) {
+            if (
+                typeof entry === "string" &&
+                (entry.endsWith(":") || !entry.includes(":"))
+            ) {
+                blocks.push({ header: ensureColon(entry), spells: [] });
+                continue;
+            }
+            // A spell level without spells isn't shown.
+            if (isBlank(entry)) continue;
+            if (!blocks.length) {
+                blocks.push({
+                    header: `${monster.name} knows the following spells:`,
+                    spells: []
+                });
+            }
+            const [level, spells] =
+                typeof entry === "object"
+                    ? Object.entries(entry)[0]
+                    : [undefined, entry];
+            blocks.at(-1).spells.push({ level, spells: link(stringify(spells)) });
+        }
+        return blocks;
     };
 
     /**
@@ -182,18 +202,11 @@
         const target = createDivForStatblockItem(item, { container, classes });
         context.set("item", item);
         targets.push(target);
+        const Field = FIELDS[item.type];
+        if (Field) new Field({ target, props: { monster, item }, context });
         switch (item.type) {
             case "group": {
-                if (item.heading) {
-                    new SectionHeading({
-                        target,
-                        props: {
-                            monster,
-                            item
-                        },
-                        context
-                    });
-                }
+                if (item.heading) addSectionHeading(item, target);
                 for (const nested of item.nested ?? []) {
                     const element = getElementForStatblockItem(nested, {
                         container: target,
@@ -241,19 +254,6 @@
 
                 break;
             }
-            case "heading": {
-                const heading = new Heading({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    },
-                    context
-                });
-                heading.$on("save", (e) => dispatch("save", e.detail));
-                heading.$on("export", (e) => dispatch("export", e.detail));
-                break;
-            }
             case "ifelse": {
                 const shown = shownCondition(item, monster, plugin, (e) =>
                     console.error(e)
@@ -267,16 +267,7 @@
                 break;
             }
             case "inline": {
-                if (item.heading) {
-                    new SectionHeading({
-                        target,
-                        props: {
-                            monster,
-                            item
-                        },
-                        context
-                    });
-                }
+                if (item.heading) addSectionHeading(item, target);
                 const inline = createDivForStatblockItem(item, {
                     container: target,
                     classes: [
@@ -296,17 +287,6 @@
                     });
                 }
                 targets.push(inline);
-                break;
-            }
-            case "image": {
-                new Image({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    },
-                    context
-                });
                 break;
             }
             case "layout": {
@@ -331,261 +311,88 @@
                 }
                 break;
             }
-            case "property": {
-                new PropertyLine({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    },
-                    context
-                });
-                break;
-            }
-            case "saves": {
-                new Saves({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    },
-                    context
-                });
-                break;
-            }
             case "spells": {
-                const blocks: (Spell | string)[] = monster[
-                    item.properties[0]
-                ] as Spell[];
-
-                if (!Array.isArray(blocks) || !blocks.length) return [];
-                let spellBlocks: Array<SpellBlock> = blocks.reduce<
-                    SpellBlock[]
-                >((acc, current) => {
-                    if (
-                        typeof current === "string" &&
-                        (current.charAt(current.length - 1) == ":" ||
-                            !current.includes(":"))
-                    ) {
-                        const newBlock: SpellBlock = {
-                            header: ensureColon(current),
-                            spells: []
-                        };
-                        acc.push(newBlock);
-                        return acc;
-                    }
-                    const lastBlock: SpellBlock = acc[acc.length - 1];
-                    let spell: Spell;
-                    if (typeof current == "string") {
-                        spell = {
-                            spells: Linkifier.linkifySpells(
-                                current,
-                                context.get("context") as string
-                            )
-                        };
-                    } else {
-                        // A spell level without spells isn't shown.
-                        if (isBlank(current)) return acc;
-                        try {
-                            spell = {
-                                level: Object.keys(current).shift(),
-                                spells: Linkifier.linkifySpells(
-                                    stringify(Object.values(current).shift()!),
-                                    context.get("context") as string
-                                )
-                            };
-                        } catch (e) {
-                            return acc;
-                        }
-                    }
-                    if (lastBlock) {
-                        lastBlock.spells.push(spell);
-                    } else {
-                        const missingHeaderBlock: SpellBlock = {
-                            header: `${monster.name} knows the following spells:`,
-                            spells: [spell]
-                        };
-                        acc.push(missingHeaderBlock);
-                    }
-                    return acc;
-                }, []);
-
-                for (
-                    let blockIndex = 0;
-                    blockIndex < spellBlocks.length;
-                    blockIndex++
-                ) {
-                    const block = spellBlocks[blockIndex];
-                    if (block.header?.length) {
-                        const component = new Traits({
-                            target: createDiv(),
-                            props: {
-                                name:
-                                    blockIndex == 0
-                                        ? (item.heading ?? "Spellcasting")
-                                        : "",
-                                property: item.properties[0],
-                                desc: block.header,
-                                item,
-                                monster,
-                                trait: monster[item.properties[0]] as Trait
-                            }
+                const field = item.properties[0];
+                if (!Array.isArray(monster[field])) return [];
+                const draw = (Part: any, props: object) => {
+                    const holder = createDiv();
+                    new Part({ target: holder, props });
+                    targets.push(holder.firstElementChild as HTMLElement);
+                };
+                for (const [i, block] of readSpells(monster[field]).entries()) {
+                    draw(Traits, {
+                        name: i === 0 ? (item.heading ?? "Spellcasting") : "",
+                        property: field,
+                        desc: block.header,
+                        item,
+                        monster,
+                        trait: monster[field]
+                    });
+                    for (const [i, spell] of block.spells.entries()) {
+                        draw(SpellItem, {
+                            spell,
+                            first: i === 0,
+                            last: i === block.spells.length - 1
                         });
-                        targets.push(
-                            component.$$.root
-                                .firstElementChild as HTMLDivElement
-                        );
-                    }
-                    for (let i = 0; i < block.spells.length; i++) {
-                        const spell = block.spells[i];
-                        const component = new SpellItem({
-                            target: createDiv(),
-                            props: {
-                                spell,
-                                first: i === 0,
-                                last: i === block.spells.length - 1
-                            }
-                        });
-                        targets.push(
-                            component.$$.root
-                                .firstElementChild as HTMLUListElement
-                        );
                     }
                 }
                 break;
             }
-            case "subheading": {
-                new Subheading({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    },
-                    context
-                });
-                break;
-            }
-            case "table": {
-                new Table({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    },
-                    context
-                });
-                break;
-            }
-            case "abilities": {
-                new Abilities({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    }
-                });
-                break;
-            }
-            case "text": {
-                new Text({
-                    target,
-                    props: {
-                        monster,
-                        item
-                    }
-                });
-                break;
-            }
             case "traits": {
-                const all = monster[item.properties[0]] as Trait[];
+                const field = item.properties[0];
+                if (!Array.isArray(monster[field])) return [];
                 // Without the ones still to be filled in.
-                const blocks = Array.isArray(all)
-                    ? all.filter((t) => !isBlank(t))
-                    : [];
-                if (!blocks.length) return [];
+                const [first, ...rest] = (monster[field] as Trait[]).filter(
+                    (t) => !isBlank(t)
+                );
+                if (!first) return [];
 
+                const draw = (
+                    trait: Trait,
+                    property: string,
+                    parent: HTMLElement | Window
+                ) => {
+                    const target = parent.createDiv(
+                        "statblock-item-container statblock-trait-prop"
+                    );
+                    new Traits({
+                        target,
+                        props: {
+                            name: trait.name,
+                            desc: trait.desc,
+                            property,
+                            item,
+                            monster,
+                            trait
+                        },
+                        context
+                    });
+                    return target;
+                };
                 const firstElement = createDivForStatblockItem(item, {
                     container: target
                 });
                 targets.push(firstElement);
                 if (item.heading) {
-                    new SectionHeading({
-                        target: firstElement.createDiv(
-                            "statblock-section-heading"
-                        ),
-                        props: {
-                            monster,
-                            item
-                        },
-                        context
-                    });
-                }
-                if (item.subheadingText && item.subheadingText.length) {
-                    const prop = firstElement.createDiv(
-                        `statblock-item-container statblock-trait-prop`
+                    addSectionHeading(
+                        item,
+                        firstElement.createDiv("statblock-section-heading")
                     );
-                    new Traits({
-                        target: prop,
-                        props: {
-                            name: "",
-                            desc: item.subheadingText.replace(
-                                /\{\{monster\}\}/g,
-                                monster.name
-                            ),
-                            property: "trait-subheading",
-                            item,
-                            monster,
-                            trait: monster[item.properties[0]] as Trait
-                        },
-                        context
-                    });
-                    targets.push(prop);
                 }
-                try {
-                    if (blocks.length > 0) {
-                        new Traits({
-                            target: firstElement.createDiv(
-                                `statblock-item-container statblock-trait-prop`
-                            ),
-                            props: {
-                                name: blocks[0].name,
-                                desc: blocks[0].desc,
-                                property: item.properties[0],
-                                item,
-                                monster,
-                                trait: blocks[0]
-                            },
-                            context
-                        });
-                        for (let i = 1; i < blocks.length; i++) {
-                            const block = blocks[i];
-                            const prop = (
-                                container ? container : window
-                            ).createDiv(
-                                `statblock-item-container statblock-trait-prop`
-                            );
-                            new Traits({
-                                target: prop,
-                                props: {
-                                    name: block.name,
-                                    desc: block.desc,
-                                    property: item.properties[0],
-                                    item,
-                                    monster,
-                                    trait: block
-                                },
-                                context
-                            });
-                            targets.push(prop);
-                        }
-                    }
-                } catch (e) {
-                    console.error(e);
-                    return [];
+                if (item.subheadingText?.length) {
+                    const desc = item.subheadingText.replace(
+                        /\{\{monster\}\}/g,
+                        monster.name
+                    );
+                    targets.push(
+                        draw({ name: "", desc }, "trait-subheading", firstElement)
+                    );
                 }
+                draw(first, field, firstElement);
+                for (const trait of rest)
+                    targets.push(draw(trait, field, container ?? window));
                 break;
             }
-
         }
         if ("hasRule" in item && item.hasRule) {
             const rule = createDiv(
@@ -655,7 +462,7 @@
             }
 
             if (monster.forceColumns) {
-                split = columnEl.scrollHeight / maxColumns;
+                split = columnEl.scrollHeight / columns;
             } else if (monster.columns && monster.columns > 0) {
                 split = Math.max(
                     columnEl.scrollHeight / monster.columns,
@@ -685,6 +492,3 @@
 {#if HEIGHT_READY}
     <Content {heights} {targets} {columns} {columnWidth} {split} {classes} />
 {/if}
-
-<style>
-</style>

@@ -1,5 +1,5 @@
 import type { Monster } from "index";
-import { Modal, Notice, Platform } from "obsidian";
+import { Notice, Platform } from "obsidian";
 import type StatBlockPlugin from "src/main";
 
 import EditMonsterApp from "./EditMonster.svelte";
@@ -34,9 +34,9 @@ export class EditMonsterModal extends FantasyStatblockModal {
             this.close();
         });
     }
-    onClose() {}
+    // Not in onClose, which the settings set.
     close() {
-        if (this._instance) this._instance.$destroy();
+        this._instance?.$destroy();
         super.close();
     }
 }
@@ -45,7 +45,7 @@ export class ViewMonsterModal extends FantasyStatblockModal {
     constructor(plugin: StatBlockPlugin, private monster: Monster) {
         super(plugin);
     }
-    async display() {
+    onOpen() {
         if (!Platform.isMobile) {
             this.contentEl.style.maxWidth = "85vw";
         }
@@ -54,8 +54,5 @@ export class ViewMonsterModal extends FantasyStatblockModal {
             monster: this.monster,
             plugin: this.plugin
         });
-    }
-    onOpen() {
-        this.display();
     }
 }

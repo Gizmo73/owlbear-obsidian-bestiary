@@ -16,11 +16,9 @@
         <li class="spell-line">
             <span class="spell-level">
                 <TextContentHolder property={`${spell.level}:`} />
-                <!-- {spellItem.split(":").shift()}: -->
             </span>
             <span class="spells">
                 <TextContentHolder property={spell.spells} />
-                <!-- {spellItem.split(":").pop()} -->
             </span>
         </li>
     {/if}

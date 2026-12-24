@@ -28,20 +28,14 @@
             .setIcon("checkmark")
             .setTooltip("Save Changes")
             .onClick(() => {
-                if (useJson) {
-                    try {
-                        if (useJson) {
-                            monster = JSON.parse(textArea.value);
-                        } else {
-                            monster = parseYaml(textArea.value);
-                        }
-                    } catch (e) {
-                        console.error(e);
-                        new Notice(
-                            `There was an error saving the creaturen\n\n${e.message}`
-                        );
-                        return;
-                    }
+                try {
+                    monster = read();
+                } catch (e) {
+                    console.error(e);
+                    new Notice(
+                        `There was an error saving the creature:\n\n${e.message}`
+                    );
+                    return;
                 }
                 dispatch("save", monster);
             });
@@ -57,17 +51,17 @@
 
     function getMonsterText() {
         if (useJson) return JSON.stringify(monster, null, 2);
-        if (!monster || !Object.keys(monster ?? {})?.length) return "";
+        if (!Object.keys(monster ?? {}).length) return "";
         return stringifyYaml(monster).trim();
     }
 
+    const read = (): Partial<Monster> =>
+        (useJson ? JSON.parse(textArea.value) : parseYaml(textArea.value)) ??
+        {};
+    /** What was typed is kept when changing between YAML and JSON. */
     function setMonster() {
         try {
-            if (useJson) {
-                monster = JSON.parse(textArea.value);
-            } else {
-                monster = parseYaml(textArea.value);
-            }
+            monster = read();
         } catch (e) {
             console.error(e);
         }
@@ -75,7 +69,7 @@
 </script>
 
 <div class="edit-monster-modal">
-    <h2>Edit Monster</h2>
+    <h2>Edit creature</h2>
     <div class="top-level">
         <div class="json">
             <div
@@ -90,7 +84,7 @@
             />
         </div>
         {#key useJson}
-            <textarea bind:this={textArea} on:blur={() => setMonster()}
+            <textarea bind:this={textArea} on:blur={setMonster}
                 >{getMonsterText()}</textarea
             >
         {/key}

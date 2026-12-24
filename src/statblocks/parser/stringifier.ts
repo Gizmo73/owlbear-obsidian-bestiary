@@ -1,7 +1,3 @@
-import { stringify } from "src/util/util";
-
-type SplitLink = { text: string; isLink: boolean };
-
 export const WIKILINK = "STATBLOCK-WIKI-LINK";
 export const WIKILINK_REGEX = new RegExp(
     `<${WIKILINK}>([\\s\\S]+?)<${WIKILINK}>`
@@ -41,16 +37,6 @@ export class LinkStringifier {
                     LinkStringifier.replaceMarkdownLink(path, alias)
             );
     }
-    /**
-     * This can be used to transform a source coming from frontmatter, that could possibly
-     * have wikilinks defined as an array.
-     * @param source Source to transform.
-     * @returns {string} A transformed source, with links replaced.
-     */
-    static transformYamlSource(source: string) {
-        return LinkStringifier.transformSource(source);
-    }
-
     /**
      * Replaces any already transformed links back into their original link type.
      * @param source

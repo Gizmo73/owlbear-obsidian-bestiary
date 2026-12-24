@@ -1,4 +1,3 @@
-import type { API } from "src/api/api";
 import type { DefaultLayout, Layout } from "src/layouts/layout.types";
 
 export type ability =
@@ -8,17 +7,6 @@ export type ability =
     | "intelligence"
     | "wisdom"
     | "charisma";
-export type fage_ability =
-    | "accuracy"
-    | "communication"
-    | "constitution"
-    | "dexterity"
-    | "fighting"
-    | "intelligence"
-    | "perception"
-    | "strength"
-    | "willpower";
-
 export type AbilitySkill = { [key: string]: number }
 export type TraitAbilitySkill = Trait | AbilitySkill;
 
@@ -148,8 +136,6 @@ export interface StatblockData {
     default: string;
     useDice: boolean;
     renderDice: boolean;
-    export: boolean;
-    showAdvanced: boolean;
     version: {
         major: number;
         minor: number;
@@ -159,15 +145,5 @@ export interface StatblockData {
     autoParse: boolean;
     tryToRenderLinks: boolean;
     debug: boolean;
-    notifiedOfFantasy: boolean;
-    hideConditionHelp: boolean;
     alwaysImport: boolean;
-    defaultLayoutsIntegrated: boolean;
-    atomicWrite: boolean;
-}
-
-declare global {
-    interface Window {
-        FantasyStatblocks: API;
-    }
 }

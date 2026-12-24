@@ -5,13 +5,12 @@
 
     export let filter: Writable<string[]>;
     export let options: string[];
-    const _options = [...options, NONE];
     export let placeholder: string;
 </script>
 
 <div class="multiselect-container">
     <Multiselect
-        options={_options}
+        options={[...options, NONE]}
         bind:selected={$filter}
         outerDivClass="multiselect-dropdown"
         {placeholder}

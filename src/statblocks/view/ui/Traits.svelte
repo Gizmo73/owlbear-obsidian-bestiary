@@ -46,7 +46,8 @@
                     desc={nested.desc}
                     {property}
                     {item}
-                    {nested}
+                    trait={nested}
+                    {monster}
                 />
             {/each}
         </div>

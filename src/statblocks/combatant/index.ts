@@ -118,7 +118,7 @@ export class CreatureView extends ItemView {
     }
 
     getDisplayText(): string {
-        return "Combatant";
+        return "Creature";
     }
     getIcon(): string {
         return "skull";

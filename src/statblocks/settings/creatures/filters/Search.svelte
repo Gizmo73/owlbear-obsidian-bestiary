@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { SearchComponent, TextComponent, debounce } from "obsidian";
+    import { SearchComponent, debounce } from "obsidian";
     import type { Writable } from "svelte/store";
 
     export let filter: Writable<string>;

@@ -27,5 +27,3 @@
         <TextContentHolder render={item.markdown} {property} />
     </div>
 {/if}
-
-<style></style>

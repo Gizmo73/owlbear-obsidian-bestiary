@@ -7,14 +7,14 @@
     import { linear } from "svelte/easing";
     import { Bestiary } from "src/bestiary/bestiary";
     import { writable } from "svelte/store";
-    import { createEventDispatcher } from "svelte";
+    import { createEventDispatcher, onDestroy } from "svelte";
 
-    const sources = writable([...Bestiary.getIndex("source").keys()]);
+    const getSources = () => [...Bestiary.getIndex("source").keys()].sort();
+    const sources = writable(getSources());
 
     const dispatch = createEventDispatcher<{ remove: void }>();
-    Bestiary.onIndexUpdated(
-        "source",
-        () => ($sources = [...Bestiary.getIndex("source").keys()])
+    onDestroy(
+        Bestiary.onIndexUpdated("source", () => ($sources = getSources()))
     );
     let open = true;
 

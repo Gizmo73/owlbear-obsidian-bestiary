@@ -1,138 +1,44 @@
-import type {
-    StatblockItemMap,
-    StatblockItem
-} from "src/layouts/layout.types";
+import type { StatblockItemMap } from "src/layouts/layout.types";
 import { nanoid } from "src/util/util";
+
+type Unset<T extends keyof StatblockItemMap> = Omit<
+    StatblockItemMap[T],
+    "type" | "id" | "properties"
+> & { properties?: string[] };
+
+/** What a new block of each type starts with. */
+const NEW_BLOCKS: { [T in keyof StatblockItemMap]: () => Unset<T> } = {
+    group: () => ({ properties: [], nested: [] }),
+    inline: () => ({ properties: [], nested: [] }),
+    heading: () => ({ properties: [], size: 1 }),
+    subheading: () => ({ properties: [] }),
+    property: () => ({ properties: [] }),
+    saves: () => ({ properties: [] }),
+    traits: () => ({ properties: [] }),
+    spells: () => ({ properties: [] }),
+    image: () => ({ properties: [] }),
+    table: () => ({ properties: [], headers: [], calculate: true }),
+    abilities: () => ({
+        properties: ["stats"],
+        savesProperty: "saves",
+        conditioned: true
+    }),
+    text: () => ({ properties: [], text: null }),
+    ifelse: () => ({ conditions: [] }),
+    collapse: () => ({
+        heading: null,
+        hasRule: false,
+        conditioned: false,
+        nested: [blockGenerator("group")],
+        open: false
+    }),
+    javascript: () => ({ conditioned: false, code: "" }),
+    layout: () => ({ layout: null }),
+    action: () => ({ icon: "clapperboard" })
+};
 
 export function blockGenerator<T extends keyof StatblockItemMap>(
     type: T
-): StatblockItemMap[T];
-export function blockGenerator(type: string): StatblockItem {
-    switch (type) {
-        case "inline":
-        case "group": {
-            return {
-                type: type,
-                id: nanoid(),
-                properties: [],
-                nested: []
-            };
-        }
-        case "heading": {
-            return {
-                type: "heading",
-                id: nanoid(),
-                properties: [],
-                size: 1
-            };
-        }
-        case "property": {
-            return {
-                type: "property",
-                id: nanoid(),
-                properties: []
-            };
-        }
-        case "saves": {
-            return {
-                type: "saves",
-                id: nanoid(),
-                properties: []
-            };
-        }
-        case "traits": {
-            return {
-                type: "traits",
-                id: nanoid(),
-                properties: []
-            };
-        }
-        case "spells": {
-            return {
-                type: "spells",
-                id: nanoid(),
-                properties: []
-            };
-        }
-        case "subheading": {
-            return {
-                type: "subheading",
-                id: nanoid(),
-                properties: []
-            };
-        }
-        case "image": {
-            return {
-                type: "image",
-                id: nanoid(),
-                properties: []
-            };
-        }
-        case "table": {
-            return {
-                type: "table",
-                id: nanoid(),
-                properties: [],
-                headers: [],
-                calculate: true
-            };
-        }
-        case "abilities": {
-            return {
-                type: "abilities",
-                id: nanoid(),
-                properties: ["stats"],
-                savesProperty: "saves",
-                conditioned: true
-            };
-        }
-        case "text": {
-            return {
-                type: "text",
-                id: nanoid(),
-                properties: [],
-                text: null
-            };
-        }
-        case "ifelse": {
-            return {
-                type: "ifelse",
-                id: nanoid(),
-                conditions: []
-            };
-        }
-        case "collapse": {
-            return {
-                type: "collapse",
-                id: nanoid(),
-                heading: null,
-                hasRule: false,
-                conditioned: false,
-                nested: [blockGenerator("group")],
-                open: false
-            };
-        }
-        case "javascript": {
-            return {
-                type: "javascript",
-                id: nanoid(),
-                conditioned: false,
-                code: ""
-            };
-        }
-        case "layout": {
-            return {
-                type: "layout",
-                id: nanoid(),
-                layout: null
-            };
-        }
-        case "action": {
-            return {
-                type: "action",
-                id: nanoid(),
-                icon: "clapperboard"
-            };
-        }
-    }
+): StatblockItemMap[T] {
+    return { type, id: nanoid(), ...NEW_BLOCKS[type]() } as StatblockItemMap[T];
 }

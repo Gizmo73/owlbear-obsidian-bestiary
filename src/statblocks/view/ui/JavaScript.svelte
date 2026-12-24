@@ -43,6 +43,3 @@
 </script>
 
 <div class="statblock-javascript" use:render />
-
-<style>
-</style>

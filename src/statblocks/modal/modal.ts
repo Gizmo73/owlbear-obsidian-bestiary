@@ -1,4 +1,4 @@
-import { App, Modal } from "obsidian";
+import { Modal } from "obsidian";
 import type StatBlockPlugin from "src/main";
 
 export default class FantasyStatblockModal extends Modal {

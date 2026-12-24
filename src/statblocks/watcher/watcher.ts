@@ -8,9 +8,9 @@ import {
     getFrontMatterInfo
 } from "obsidian";
 import type StatBlockPlugin from "src/main";
-//have to ignore until i fix typing issue
-//@ts-expect-error
-import FSWorker, {
+// @ts-ignore: a file with this name is imported as a worker (see build-plugin.mjs)
+import FSWorker from "./watcher.worker";
+import type {
     GetFileCacheMessage,
     FileCacheMessage,
     QueueMessage,
@@ -39,7 +39,7 @@ class WatcherClass extends Component {
 
     watchPaths: Map<string, string> = new Map();
 
-    workers: FSWorker[] = [];
+    workers: Worker[] = [];
     index = 0;
 
     queue: Set<string> = new Set();
@@ -56,142 +56,50 @@ class WatcherClass extends Component {
         this.plugin = plugin;
         return this;
     }
+    log(message: string) {
+        if (this.plugin.settings.debug)
+            console.debug(`Fantasy Statblocks: ${message}`);
+    }
     onload() {
-        this.setDebug();
-        /** Metadata for a file has changed and the file should be checked. */
         this.registerEvent(
-            this.metadataCache.on("changed", async (file) => {
+            this.metadataCache.on("changed", (file) => {
                 if (!this.plugin.settings.autoParse) return;
-                const { frontmatter } =
-                    this.metadataCache.getFileCache(file) ?? {};
-                if (!frontmatter || !frontmatter.statblock) {
-                    if (this.watchPaths.has(file.path)) {
-                        this.delete(file.path);
-                    }
+                if (!this.metadataCache.getFileCache(file)?.frontmatter?.statblock) {
+                    if (this.watchPaths.has(file.path)) this.delete(file.path);
                     return;
                 }
-                if (this.plugin.settings.debug)
-                    console.debug(`Fantasy Statblocks: Reparsing ${file.name}`);
+                this.log(`Reparsing ${file.name}`);
                 this.parsePath(file);
             })
         );
-        /** A file has been renamed and should be checked for events.
-         * Could this be hashed?
-         */
-        //TODO: Refactor
         this.registerEvent(
-            this.vault.on("rename", async (abstractFile, oldPath) => {
+            this.vault.on("rename", (file, oldPath) => {
                 if (!this.plugin.settings.autoParse) return;
-                if (!(abstractFile instanceof TFile)) return;
-
-                if (this.plugin.settings.debug)
-                    console.debug(
-                        `Fantasy Statblocks: Handling rename of ${oldPath} to ${abstractFile.path}`
-                    );
-                if (this.watchPaths.has(oldPath)) await this.delete(oldPath);
+                if (!(file instanceof TFile)) return;
+                this.log(`Handling rename of ${oldPath} to ${file.path}`);
+                if (this.watchPaths.has(oldPath)) this.delete(oldPath);
                 // Also when it wasn't watched before: it may have been moved into a bestiary folder.
-                this.parsePath(abstractFile);
+                this.parsePath(file);
             })
         );
-        /** A file has been deleted and should be checked for events to unlink. */
-        //TODO: Refactor
         this.registerEvent(
-            this.vault.on("delete", (abstractFile) => {
+            this.vault.on("delete", (file) => {
                 if (!this.plugin.settings.autoParse) return;
-                if (!(abstractFile instanceof TFile)) return;
-                if (!this.watchPaths.has(abstractFile.path)) return;
-                this.delete(abstractFile.path);
+                if (this.watchPaths.has(file.path)) this.delete(file.path);
             })
         );
-
-        //worker messages
 
         const cores = Platform.isIosApp
             ? 2
             : Math.max(Math.ceil(navigator.hardwareConcurrency / 2), 2);
         for (let i = 0; i < cores; i++) {
-            const worker = new FSWorker();
+            const worker: Worker = new FSWorker();
+            worker.addEventListener("message", ({ data }) =>
+                this.onMessage(worker, data)
+            );
             this.workers.push(worker);
-            /** The worker will ask for file information from files in its queue here */
-            worker.addEventListener(
-                "message",
-                async (event: MessageEvent<GetFileCacheMessage>) => {
-                    if (event.data.type == "get") {
-                        const path = event.data.data;
-                        const abstract =
-                            this.plugin.app.vault.getAbstractFileByPath(path);
-                        this.queue.delete(path);
-                        if (abstract instanceof TFile) {
-                            // Always answer: the worker waits for it before doing anything else.
-                            const data = await this.getFileInformation(
-                                abstract
-                            ).catch((e): null => {
-                                console.error(e);
-                                return null;
-                            });
-
-                            worker.postMessage<FileCacheMessage>(
-                                data ?? { type: "file" }
-                            );
-                        } else {
-                            worker.postMessage<Partial<FileCacheMessage>>({
-                                type: "file"
-                            });
-                            this.parsePath(abstract);
-                        }
-                    }
-                }
-            );
-
-            /** The worker has found an event that should be updated. */
-            worker.addEventListener(
-                "message",
-                async (evt: MessageEvent<UpdateEventMessage>) => {
-                    if (evt.data.type == "update") {
-                        let { monster, path } = evt.data.data;
-
-                        let update = Bestiary.hasCreature(monster.name);
-                        monster.path = path;
-
-                        // The creature in this note was renamed: drop the old name.
-                        const previous = this.watchPaths.get(path);
-                        if (previous && previous !== monster.name) {
-                            Bestiary.removeEphemeralCreature(previous, path);
-                        }
-
-                        Bestiary.addEphemeralCreature(monster);
-
-                        this.watchPaths.set(path, monster.name);
-
-                        if (this.plugin.settings.debug)
-                            console.debug(
-                                `Fantasy Statblocks: ${
-                                    update ? "Updated" : "Added"
-                                } ${monster.name}`
-                            );
-                    }
-                }
-            );
-
-            worker.addEventListener(
-                "message",
-                (evt: MessageEvent<NoneMessage>) => {
-                    if (evt.data.type !== "none") return;
-                    if (this.watchPaths.has(evt.data.data))
-                        this.delete(evt.data.data);
-                }
-            );
-
-            /** The worker has parsed all files in its queue. */
-            worker.addEventListener(
-                "message",
-                async (evt: MessageEvent<SaveMessage>) => {
-                    if (evt.data.type == "save") {
-                        await this.save();
-                    }
-                }
-            );
         }
+        this.setDebug();
 
         this.plugin.app.workspace.onLayoutReady(() => {
             if (!this.plugin.settings.autoParse) {
@@ -201,8 +109,54 @@ class WatcherClass extends Component {
             this.start(true);
         });
     }
-    async save() {
-        //still have files queued
+    async onMessage(
+        worker: Worker,
+        message:
+            | GetFileCacheMessage
+            | UpdateEventMessage
+            | NoneMessage
+            | SaveMessage
+    ) {
+        switch (message.type) {
+            // The worker got to this path in its queue.
+            case "get": {
+                this.queue.delete(message.data);
+                const file = this.vault.getAbstractFileByPath(message.data);
+                const note =
+                    file instanceof TFile
+                        ? await this.getFileInformation(file).catch((e) =>
+                              console.error(e)
+                          )
+                        : null;
+                // Always answer: the worker waits for it before doing anything else.
+                worker.postMessage<FileCacheMessage>(note || { type: "file" });
+                if (file instanceof TFolder) this.parsePath(file);
+                break;
+            }
+            case "update": {
+                const { monster, path } = message.data;
+                monster.path = path;
+                // The creature in this note was renamed: drop the old name.
+                const previous = this.watchPaths.get(path);
+                if (previous && previous !== monster.name) {
+                    Bestiary.removeEphemeralCreature(previous, path);
+                }
+                Bestiary.addEphemeralCreature(monster);
+                this.watchPaths.set(path, monster.name);
+                this.log(`Added ${monster.name}`);
+                break;
+            }
+            case "none":
+                if (this.watchPaths.has(message.data))
+                    this.delete(message.data);
+                break;
+            case "save":
+                this.save();
+                break;
+        }
+    }
+    /** A worker is done; the last one to be finishes the bestiary. */
+    save() {
         if (this.queue.size) return;
         if (this.startTime) {
             console.info(
@@ -219,13 +173,10 @@ class WatcherClass extends Component {
         }
         Bestiary.setResolved(true);
     }
-    async delete(path: string) {
+    delete(path: string) {
         Bestiary.removeEphemeralCreature(this.watchPaths.get(path), path);
         this.watchPaths.delete(path);
-        if (this.plugin.settings.debug)
-            console.debug(
-                `Fantasy Statblocks: Removing '${path}' from bestiary`
-            );
+        this.log(`Removing '${path}' from bestiary`);
     }
     startTime: number;
     start(announce = false) {
@@ -236,49 +187,35 @@ class WatcherClass extends Component {
         if (!this.plugin.settings.paths?.length) {
             this.plugin.settings.paths = ["/"];
         }
-        let isParsing = false;
         for (const path of this.plugin.settings.paths) {
             const folder = this.vault.getAbstractFileByPath(path);
-            if (!folder) continue;
-            isParsing = true;
-            this.parsePath(folder);
+            if (folder) this.parsePath(folder);
         }
-        if (!isParsing) {
-            this.save();
-        }
+        // Nothing to read: no worker will say it's done.
+        if (!this.queue.size) this.save();
     }
     pathContainsFile(file: TAbstractFile) {
-        if (
-            !this.plugin.settings.paths.length ||
-            this.plugin.settings.paths.contains("/")
-        )
-            return true;
-
-        for (const path of this.plugin.settings.paths) {
-            if (file.path.startsWith(path)) return true;
-        }
-        return false;
+        const { paths } = this.plugin.settings;
+        return (
+            !paths.length ||
+            paths.some(
+                (path) =>
+                    path === "/" ||
+                    file.path === path ||
+                    file.path.startsWith(`${path}/`)
+            )
+        );
     }
-    parsePath(folder: TAbstractFile) {
-        if (!this.pathContainsFile(folder)) return;
-        const parsing: Set<string> = new Set();
-        for (const path of this.getFiles(folder)) {
-            parsing.add(path);
-        }
-
-        this.startParsing([...parsing]);
-    }
-    startParsing(paths: string[]) {
-        if (paths.length) {
-            for (const path of paths) {
-                this.queue.add(path);
-            }
-            this.workers[this.index].postMessage<QueueMessage>({
-                type: "queue",
-                data: paths
-            });
-            this.index = (this.index + 1) % this.workers.length;
-        }
+    parsePath(file: TAbstractFile) {
+        if (!this.pathContainsFile(file)) return;
+        const paths = this.getFiles(file);
+        if (!paths.length) return;
+        for (const path of paths) this.queue.add(path);
+        this.workers[this.index].postMessage<QueueMessage>({
+            type: "queue",
+            data: paths
+        });
+        this.index = (this.index + 1) % this.workers.length;
     }
     async getFileInformation(file: TFile): Promise<FileCacheMessage | null> {
         if (this.watchPaths.has(file.path)) {
@@ -287,26 +224,17 @@ class WatcherClass extends Component {
             if (monster?.mtime == file.stat.mtime) return null;
         }
 
-        const cache = this.plugin.app.metadataCache.getFileCache(file);
-        if (!cache?.frontmatter?.statblock) return null;
-        if (
-            cache?.frontmatter?.statblock !== true &&
-            cache?.frontmatter?.statblock !== "true" &&
-            cache?.frontmatter?.statblock !== "inline"
-        )
-            return null;
-        const content = await this.plugin.app.vault.cachedRead(file);
-        const info = getFrontMatterInfo(content);
+        const statblock =
+            this.metadataCache.getFileCache(file)?.frontmatter?.statblock;
+        if (![true, "true", "inline"].includes(statblock)) return null;
+        const content = await this.vault.cachedRead(file);
 
         return {
             type: "file",
             data: {
-                statblock:
-                    cache.frontmatter.statblock == "inline"
-                        ? "inline"
-                        : "frontmatter",
+                statblock: statblock === "inline" ? "inline" : "frontmatter",
                 content,
-                info,
+                info: getFrontMatterInfo(content),
                 file: {
                     path: file.path,
                     basename: file.basename,
@@ -315,20 +243,12 @@ class WatcherClass extends Component {
             }
         };
     }
-    getFiles(folder: TAbstractFile): string[] {
-        let files = [];
-        if (folder instanceof TFolder) {
-            for (const child of folder.children) {
-                files.push(child.path);
-            }
-        }
-        if (folder instanceof TFile && folder.extension === "md") {
-            files.push(folder.path);
-        }
-        return files;
-    }
-    async reparseVault() {
-        this.start(false);
+    /** The note itself, or what is directly in the folder. */
+    getFiles(file: TAbstractFile): string[] {
+        if (file instanceof TFolder) return file.children.map(({ path }) => path);
+        return file instanceof TFile && file.extension === "md"
+            ? [file.path]
+            : [];
     }
     onunload() {
         for (const worker of this.workers) {

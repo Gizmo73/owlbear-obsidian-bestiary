@@ -1,12 +1,9 @@
 <script lang="ts">
     import {
-        debounce,
         DropdownComponent,
         ExtraButtonComponent,
-        Menu,
-        TextComponent
+        Menu
     } from "obsidian";
-    import { createEventDispatcher } from "svelte";
     import type { Readable, Writable } from "svelte/store";
 
     export let slice: Writable<number>;
@@ -38,7 +35,7 @@
     const next = (node: HTMLElement) => {
         nex = new ExtraButtonComponent(node)
             .setIcon("chevron-right")
-            .setDisabled($page == $pages)
+            .setDisabled($page >= $pages)
             .onClick(() => {
                 $page = Math.min($page + 1, $pages);
             });
@@ -60,7 +57,7 @@
 
     $: {
         if (nex && prev) {
-            nex.setDisabled($page == $pages);
+            nex.setDisabled($page >= $pages);
             prev.setDisabled($page == 1);
         }
     }

@@ -33,6 +33,3 @@
 </script>
 
 <div class="action" use:createButton />
-
-<style>
-</style>

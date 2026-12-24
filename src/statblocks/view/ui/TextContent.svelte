@@ -3,11 +3,9 @@
     import { Linkifier } from "src/parser/linkify";
     import { stringify } from "src/util/util";
 
-    //Note: All final rendered text should be wrapped in this element.
     import { getContext } from "svelte";
 
     export let textToRender: string;
-    /* export let inline: boolean; */
 
     const tryToRenderLinks = getContext<boolean>("tryToRenderLinks");
     const context = getContext<string>("context");

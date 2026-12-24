@@ -77,9 +77,9 @@ class BestiaryClass {
     #triggerSort(...fields: string[]) {
         if (!this.isResolved()) return;
         setTimeout(() => {
-            for (const field of fields && fields.length
+            for (const field of fields.length
                 ? fields
-                : [...this.#sorters.keys()]) {
+                : this.#sorters.keys()) {
                 this.#sorted.set(
                     field,
                     this.getBestiaryCreatures().sort((a, b) =>
@@ -139,35 +139,21 @@ class BestiaryClass {
         }
     }
 
+    /** The values a creature has for a field, as they are in its index. */
+    #indexValues(creature: Monster, field: string): string[] {
+        return [creature[field]].flat().map((value) => stringify(value));
+    }
     #addToIndex(creature: Monster) {
         setTimeout(() => {
             for (const [field, map] of this.#indices) {
-                if (field in creature) {
-                    let values = [];
-                    if (Array.isArray(creature[field as keyof Monster])) {
-                        for (const _v of creature[
-                            field as keyof Monster
-                        ] as Array<any>) {
-                            values.push(stringify(_v));
-                        }
-                    } else {
-                        values.push(
-                            stringify(creature[field as keyof Monster])
-                        );
-                    }
-
-                    for (const value of values) {
-                        if (!map.has(value)) {
-                            map.set(value, new Set([creature.name]));
-                        } else {
-                            map.get(value).add(creature.name);
-                        }
-                    }
-
-                    this.#events.trigger(
-                        `fantasy-statblocks:bestiary:indexed:${field}`
-                    );
+                if (!(field in creature)) continue;
+                for (const value of this.#indexValues(creature, field)) {
+                    if (!map.has(value)) map.set(value, new Set());
+                    map.get(value).add(creature.name);
                 }
+                this.#events.trigger(
+                    `fantasy-statblocks:bestiary:indexed:${field}`
+                );
             }
         }, 0);
     }
@@ -175,15 +161,15 @@ class BestiaryClass {
         if (!creature) return;
         setTimeout(() => {
             for (const [field, map] of this.#indices) {
-                if (field in creature) {
-                    const value = stringify(creature[field as keyof Monster]);
-                    if (map.has(value)) {
-                        map.get(value).delete(creature.name);
-                    }
-                    this.#events.trigger(
-                        `fantasy-statblocks:bestiary:indexed:${field}`
-                    );
+                if (!(field in creature)) continue;
+                for (const value of this.#indexValues(creature, field)) {
+                    const names = map.get(value);
+                    names?.delete(creature.name);
+                    if (names && !names.size) map.delete(value);
                 }
+                this.#events.trigger(
+                    `fantasy-statblocks:bestiary:indexed:${field}`
+                );
             }
         }, 0);
     }
@@ -200,38 +186,37 @@ class BestiaryClass {
             this.#bestiary.get(name) === this.#local.get(name)
         );
     }
+    /** The creature by this name is now this one. */
+    #show(creature: Monster) {
+        this.#removeFromIndex(this.#bestiary.get(creature.name));
+        this.#bestiary.set(creature.name, creature);
+        this.#addToIndex(creature);
+    }
     addLocalCreature(creature: Monster) {
         if (!creature.name) return;
         this.#local.set(creature.name, creature);
-        this.#bestiary.set(creature.name, creature);
-        this.#addToIndex(creature);
+        this.#show(creature);
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();
     }
     removeLocalCreature(name: string) {
-        if (
-            this.#bestiary.has(name) &&
-            this.#bestiary.get(name) === this.#local.get(name)
-        ) {
+        if (this.isLocal(name)) {
+            this.#removeFromIndex(this.#local.get(name));
             this.#bestiary.delete(name);
         }
-        this.#removeFromIndex(this.#local.get(name));
         this.#local.delete(name);
-        if (this.#ephemeral.has(name)) {
-            this.#bestiary.set(name, this.#ephemeral.get(name));
-        }
+        if (this.#ephemeral.has(name)) this.#show(this.#ephemeral.get(name));
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();
     }
     addEphemeralCreature(creature: Monster) {
         if (!creature.name) return;
         this.#ephemeral.set(creature.name, creature);
-        this.#bestiary.set(creature.name, creature);
+        this.#show(creature);
         this.#events.trigger(
             "fantasy-statblocks:bestiary:creature-added",
             creature
         );
-        this.#addToIndex(creature);
         this.#triggerSort();
         this.#triggerUpdatedCallbacks();
     }
@@ -245,9 +230,7 @@ class BestiaryClass {
         this.#bestiary.delete(name);
         this.#ephemeral.delete(name);
         // A creature saved in settings shows again under that name.
-        if (this.#local.has(name)) {
-            this.#bestiary.set(name, this.#local.get(name));
-        }
+        if (this.#local.has(name)) this.#show(this.#local.get(name));
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();
     }
@@ -289,19 +272,13 @@ class BestiaryClass {
             this.#events.offref(ref);
         };
     }
+    /** Calls back on every change; also right away if there is something to read already. */
     onUpdated(callback: () => void): () => void {
-        let ref: EventRef;
-        if (this.isResolved()) {
-            callback();
-        } else {
-            ref = this.#events.on("fantasy-statblocks:bestiary:updated", () =>
-                callback()
-            );
-        }
-        return () => {
-            if (!ref) return;
-            this.#events.offref(ref);
-        };
+        const ref = this.#events.on("fantasy-statblocks:bestiary:updated", () =>
+            callback()
+        );
+        if (this.isResolved()) callback();
+        return () => this.#events.offref(ref);
     }
 
     #triggerUpdatedCallbacks() {
@@ -313,153 +290,59 @@ class BestiaryClass {
         return this.#bestiary.size;
     }
 
-    /**
-     * Get the fully defined plugin bestiary.
-     *
-     * @returns {Map<string, Monster>}
-     */
     getBestiary() {
         return this.#bestiary;
     }
-
-    /**
-     * Get a list of bestiary creatures.
-     *
-     * @returns {Monster[]}
-     */
     getBestiaryCreatures(): Monster[] {
         return Array.from(this.#bestiary.values());
     }
-
-    /**
-     * Get a list of bestiary names.
-     *
-     * @returns {string[]}
-     */
     getBestiaryNames(): string[] {
         return Array.from(this.#bestiary.keys()).sort();
     }
-
-    /**
-     * Returns true if the bestiary contains the creature.
-     *
-     * @param {string} name
-     * @returns {boolean}
-     */
     hasCreature(name: string): boolean {
         return this.#bestiary.has(name);
     }
-    getExtensions(
+    /** The creature and everything it extends, from near to far. */
+    #lineage(
         creature: Partial<Monster>,
-        extended: Set<string>
+        path: string[] = []
     ): Partial<Monster>[] {
-        let extensions: Partial<Monster>[] = [fastCopy(creature)];
-        if (
-            !("extends" in creature) ||
-            !(
-                Array.isArray(creature.extends) ||
-                typeof creature.extends == "string"
-            )
-        ) {
-            return extensions;
-        }
-        if (creature.extends && creature.extends.length) {
-            for (const extension of [creature.extends].flat()) {
-                if (extended.has(extension)) {
-                    console.info(
-                        "Circular extend dependency detected in " +
-                            [...extended]
-                    );
-                    continue;
-                }
-                extended.add(creature.name);
-                const extensionMonster = this.#bestiary.get(extension);
-                if (!extensionMonster) continue;
-                extensions.push(
-                    ...this.getExtensions(extensionMonster, extended)
-                );
+        const lineage = [creature];
+        for (const name of [creature.extends ?? []].flat()) {
+            if (typeof name !== "string") continue;
+            if (path.includes(name)) {
+                console.info(`Circular extend dependency detected in ${path}`);
+                continue;
             }
+            const extended = this.#bestiary.get(name);
+            if (extended) lineage.push(...this.#lineage(extended, [...path, name]));
         }
-
-        return extensions;
+        return lineage;
     }
-    getExtensionNames(
-        creature: Partial<Monster>,
-        extended: Set<string>
-    ): string[] {
-        let extensions: string[] = [creature.name];
-        if (
-            !("extends" in creature) ||
-            !(
-                Array.isArray(creature.extends) ||
-                typeof creature.extends == "string"
-            )
-        ) {
-            return extensions;
-        }
-        if (creature.extends && creature.extends.length) {
-            for (const extension of [creature.extends].flat()) {
-                if (extended.has(extension)) {
-                    console.info(
-                        "Circular extend dependency detected in " +
-                            [...extended]
-                    );
-                    continue;
-                }
-                extended.add(creature.name);
-                const extensionMonster = this.#bestiary.get(extension);
-                if (!extensionMonster) continue;
-                extensions.push(
-                    ...this.getExtensionNames(extensionMonster, extended)
-                );
-            }
-        }
-
-        return extensions;
+    getExtensions(creature: Partial<Monster>): Partial<Monster>[] {
+        return fastCopy(this.#lineage(creature));
+    }
+    getExtensionNames(creature: Partial<Monster>): string[] {
+        return this.#lineage(creature).map(({ name }) => name);
     }
 
-    /**
-     * Retrieve a fully defined creature out of the bestiary, resolving all extensions.
-     *
-     * @param {string} name Name of the creature to retrieve.
-     * @returns {Partial<Monster> | null} The creature from the bestiary, or null if not present.
-     */
+    /** As `getCreatureFromBestiarySync`, once every note has been read. */
     async getCreatureFromBestiary(
         name: string
     ): Promise<Partial<Monster> | null> {
-        return new Promise((resolve) => {
-            this.onResolved(() => {
-                if (!this.hasCreature(name)) resolve(null);
-                let creature = this.#bestiary.get(name);
-                resolve(
-                    Object.assign(
-                        {},
-                        ...this.getExtensions(creature, new Set(creature.name)),
-                        creature
-                    ) as Monster
-                );
-            });
-        });
+        await new Promise<void>((resolve) => this.onResolved(resolve));
+        return this.getCreatureFromBestiarySync(name);
     }
-    /**
-     * Retrieve a fully defined creature out of the bestiary, resolving all extensions.
-     *
-     * @param {string} name Name of the creautre to retrieve.
-     * @returns {Partial<Monster> | null} The creature from the bestiary, or null if not present.
-     */
+    /** The creature with everything it extends filled in, or null if there is none by this name. */
     getCreatureFromBestiarySync(name: string): Partial<Monster> | null {
         if (!this.isResolved())
             throw new Error("The bestiary is not fully resolved.");
-        if (!this.hasCreature(name)) return null;
-        let creature = this.#bestiary.get(name);
-        return Object.assign(
-            {},
-            ...this.getExtensions(creature, new Set(creature.name)),
-            creature
-        ) as Monster;
+        const creature = this.#bestiary.get(name);
+        if (!creature) return null;
+        return Object.assign({}, ...this.getExtensions(creature).reverse());
     }
 
-    //temp
+    /** The creature as it was written, without what it extends. */
     get(name: string) {
         return this.#bestiary.get(name);
     }

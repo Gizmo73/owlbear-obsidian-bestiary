@@ -3,14 +3,13 @@
     import Pagination from "./Pagination.svelte";
     import Creature from "./Creature.svelte";
     import type StatBlockPlugin from "src/main";
-    import { setContext } from "../layout/context";
     import Filters from "./filters/Filters.svelte";
     import { NONE, NameFilter, SourcesFilter } from "./filters/filters";
     import { prepareSimpleSearch } from "obsidian";
     import type { Monster } from "index";
     import { derived, writable } from "svelte/store";
-    import { onDestroy } from "svelte";
-    import { confirmWithModal } from "src/view/statblock";
+    import { onDestroy, setContext } from "svelte";
+    import { confirm } from "src/modal/confirm";
 
     export let plugin: StatBlockPlugin;
 
@@ -20,50 +19,33 @@
     export let paddingTop: string;
 
     const creatures = writable(Bestiary.getBestiaryCreatures());
-    let ref = Bestiary.onSortedBy("name", (values) => {
-        $creatures = values;
-    });
-
-    onDestroy(() => {
-        ref();
-    });
+    onDestroy(
+        Bestiary.onSortedBy("name", (values) => {
+            $creatures = values;
+        })
+    );
 
     const slice = writable(50);
     const page = writable(1);
     const filtered = derived(
         [creatures, NameFilter, SourcesFilter],
         ([creatures, name, sources]) => {
-            let toConsider: Monster[] = [];
-            for (const creature of creatures) {
-                let should = true;
-                if (name.length) {
-                    const search = prepareSimpleSearch(name);
-                    if (!search(creature.name)) {
-                        should = false;
-                    }
-                }
-                if (
-                    sources.length &&
-                    ![creature.source].flat().some((s) => s && sources.includes(s))
-                ) {
-                    should = false;
-                }
-                if (!creature.source && sources.includes(NONE)) {
-                    should = true;
-                }
-                if (should) {
-                    toConsider.push(creature);
-                }
-            }
-
-            return toConsider;
+            const search = name.length ? prepareSimpleSearch(name) : null;
+            return creatures.filter((creature) => {
+                if (search && !search(creature.name)) return false;
+                if (!sources.length) return true;
+                const own = [creature.source ?? []].flat().filter((s) => s);
+                return own.length
+                    ? own.some((s) => sources.includes(s))
+                    : sources.includes(NONE);
+            });
         }
     );
 
     const remove = async () => {
         if (!$filtered.length) return;
         if (
-            await confirmWithModal(
+            await confirm(
                 plugin.app,
                 `Are you sure you want to delete ${$filtered.length} creature${$filtered.length === 1 ? "" : "s"}?`
             )
@@ -75,6 +57,8 @@
     const pages = derived([slice, filtered], ([slice, filtered]) =>
         Math.ceil(filtered.length / slice)
     );
+    // Filtered to fewer pages than the one that was open.
+    $: if ($page > Math.max($pages, 1)) $page = Math.max($pages, 1);
     const sliced = derived(
         [filtered, slice, page],
         ([filtered, slice, page]) => {
@@ -88,17 +72,16 @@
         class="filters-container"
         style="background-color: {backgroundColor}; top: -{paddingTop};"
     >
-        <Filters on:remove={() => remove()} />
+        <Filters on:remove={remove} />
         <div class="setting-item-description">
-            {$filtered.length ? $filtered.length : "No"} creature{$filtered.length ===
-            1
+            {$filtered.length || "No"} creature{$filtered.length === 1
                 ? ""
                 : "s"}
         </div>
     </div>
     <div class="creatures-container">
         {#each $sliced as item (item.name)}
-            <Creature {item} on:close />
+            <Creature {item} />
         {/each}
     </div>
     <div class="pagination-container">

@@ -1,7 +1,7 @@
 import type { Monster } from "../../index";
 import type { LayoutCSSProperties } from "./layout.css";
 
-export const StatblockItemTypes = [
+const StatblockItemTypes = [
     "traits",
     "heading",
     "subheading",
@@ -21,27 +21,6 @@ export const StatblockItemTypes = [
     "action"
 ] as const;
 
-export const TypeNames: Array<[(typeof StatblockItemTypes)[number] | null, string]> = [
-    ["group", "Group"],
-    ["inline", "Inline Group"],
-    ["ifelse", "If/Else"],
-    ["collapse", "Collapsible"],
-    ["javascript", "JavaScript"],
-    ["layout", "Layout"],
-    ["action", "Action"],
-    [null, "separator"],
-    ["abilities", "Ability Table"],
-    ["heading", "Heading"],
-    ["image", "Image"],
-    ["property", "Property Line"],
-    ["saves", "Saves"],
-    ["spells", "Spells"],
-    ["subheading", "Subheading"],
-    ["table", "Table"],
-    ["text", "Text"],
-    ["traits", "Traits"]
-];
-
 export type StatblockItemType = (typeof StatblockItemTypes)[number];
 
 type RequiredProps = {
@@ -60,14 +39,6 @@ export type CommonProps = RequiredProps & {
     diceCallback?: string;
     doNotAddClass?: boolean;
 };
-
-export const MarkdownTypes = [
-    "property",
-    "traits",
-    "spells",
-    "text",
-    "saves"
-] as const;
 
 type GenericTextProp = {
     markdown?: boolean;
@@ -223,21 +194,10 @@ export type MarkdownableItem = Exclude<
     StatblockItem,
     LayoutItem | JavaScriptItem | IfElseItem | CollapseItem | ActionItem
 >;
-export type NestableItem<T> = T extends { nested: StatblockItem[] } ? T : never;
-export type AdvancedItem =
-    | GroupItem
-    | InlineItem
-    | IfElseItem
-    | CollapseItem
-    | JavaScriptItem
-    | LayoutItem
-    | ActionItem;
-export type BasicItem = Exclude<StatblockItem, AdvancedItem>;
-
 export type ItemWithProperties = Exclude<CommonProps, GroupItem | InlineItem>;
 
 export interface StatblockItemMap
-    extends Record<(typeof StatblockItemTypes)[number], StatblockItem> {
+    extends Record<StatblockItemType, StatblockItem> {
     group: GroupItem;
     heading: HeadingItem;
     inline: InlineItem;
@@ -253,6 +213,8 @@ export interface StatblockItemMap
     ifelse: IfElseItem;
     javascript: JavaScriptItem;
     collapse: CollapseItem;
+    layout: LayoutItem;
+    action: ActionItem;
 }
 
 export interface Layout {
@@ -279,7 +241,5 @@ export type DiceParsing = {
     id: string;
     desc?: string;
 };
-
-export type DiceParser = () => ParsedDice[];
 
 export type ParsedDice = string | { text: string; original: string };

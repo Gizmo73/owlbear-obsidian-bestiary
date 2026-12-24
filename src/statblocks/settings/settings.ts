@@ -1,12 +1,10 @@
 import {
     App,
-    ButtonComponent,
     Modal,
     normalizePath,
     Notice,
     Platform,
     PluginSettingTab,
-    setIcon,
     Setting,
     TFolder
 } from "obsidian";
@@ -17,11 +15,9 @@ import { addLayout } from "src/editing";
 import fastCopy from "fast-copy";
 
 import { FolderInputSuggest } from "@javalent/utilities";
-import type { Monster } from "index";
 import { DefaultLayouts } from "src/layouts";
 import { Layout5e } from "src/layouts/basic 5e/basic5e";
 import type { DefaultLayout, Layout } from "src/layouts/layout.types";
-import { DICE_ROLLER_SOURCE, EXPECTED_AVERAGE } from "src/main";
 import { RestoreLayoutsModal } from "../../plugin/layout-backups";
 import {
     FIELD_DEFAULTS,
@@ -29,16 +25,17 @@ import {
     fieldDefault
 } from "../../shared/fields";
 import { LineBreaksModal } from "../../plugin/line-breaks";
+import { scripts } from "../../shared/layout-scripts";
+import type { Block } from "../../shared/layout-tree";
 import { layoutState } from "../../shared/layouts";
-import FantasyStatblockModal from "src/modal/modal";
+import { confirm } from "src/modal/confirm";
+import { getDiceParsingDefaults } from "src/parser/dice-parsing";
 import { nanoid } from "src/util/util";
 import { Watcher } from "src/watcher/watcher";
 import Creatures from "./creatures/Creatures.svelte";
 import { EditMonsterModal } from "./modal";
 
 export default class StatblockSettingTab extends PluginSettingTab {
-    results: Partial<Monster>[] = [];
-    filter!: Setting;
     $UI!: Creatures;
     constructor(app: App, private plugin: StatBlockPlugin) {
         super(app, plugin.host);
@@ -56,7 +53,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
 
             this.generateTopSettings(containerEl.createDiv());
             this.generateParseSettings(containerEl.createDiv());
-            this.generateAdvancedSettings(containerEl.createDiv());
 
             this.generateLayouts(
                 containerEl.createDiv("statblock-settings-layouts")
@@ -64,98 +60,34 @@ export default class StatblockSettingTab extends PluginSettingTab {
 
             this.generateMonsters(containerEl.createDiv());
 
-            const div = containerEl.createDiv("coffee");
-            div.createEl("a", {
-                href: "https://www.buymeacoffee.com/valentine195"
-            }).createEl("img", {
-                attr: {
-                    src: "https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=☕&slug=valentine195&button_colour=e3e7ef&font_colour=262626&font_family=Inter&outline_colour=262626&coffee_colour=ff0000"
-                }
+            const credit = containerEl.createDiv("statblock-credit");
+            credit.appendText("Statblocks are based on ");
+            credit.createEl("a", {
+                href: "https://github.com/javalent/fantasy-statblocks",
+                text: "Fantasy Statblocks"
+            });
+            credit.appendText(" by Jeremy Valentine. ");
+            credit.createEl("a", {
+                href: "https://www.buymeacoffee.com/valentine195",
+                text: "Buy them a coffee"
             });
         } catch (e) {
             console.error(e);
             new Notice(
-                "There was an error displaying the settings tab for 5e Statblocks."
+                "There was an error displaying the statblock settings."
             );
         }
     }
-    generateAdvancedSettings(container: HTMLDivElement) {
-        container.empty();
-        new Setting(container).setHeading().setName("Advanced Settings");
-
-        new Setting(container)
-            .setName("Try to Save Data Atomically")
-            .setDesc(
-                createFragment((e) => {
-                    e.createSpan({
-                        text: "This will cause to plugin to save data to a temporary file before saving the actual data file in an attempt to prevent data loss."
-                    });
-                    e.createEl("br");
-                    e.createSpan({
-                        text: "This can cause issues sometimes when using sync services."
-                    });
-                    e.createEl("br");
-                    const warning = e.createDiv();
-                    setIcon(warning.createDiv(), "warning");
-                    warning.createSpan({
-                        attr: {
-                            style: "color: var(--text-error)"
-                        },
-                        text: "This setting is currently disabled."
-                    });
-                })
-            )
-            .addToggle((t) =>
-                t
-                    .setValue(this.plugin.settings.atomicWrite)
-                    .onChange(async (v) => {
-                        this.plugin.settings.atomicWrite = v;
-                        await this.plugin.saveSettings();
-                    })
-            );
-    }
-
     generateTopSettings(container: HTMLDivElement) {
         container.empty();
         new Setting(container).setHeading().setName("General Settings");
-        /* new Setting(container)
-            .setName("Enable Export to PNG")
-            .setDesc(
-                createFragment((e) => {
-                    e.createSpan({
-                        text: 'Add "Export to PNG" button by default. Use '
-                    });
-                    e.createEl("code", { text: "export: false" });
-                    e.createSpan({
-                        text: " to disable per-statblock."
-                    });
-                })
-            )
-            .setDisabled(!this.plugin.diceRollerInstalled)
-            .addToggle((t) =>
-                t.setValue(this.plugin.settings.useDice).onChange(async (v) => {
-                    this.plugin.settings.useDice = v;
-                    await this.plugin.saveSettings();
-                })
-            ); */
         new Setting(container)
             .setName("Integrate Dice Roller")
             .setDesc(
-                createFragment((e) => {
-                    if (this.plugin.diceRollerInstalled) {
-                        e.createSpan({
-                            text: "Add Dice Roller dice to statblocks by default. Use "
-                        });
-                        e.createEl("code", { text: "dice: false" });
-                        e.createSpan({
-                            text: " to disable per-statblock."
-                        });
-                    } else {
-                        e.createSpan({
-                            text: "This setting is only usable with the Dice Roller plugin enabled."
-                        });
-                    }
-                })
+                this.describeDice(
+                    "Add Dice Roller dice to statblocks by default.",
+                    "dice: false"
+                )
             )
             .setDisabled(!this.plugin.diceRollerInstalled)
             .addToggle((t) =>
@@ -167,21 +99,10 @@ export default class StatblockSettingTab extends PluginSettingTab {
         new Setting(container)
             .setName("Render Dice Rolls")
             .setDesc(
-                createFragment((e) => {
-                    if (this.plugin.diceRollerInstalled) {
-                        e.createSpan({
-                            text: "Roll graphical dice inside statblocks by default. Use "
-                        });
-                        e.createEl("code", { text: "render: false" });
-                        e.createSpan({
-                            text: " to disable per-statblock."
-                        });
-                    } else {
-                        e.createSpan({
-                            text: "This setting is only usable with the Dice Roller plugin enabled."
-                        });
-                    }
-                })
+                this.describeDice(
+                    "Roll graphical dice inside statblocks by default.",
+                    "render: false"
+                )
             )
             .setDisabled(!this.plugin.diceRollerInstalled)
             .addToggle((t) =>
@@ -189,19 +110,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     .setValue(this.plugin.settings.renderDice)
                     .onChange(async (v) => {
                         this.plugin.settings.renderDice = v;
-                        if (this.plugin.diceRollerInstalled) {
-                            window.DiceRoller.registerSource(
-                                DICE_ROLLER_SOURCE,
-                                {
-                                    showDice: true,
-                                    shouldRender:
-                                        this.plugin.settings.renderDice,
-                                    showFormula: false,
-                                    showParens: false,
-                                    expectedValue: EXPECTED_AVERAGE
-                                }
-                            );
-                        }
+                        this.plugin.setUpDiceRoller();
                         await this.plugin.saveSettings();
                     })
             );
@@ -226,6 +135,15 @@ export default class StatblockSettingTab extends PluginSettingTab {
                         await this.plugin.saveSettings();
                     })
             );
+    }
+    describeDice(text: string, off: string): DocumentFragment | string {
+        if (!this.plugin.diceRollerInstalled)
+            return "This setting is only usable with the Dice Roller plugin enabled.";
+        return createFragment((e) => {
+            e.appendText(`${text} Use `);
+            e.createEl("code", { text: off });
+            e.appendText(" to disable per-statblock.");
+        });
     }
     generateParseSettings(containerEl: HTMLDivElement) {
         containerEl.empty();
@@ -274,11 +192,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
         new Setting(additionalContainer)
             .setName("Enable Debug Messages")
             .setDesc(
-                createFragment((e) => {
-                    e.createSpan({
-                        text: "Debug messages will be displayed by the file parser."
-                    });
-                })
+                "Debug messages will be displayed by the file parser."
             )
             .addToggle((t) =>
                 t.setValue(this.plugin.settings.debug).onChange(async (v) => {
@@ -294,18 +208,16 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 "The plugin will only parse notes inside these folders and their children."
             )
             .addText(async (text) => {
-                let folders = this.app.vault
+                const folders = this.app.vault
                     .getAllLoadedFiles()
                     .filter(
-                        (f) =>
+                        (f): f is TFolder =>
                             f instanceof TFolder &&
                             !this.plugin.settings.paths.includes(f.path)
                     );
 
                 text.setPlaceholder("/");
-                const modal = new FolderInputSuggest(this.app, text, [
-                    ...(folders as TFolder[])
-                ]);
+                const modal = new FolderInputSuggest(this.app, text, folders);
 
                 modal.onSelect(async ({ item }) => {
                     path = normalizePath(item.path);
@@ -313,19 +225,17 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 });
 
                 text.inputEl.onblur = async () => {
-                    const v = text.inputEl.value?.trim()
-                        ? text.inputEl.value.trim()
-                        : "/";
-                    path = normalizePath(v);
+                    path = normalizePath(text.inputEl.value.trim() || "/");
                 };
             })
             .addExtraButton((b) => {
                 b.setIcon("plus-with-circle").onClick(async () => {
-                    if (!path || !path.length) return;
-                    this.plugin.settings.paths.push(normalizePath(path));
+                    if (!path) return;
+                    if (!this.plugin.settings.paths.includes(path))
+                        this.plugin.settings.paths.push(path);
                     await this.plugin.saveSettings();
-                    await Watcher.reparseVault();
-                    await this.generateParseSettings(containerEl);
+                    Watcher.start();
+                    this.generateParseSettings(containerEl);
                 });
             });
 
@@ -337,8 +247,8 @@ export default class StatblockSettingTab extends PluginSettingTab {
                         this.plugin.settings.paths.filter((p) => p != path);
 
                     await this.plugin.saveSettings();
-                    await Watcher.reparseVault();
-                    await this.generateParseSettings(containerEl);
+                    Watcher.start();
+                    this.generateParseSettings(containerEl);
                 })
             );
         }
@@ -374,78 +284,18 @@ export default class StatblockSettingTab extends PluginSettingTab {
             }
         });
         inputFile.onchange = async () => {
-            const { files } = inputFile;
-            if (!files?.length) return;
-            try {
-                const { files } = inputFile;
-                if (!files?.length) return;
-                for (const file of Array.from(files)) {
-                    await new Promise<void>((resolve, reject) => {
-                        const reader = new FileReader();
-
-                        reader.onload = async (event) => {
-                            try {
-                                const layout: Layout = JSON.parse(
-                                    event.target?.result as string
-                                );
-                                if (!layout) {
-                                    reject(
-                                        new Error("Invalid layout imported")
-                                    );
-                                    return;
-                                }
-                                if (!layout?.name) {
-                                    reject(
-                                        new Error(
-                                            "Invalid layout imported: layout does not have a name"
-                                        )
-                                    );
-                                    return;
-                                }
-
-                                if (!layout?.blocks) {
-                                    reject(
-                                        new Error(
-                                            "Invalid layout imported: no blocks defined in layout."
-                                        )
-                                    );
-                                    return;
-                                }
-                                if (!layout.diceParsing) {
-                                    layout.diceParsing = [];
-                                }
-
-                                layout.id = nanoid();
-
-                                if (
-                                    !this.plugin.settings.alwaysImport &&
-                                    layout.blocks.find(
-                                        (b) => b.type == "javascript"
-                                    ) &&
-                                    !(await confirm(this.plugin))
-                                ) {
-                                    resolve();
-                                }
-                                this.plugin.settings.layouts.push(
-                                    this.getDuplicate(layout)
-                                );
-                                resolve();
-                            } catch (e) {
-                                reject(e);
-                            }
-                        };
-                        reader.readAsText(file);
-                    }).catch((e) => {
-                        new Notice(
-                            `There was an error importing the layout: \n\n${e}`
-                        );
-                        console.error(e);
-                    });
+            for (const file of Array.from(inputFile.files ?? [])) {
+                try {
+                    await this.importLayout(JSON.parse(await file.text()));
+                } catch (e) {
+                    new Notice(
+                        `There was an error importing ${file.name}:\n\n${e.message}`
+                    );
+                    console.error(e);
                 }
-                await this.plugin.saveSettings();
-                inputFile.value = "";
-                this.buildCustomLayouts(layoutContainer, containerEl);
-            } catch (e) {}
+            }
+            inputFile.value = "";
+            this.buildCustomLayouts(layoutContainer, containerEl);
         };
 
         importFile.addButton((b) => {
@@ -496,21 +346,19 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 "Change the default statblock layout used, if not specified."
             )
             .addDropdown(async (d) => {
-                for (const layout of this.plugin.manager.getAllLayouts()) {
-                    d.addOption(layout.id, layout.name);
-                }
-
+                const { manager, settings } = this.plugin;
                 if (
-                    !this.plugin.settings.default ||
-                    !this.plugin.manager
+                    !manager
                         .getAllLayouts()
-                        .find(({ id }) => id == this.plugin.settings.default)
+                        .some(({ id }) => id == settings.default)
                 ) {
-                    this.plugin.settings.default = Layout5e.id;
+                    settings.default = Layout5e.id;
+                    manager.setDefaultLayout(Layout5e.id);
                     await this.plugin.saveSettings();
                 }
-
-                d.setValue(this.plugin.settings.default ?? Layout5e.id);
+                for (const { id, name } of manager.getAllLayouts())
+                    d.addOption(id, name);
+                d.setValue(settings.default);
 
                 d.onChange(async (v) => {
                     // A built-in layout that was the default stays in the list.
@@ -541,6 +389,37 @@ export default class StatblockSettingTab extends PluginSettingTab {
             statblockCreatorContainer.createDiv("additional");
 
         this.buildCustomLayouts(layoutContainer, containerEl);
+    }
+    async importLayout(layout: Layout) {
+        if (!layout?.name) throw new Error("The layout does not have a name.");
+        if (!Array.isArray(layout.blocks))
+            throw new Error("No blocks are defined in the layout.");
+        layout.diceParsing ??= [];
+        const { settings } = this.plugin;
+        if (
+            !settings.alwaysImport &&
+            hasScripts(layout) &&
+            !(await confirm(
+                this.app,
+                `"${layout.name}" includes JavaScript. It can execute code in your vault, which could cause loss or corruption of data. Are you sure you want to import this layout?`,
+                {
+                    yes: "Import",
+                    no: "Cancel",
+                    always: {
+                        label: "Import and don't ask again",
+                        chosen: () => (settings.alwaysImport = true)
+                    }
+                }
+            ))
+        )
+            return;
+        await this.addDuplicate(layout);
+    }
+    async addDuplicate(layout: Layout) {
+        const copy = this.getDuplicate(layout);
+        this.plugin.settings.layouts.push(copy);
+        this.plugin.manager.addLayout(copy);
+        await this.plugin.saveSettings();
     }
     generateBackups(el: HTMLElement, layoutsEl: HTMLDivElement) {
         const backups = this.plugin.host.layoutBackups;
@@ -579,170 +458,112 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 })
             );
     }
+    /** A copy with an ID of its own, and a name of its own if it's taken. */
     getDuplicate(layout: Layout): Layout {
-        if (
-            !this.plugin.manager
-                .getAllLayouts()
-                .find((l) => l.name == layout.name)
-        )
-            return { ...fastCopy(layout), id: nanoid() };
-        const names = this.plugin.manager
-            .getSortedLayoutNames()
-            .filter((name) => name.contains(`${layout.name} Copy`));
-
-        let temp = `${layout.name} Copy`;
-
-        let name = temp;
-        let index = 1;
-        while (names.includes(name)) {
-            name = `${temp} (${index})`;
-            index++;
-        }
-        const copy: Partial<DefaultLayout> = fastCopy(layout);
-        delete copy.edited;
-        delete copy.removed;
-        return { ...(copy as Layout), name, id: nanoid() };
+        const { edited, removed, updatable, version, ...copy } = fastCopy(
+            layout
+        ) as DefaultLayout;
+        const names = this.plugin.manager.getAllLayouts().map((l) => l.name);
+        let name = layout.name;
+        for (let n = 0; names.includes(name); n++)
+            name = `${layout.name} Copy${n ? ` (${n})` : ""}`;
+        return { ...copy, name, id: nanoid() };
     }
     buildCustomLayouts(
         layoutContainer: HTMLDivElement,
         outerContainer: HTMLDivElement
     ) {
         layoutContainer.empty();
+        const { manager, settings } = this.plugin;
 
-        for (const layout of this.plugin.manager.getAllDefaultLayouts()) {
-            if (!this.plugin.manager.isListed(layout)) continue;
-
-            const setting = new Setting(layoutContainer)
-                .setName(layout.name)
-                .addExtraButton((b) => {
-                    b.setIcon("pencil")
-                        .setTooltip("Edit")
-                        .setDisabled(Platform.isMobile)
-                        .onClick(() => {
-                            this.plugin.app.setting.close();
-                            this.plugin.host.editLayout(layout.id);
-                        });
-                });
-            if (layout.edited) {
-                setting.addExtraButton((b) =>
-                    b.setIcon("undo").onClick(async () => {
-                        const defLayout = DefaultLayouts.find(
-                            ({ id }) => id == layout.id
-                        )!;
-                        delete this.plugin.settings.defaultLayouts[layout.id];
-                        await this.plugin.saveSettings();
-                        this.plugin.manager.updateDefaultLayout(
-                            layout.id,
-                            defLayout
-                        );
-                        this.generateLayouts(outerContainer);
-                    })
+        for (const layout of manager.getAllDefaultLayouts()) {
+            if (!manager.isListed(layout)) continue;
+            const undo = async () => {
+                delete settings.defaultLayouts[layout.id];
+                await this.plugin.saveSettings();
+                manager.updateDefaultLayout(
+                    layout.id,
+                    DefaultLayouts.find(({ id }) => id == layout.id)!
                 );
-            }
-
-            setting
-                .addExtraButton((b) => {
-                    b.setIcon("duplicate-glyph")
-                        .setTooltip("Create Copy")
-                        .onClick(async () => {
-                            const dupe = this.getDuplicate(layout);
-                            this.plugin.settings.layouts.push(dupe);
-                            await this.plugin.saveSettings();
-                            this.plugin.manager.addLayout(dupe);
-
-                            this.buildCustomLayouts(
-                                layoutContainer,
-                                outerContainer
-                            );
-                        });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("import-glyph")
-                        .setTooltip("Export as JSON")
-                        .onClick(() => {
-                            const link = createEl("a");
-                            const file = new Blob([JSON.stringify(layout)], {
-                                type: "json"
-                            });
-                            const url = URL.createObjectURL(file);
-                            link.href = url;
-                            link.download = `${layout.name}.json`;
-                            link.click();
-                            URL.revokeObjectURL(url);
-                        });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("trash")
-                        .setTooltip("Delete")
-                        .onClick(async () => {
-                            layout.removed = true;
-                            this.plugin.settings.builtInLayouts =
-                                this.plugin.settings.builtInLayouts.filter(
-                                    (id) => id !== layout.id
-                                );
-                            this.plugin.settings.defaultLayouts[layout.id] =
-                                layout;
-                            await this.plugin.saveSettings();
-                            this.generateLayouts(outerContainer);
-                        });
-                });
+            };
+            const remove = async () => {
+                layout.removed = true;
+                settings.builtInLayouts = settings.builtInLayouts.filter(
+                    (id) => id !== layout.id
+                );
+                settings.defaultLayouts[layout.id] = layout;
+                await this.plugin.saveSettings();
+            };
+            this.layoutRow(
+                layout,
+                layoutContainer,
+                outerContainer,
+                remove,
+                layout.edited ? undo : undefined
+            );
         }
-        for (const layout of this.plugin.settings.layouts) {
-            new Setting(layoutContainer)
-                .setName(layout.name)
-                .addExtraButton((b) => {
-                    b.setIcon("pencil")
-                        .setTooltip("Edit")
-                        .setDisabled(Platform.isMobile)
-                        .onClick(() => {
-                            this.plugin.app.setting.close();
-                            this.plugin.host.editLayout(layout.id);
-                        });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("duplicate-glyph")
-                        .setTooltip("Create Copy")
-                        .onClick(async () => {
-                            const dupe = this.getDuplicate(layout);
-                            this.plugin.settings.layouts.push(dupe);
-                            await this.plugin.saveSettings();
-                            this.plugin.manager.addLayout(dupe);
-                            this.buildCustomLayouts(
-                                layoutContainer,
-                                outerContainer
-                            );
-                        });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("import-glyph")
-                        .setTooltip("Export as JSON")
-                        .onClick(() => {
-                            const link = createEl("a");
-                            const file = new Blob([JSON.stringify(layout)], {
-                                type: "json"
-                            });
-                            const url = URL.createObjectURL(file);
-                            link.href = url;
-                            link.download = `${layout.name}.json`;
-                            link.click();
-                            URL.revokeObjectURL(url);
-                        });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("trash")
-                        .setTooltip("Delete")
-                        .onClick(async () => {
-                            this.plugin.settings.layouts =
-                                this.plugin.settings.layouts.filter(
-                                    (l) => l !== layout
-                                );
-                            await this.plugin.saveSettings();
-                            this.plugin.manager.removeLayout(layout.id);
-
-                            this.generateLayouts(outerContainer);
-                        });
-                });
+        for (const layout of settings.layouts) {
+            this.layoutRow(layout, layoutContainer, outerContainer, async () => {
+                settings.layouts = settings.layouts.filter((l) => l !== layout);
+                manager.removeLayout(layout.id);
+                await this.plugin.saveSettings();
+            });
         }
+    }
+    layoutRow(
+        layout: Layout,
+        layoutContainer: HTMLDivElement,
+        outerContainer: HTMLDivElement,
+        remove: () => Promise<void>,
+        undo?: () => Promise<void>
+    ) {
+        const row = new Setting(layoutContainer).setName(layout.name);
+        const button = (
+            icon: string,
+            tooltip: string,
+            onClick: () => unknown,
+            disabled = false
+        ) =>
+            row.addExtraButton((b) =>
+                b
+                    .setIcon(icon)
+                    .setTooltip(tooltip)
+                    .setDisabled(disabled)
+                    .onClick(onClick)
+            );
+        button(
+            "pencil",
+            "Edit",
+            () => {
+                this.plugin.app.setting.close();
+                this.plugin.host.editLayout(layout.id);
+            },
+            Platform.isMobile
+        );
+        if (undo) {
+            button("undo", "Undo all changes", async () => {
+                await undo();
+                this.generateLayouts(outerContainer);
+            });
+        }
+        button("duplicate-glyph", "Create Copy", async () => {
+            await this.addDuplicate(layout);
+            this.buildCustomLayouts(layoutContainer, outerContainer);
+        });
+        button("import-glyph", "Export as JSON", () => {
+            const href = URL.createObjectURL(
+                new Blob([JSON.stringify(layout)], { type: "application/json" })
+            );
+            createEl("a", {
+                href,
+                attr: { download: `${layout.name}.json` }
+            }).click();
+            URL.revokeObjectURL(href);
+        });
+        button("trash", "Delete", async () => {
+            await remove();
+            this.generateLayouts(outerContainer);
+        });
     }
 
     generateMonsters(containerEl: HTMLDivElement) {
@@ -781,91 +602,13 @@ export default class StatblockSettingTab extends PluginSettingTab {
     }
 }
 
-class ConfirmModal extends FantasyStatblockModal {
-    saved: boolean = false;
-    constructor(public filtered: number, plugin: StatBlockPlugin) {
-        super(plugin);
-    }
-    onOpen() {
-        this.titleEl.setText("Are you sure?");
-        this.contentEl.createEl("p", {
-            text: `This will delete ${this.filtered} creatures. This cannot be undone.`
-        });
-        new Setting(this.contentEl)
-            .setClass("no-border-top")
-            .addButton((b) => {
-                b.setIcon("checkmark")
-                    .setCta()
-                    .onClick(() => {
-                        this.saved = true;
-                        this.close();
-                    });
-            })
-            .addExtraButton((b) =>
-                b.setIcon("cross").onClick(() => {
-                    this.close();
-                })
-            );
-    }
-}
-async function confirm(plugin: StatBlockPlugin): Promise<boolean> {
-    return new Promise((resolve, reject) => {
-        try {
-            const modal = new ConfirmImport(plugin);
-            modal.onClose = () => {
-                resolve(modal.confirmed);
-            };
-            modal.open();
-        } catch (e) {
-            reject();
-        }
-    });
-}
-class ConfirmImport extends FantasyStatblockModal {
-    confirmed: boolean = false;
-    constructor(public plugin: StatBlockPlugin) {
-        super(plugin);
-    }
-    async display() {
-        this.contentEl.empty();
-        this.contentEl.addClass("confirm-modal");
-        this.contentEl.createEl("p", {
-            text: "This Layout includes JavaScript blocks. JavaScript blocks can execute code in your vault, which could cause loss or corruption of data."
-        });
-        this.contentEl.createEl("p", {
-            text: "Are you sure you want to import this layout?"
-        });
-
-        const buttonContainerEl = this.contentEl.createDiv(
-            "confirm-buttons-container"
-        );
-        buttonContainerEl.createEl("a").createEl("small", {
-            cls: "dont-ask",
-            text: "Import and don't ask again"
-        }).onclick = async () => {
-            this.confirmed = true;
-            this.plugin.settings.alwaysImport = true;
-            this.close();
-        };
-
-        const buttonEl = buttonContainerEl.createDiv("confirm-buttons");
-        new ButtonComponent(buttonEl)
-            .setButtonText("Import")
-            .setCta()
-            .onClick(() => {
-                this.confirmed = true;
-                this.close();
-            });
-        buttonEl.createEl("a").createEl("small", {
-            cls: "dont-ask",
-            text: "Cancel"
-        }).onclick = () => {
-            this.close();
-        };
-    }
-    onOpen() {
-        this.display();
-    }
+/** Does it run code? Not counting the dice rules every layout has. */
+function hasScripts({ blocks, diceParsing }: Layout): boolean {
+    const known = getDiceParsingDefaults().map(({ parser }) => parser);
+    return (
+        !scripts(blocks as unknown as Block[]).next().done ||
+        diceParsing.some(({ parser }) => parser && !known.includes(parser))
+    );
 }
 
 /** The included layouts that aren't in the user's list, to add from. */

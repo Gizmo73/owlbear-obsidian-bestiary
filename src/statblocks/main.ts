@@ -1,10 +1,8 @@
 import {
-    addIcon,
     type Command,
     Component,
     MarkdownPostProcessorContext,
     Notice,
-    ObsidianProtocolHandler,
     parseYaml,
     type Plugin,
     WorkspaceLeaf
@@ -12,16 +10,10 @@ import {
 import domtoimage from "dom-to-image";
 
 import StatBlockRenderer from "./view/statblock";
-import { nanoid } from "./util/util";
-import type { Monster, StatblockParameters } from "../index";
+import type { Monster, StatblockData, StatblockParameters } from "index";
 import fastCopy from "fast-copy";
 
-import type { HomebrewCreature } from "obsidian-overload";
-import type {
-    DefaultLayout,
-    Layout,
-    StatblockItem
-} from "./layouts/layout.types";
+import type { StatblockItem } from "./layouts/layout.types";
 import { Layout5e } from "./layouts/basic 5e/basic5e";
 import { StatblockSuggester } from "./suggest";
 import { DefaultLayouts } from "./layouts";
@@ -29,16 +21,12 @@ import { isUnfinished } from "../shared/creature";
 import { escapeLineBreaks } from "../shared/linebreaks";
 import { findProblem } from "../shared/problems";
 import { showProblem } from "./view/problem";
-import type { StatblockData } from "index";
 import LayoutManager from "./layouts/manager";
 import { CREATURE_VIEW, CreatureView } from "./combatant";
 import { API } from "./api/api";
 import { Linkifier } from "./parser/linkify";
 import { Bestiary } from "./bestiary/bestiary";
 import type { LayoutBackups } from "../plugin/layout-backups";
-
-/** The Dice Roller plugin's EXPECTED_AVERAGE. */
-export const EXPECTED_AVERAGE = "Average";
 
 /** The Fantasy Statblocks release this code comes from; reported by the API. */
 const UPSTREAM_VERSION = { major: 4, minor: 10, patch: 3 };
@@ -51,7 +39,7 @@ export interface StatblockHost extends Plugin {
     layoutBackups: LayoutBackups;
 }
 
-export const DICE_ROLLER_SOURCE = "FANTASY_STATBLOCKS_PLUGIN";
+const DICE_ROLLER_SOURCE = "FANTASY_STATBLOCKS_PLUGIN";
 
 const DEFAULT_DATA: StatblockData = {
     monsters: [],
@@ -62,22 +50,12 @@ const DEFAULT_DATA: StatblockData = {
     default: Layout5e.name,
     useDice: true,
     renderDice: false,
-    export: true,
-    showAdvanced: false,
-    version: {
-        major: null,
-        minor: null,
-        patch: null
-    },
+    version: UPSTREAM_VERSION,
     paths: ["/"],
     autoParse: false,
     tryToRenderLinks: true,
     debug: false,
-    notifiedOfFantasy: false,
-    hideConditionHelp: false,
-    alwaysImport: false,
-    defaultLayoutsIntegrated: false,
-    atomicWrite: false
+    alwaysImport: false
 };
 
 /**
@@ -102,80 +80,57 @@ export default class StatBlockPlugin extends Component {
         return this.host.addCommand(command);
     }
 
-    getRoller(str: string) {
-        if (!this.canUseDiceRoller) return;
-        const roller = window.DiceRoller.getRollerSync(str, DICE_ROLLER_SOURCE);
-        return roller;
-    }
     getRollerString(str: string) {
         if (!this.canUseDiceRoller) return str;
         return window.DiceRoller.getRollerString(str, DICE_ROLLER_SOURCE);
     }
     get diceRollerInstalled() {
-        if (window.DiceRoller != null) {
-            return true;
-        }
-        return false;
+        return window.DiceRoller != null;
     }
     get canUseDiceRoller() {
-        if (this.diceRollerInstalled) {
-            return this.settings.useDice;
-        }
-        return false;
+        return this.diceRollerInstalled && this.settings.useDice;
+    }
+    /** Tell Dice Roller how dice in statblocks look. */
+    setUpDiceRoller() {
+        if (!this.diceRollerInstalled) return;
+        window.DiceRoller.registerSource(DICE_ROLLER_SOURCE, {
+            showDice: true,
+            shouldRender: this.settings.renderDice,
+            showFormula: false,
+            showParens: false,
+            expectedValue: "Average",
+            text: null
+        });
     }
 
-    get creature_view() {
-        const leaves = this.app.workspace.getLeavesOfType(CREATURE_VIEW);
-        const leaf = leaves?.length ? leaves[0] : null;
-        if (leaf && leaf.view && leaf.view instanceof CreatureView)
-            return leaf.view;
+    get creatureLeaves(): (WorkspaceLeaf & {
+        loadIfDeferred?: () => Promise<void>;
+    })[] {
+        return this.app.workspace.getLeavesOfType(CREATURE_VIEW);
     }
     /** The Creature pane, if one is open. A pane in a background tab isn't loaded until it's needed. */
     async findCreatureView(): Promise<CreatureView | undefined> {
-        const [leaf] = this.app.workspace.getLeavesOfType(CREATURE_VIEW);
-        await (
-            leaf as WorkspaceLeaf & { loadIfDeferred?: () => Promise<void> }
-        )?.loadIfDeferred?.();
-        return this.creature_view;
+        const [leaf] = this.creatureLeaves;
+        await leaf?.loadIfDeferred?.();
+        if (leaf?.view instanceof CreatureView) return leaf.view;
     }
     async openCreatureView(newPane: boolean = false) {
-        let leaf: WorkspaceLeaf;
-        const existing = this.app.workspace.getLeavesOfType(CREATURE_VIEW);
-
-        if (!newPane && existing?.length) {
-            leaf = existing.shift();
-        } else {
-            if (newPane && existing?.length) {
-                leaf = this.app.workspace.createLeafInParent(
-                    existing[0].parent,
-                    existing[0].parent.children.length
-                );
-            } else {
-                leaf = this.app.workspace.getRightLeaf(true);
-            }
-            await leaf.setViewState({
-                type: CREATURE_VIEW
-            });
+        const { workspace } = this.app;
+        let [leaf] = this.creatureLeaves;
+        if (!leaf || newPane) {
+            leaf = leaf
+                ? workspace.createLeafInParent(
+                      leaf.parent,
+                      leaf.parent.children.length
+                  )
+                : workspace.getRightLeaf(true);
+            await leaf.setViewState({ type: CREATURE_VIEW });
         }
-        await this.app.workspace.revealLeaf(leaf);
-        await (
-            leaf as WorkspaceLeaf & { loadIfDeferred?: () => Promise<void> }
-        ).loadIfDeferred?.();
+        await workspace.revealLeaf(leaf);
+        await leaf.loadIfDeferred?.();
         return leaf.view as CreatureView;
     }
 
-    #creaturePaneProtocolHandler: ObsidianProtocolHandler = (data) => {
-        const name = data?.creature ?? data?.name ?? "";
-
-        if (Bestiary.hasCreature(name)) {
-            const creature = Bestiary.get(name);
-            if (!this.creature_view) {
-                this.openCreatureView().then((v) => v.render(creature));
-            } else {
-                this.creature_view.render(creature);
-            }
-        }
-    };
     /** Called by the host once this component is loaded. */
     async start() {
         this.app.workspace.trigger("fantasy-statblocks:loaded", null);
@@ -196,36 +151,21 @@ export default class StatBlockPlugin extends Component {
             defaultMod: false
         });
 
-        this.addCommand({
-            id: "open-creature-view",
-            name: "Open Creature pane",
-            checkCallback: (checking) => {
-                const existing =
-                    this.app.workspace.getLeavesOfType(CREATURE_VIEW);
-                if (!existing.length) {
-                    if (!checking) {
-                        this.openCreatureView();
-                    }
+        // Two commands for one thing, so either can keep its hotkey.
+        for (const [id, name, open] of [
+            ["open-creature-view", "Open Creature pane", false],
+            ["reveal-creature-view", "Reveal Creature pane", true]
+        ] as const) {
+            this.addCommand({
+                id,
+                name,
+                checkCallback: (checking) => {
+                    if (this.creatureLeaves.length > 0 !== open) return false;
+                    if (!checking) this.openCreatureView();
                     return true;
                 }
-                return false;
-            }
-        });
-        this.addCommand({
-            id: "reveal-creature-view",
-            name: "Reveal Creature pane",
-            checkCallback: (checking) => {
-                const existing =
-                    this.app.workspace.getLeavesOfType(CREATURE_VIEW);
-                if (existing.length) {
-                    if (!checking) {
-                        this.openCreatureView();
-                    }
-                    return true;
-                }
-                return false;
-            }
-        });
+            });
+        }
         this.addCommand({
             id: "open-new-creature-view",
             name: "Open new Creature pane",
@@ -233,22 +173,21 @@ export default class StatBlockPlugin extends Component {
                 this.openCreatureView(true);
             }
         });
-        this.host.addRibbonIcon("skull", "Open Creature pane", async (evt) => {
+        this.host.addRibbonIcon("skull", "Open Creature pane", (evt) => {
             this.openCreatureView(evt.getModifierState("Meta"));
         });
 
+        // obsidian://creature-pane?name=Goblin
         this.host.registerObsidianProtocolHandler(
             "creature-pane",
-            this.#creaturePaneProtocolHandler.bind(this)
+            async ({ creature, name }) => {
+                const monster = Bestiary.get(creature ?? name);
+                if (monster) (await this.openCreatureView()).render(monster);
+            }
         );
 
-        addIcon(
-            "markdown-icon",
-            `<svg fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Pro 6.2.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2022 Fonticons, Inc. --><path d="M593.8 59.1H46.2C20.7 59.1 0 79.8 0 105.2v301.5c0 25.5 20.7 46.2 46.2 46.2h547.7c25.5 0 46.2-20.7 46.1-46.1V105.2c0-25.4-20.7-46.1-46.2-46.1zM338.5 360.6H277v-120l-61.5 76.9-61.5-76.9v120H92.3V151.4h61.5l61.5 76.9 61.5-76.9h61.5v209.2zm135.3 3.1L381.5 256H443V151.4h61.5V256H566z"/></svg>`
-        );
-
-        (window["FantasyStatblocks"] = this.api) &&
-            this.register(() => delete window["FantasyStatblocks"]);
+        window.FantasyStatblocks = this.api;
+        this.register(() => delete window.FantasyStatblocks);
 
         this.host.registerMarkdownCodeBlockProcessor(
             "statblock",
@@ -261,27 +200,11 @@ export default class StatBlockPlugin extends Component {
             CREATURE_VIEW,
             (leaf: WorkspaceLeaf) => new CreatureView(leaf, this)
         );
-        if (this.canUseDiceRoller) {
-            window.DiceRoller.registerSource(DICE_ROLLER_SOURCE, {
-                showDice: true,
-                shouldRender: this.settings.renderDice,
-                showFormula: false,
-                showParens: false,
-                expectedValue: EXPECTED_AVERAGE,
-                text: null
-            });
-        }
+        this.setUpDiceRoller();
         this.registerEvent(
-            this.app.workspace.on("dice-roller:loaded", () => {
-                window.DiceRoller.registerSource(DICE_ROLLER_SOURCE, {
-                    showDice: true,
-                    shouldRender: this.settings.renderDice,
-                    showFormula: false,
-                    showParens: false,
-                    expectedValue: EXPECTED_AVERAGE,
-                    text: null
-                });
-            })
+            this.app.workspace.on("dice-roller:loaded", () =>
+                this.setUpDiceRoller()
+            )
         );
     }
 
@@ -293,28 +216,6 @@ export default class StatBlockPlugin extends Component {
         };
         this.settings.fieldDefaults = { ...this.settings.fieldDefaults };
         this.settings.builtInLayouts = [...(this.settings.builtInLayouts ?? [])];
-        if (!this.settings.defaultLayoutsIntegrated) {
-            for (const layout of this.settings.layouts) {
-                layout.id = nanoid();
-            }
-            this.settings.default = (
-                this.layouts.find(
-                    ({ name }) => name == this.settings.default
-                ) ?? Layout5e
-            ).id;
-
-            this.settings.defaultLayoutsIntegrated = true;
-        }
-        if (Array.isArray(this.settings.defaultLayouts)) {
-            const map: Record<string, DefaultLayout> = {};
-            for (const layout of this.settings
-                .defaultLayouts as DefaultLayout[]) {
-                if (layout.removed || layout.edited) {
-                    map[layout.id] = layout;
-                }
-            }
-            this.settings.defaultLayouts = map;
-        }
         for (const layout of DefaultLayouts) {
             if (!(layout.id in this.settings.defaultLayouts)) continue;
             if (layout.version == null) continue;
@@ -327,6 +228,7 @@ export default class StatBlockPlugin extends Component {
             existing.blocks = fastCopy(layout.blocks);
         }
 
+        // Older layouts have spell blocks without a field.
         function fixSpells(...blocks: StatblockItem[]) {
             for (const block of blocks) {
                 if (block.type == "spells") {
@@ -353,22 +255,12 @@ export default class StatBlockPlugin extends Component {
     }
     async saveMonster(monster: Monster, save: boolean = true) {
         if (!monster.name) return;
-        if (Bestiary.isLocal(monster.name)) {
-            //already exists, replace it
-            const index = this.settings.monsters.findIndex(
-                ([name]) => name === monster.name
-            );
-            if (index >= 0) {
-                this.settings.monsters.splice(index, 1, [
-                    monster.name,
-                    monster
-                ]);
-            } else {
-                this.settings.monsters.push([monster.name, monster]);
-            }
-        } else {
-            this.settings.monsters.push([monster.name, monster]);
-        }
+        const { monsters } = this.settings;
+        const index = monsters.findIndex(([name]) => name === monster.name);
+        monsters.splice(index < 0 ? monsters.length : index, 1, [
+            monster.name,
+            monster
+        ]);
         Bestiary.addLocalCreature(monster);
 
         if (save) {
@@ -376,19 +268,19 @@ export default class StatBlockPlugin extends Component {
         }
     }
     async saveMonsters(monsters: Monster[]) {
-        for (let monster of monsters) {
+        for (const monster of monsters) {
             await this.saveMonster(monster, false);
         }
         await this.saveSettings();
     }
 
     async updateMonster(oldMonster: Monster, newMonster: Monster) {
-        await this.deleteMonsters(oldMonster.name);
+        if (oldMonster.name) await this.deleteMonsters(oldMonster.name);
         await this.saveMonster(newMonster);
     }
 
     async deleteMonsters(...monsters: string[]) {
-        for (let monster of monsters) {
+        for (const monster of monsters) {
             Bestiary.removeLocalCreature(monster);
         }
         this.settings.monsters = this.settings.monsters.filter(
@@ -397,43 +289,21 @@ export default class StatBlockPlugin extends Component {
         await this.saveSettings();
     }
 
-    exportAsPng(name: string, containerEl: Element) {
-        function filter(node: HTMLElement) {
-            return !node.hasClass || !node.hasClass("clickable-icon");
-        }
-        const content =
-            containerEl.querySelector<HTMLDivElement>(".statblock-content");
-        if (content) delete content.style["boxShadow"];
-        domtoimage
-            .toPng(containerEl, {
-                filter: filter,
+    async exportAsPng(name: string, containerEl: Element) {
+        containerEl
+            .querySelector<HTMLElement>(".statblock-content")
+            ?.style.removeProperty("box-shadow");
+        try {
+            const href = await domtoimage.toPng(containerEl, {
+                filter: (node: HTMLElement) =>
+                    !node.hasClass?.("clickable-icon"),
                 style: { height: "100%" }
-            })
-            .then((url) => {
-                const link = document.createElement("a");
-                link.download = name + ".png";
-                link.href = url;
-                link.click();
-                link.detach();
-            })
-            .catch((e) => {
-                new Notice(
-                    `There was an error creating the image: \n\n${e.message}`
-                );
-                console.error(e);
             });
-    }
-
-    get layouts() {
-        return this.manager.getAllLayouts();
-    }
-
-    get defaultLayout() {
-        return this.manager.getDefaultLayout();
-    }
-
-    getLayoutOrDefault(monster: Monster): Layout {
-        return this.manager.getLayoutOrDefault(monster.layout);
+            createEl("a", { href, attr: { download: `${name}.png` } }).click();
+        } catch (e) {
+            new Notice(`There was an error creating the image: \n\n${e.message}`);
+            console.error(e);
+        }
     }
 
     async postprocessor(
@@ -446,7 +316,6 @@ export default class StatBlockPlugin extends Component {
 
         let params: StatblockParameters;
         try {
-            /** Replace Links */
             params = parseYaml(
                 Linkifier.transformSource(escapeLineBreaks(source))
             );
@@ -481,9 +350,5 @@ export default class StatBlockPlugin extends Component {
                 context: ctx.sourcePath
             })
         );
-    }
-    //backwards-compat
-    render(creature: HomebrewCreature, el: HTMLElement, display?: string) {
-        this.api.render(creature, el, display);
     }
 }

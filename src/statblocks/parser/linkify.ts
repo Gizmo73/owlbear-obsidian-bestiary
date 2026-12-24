@@ -96,11 +96,6 @@ class LinkifierClass extends Component {
             /(.+?)(\*?,|\*?$)/g,
             (_, spell, splitter) => `${this.linkify(spell, context)}${splitter}`
         );
-
-        /*  return spells
-            .split(",")
-            .map((spell) => this.linkify(spell, context))
-            .join(","); */
     }
 
     /**
@@ -113,16 +108,6 @@ class LinkifierClass extends Component {
     transformSource(source: string) {
         return LinkStringifier.transformSource(source);
     }
-    /**
-     * This can be used to transform a source coming from frontmatter, that could possibly
-     * have wikilinks defined as an array.
-     * @param source Source to transform.
-     * @returns {string} A transformed source, with links replaced.
-     */
-    transformYamlSource(source: string) {
-        return LinkStringifier.transformYamlSource(source);
-    }
-
     stringifyLinks(source: string) {
         return LinkStringifier.stringifyLinks(source);
     }

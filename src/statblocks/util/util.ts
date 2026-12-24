@@ -31,10 +31,6 @@ export function getMod(arg0: number) {
     return `${mod >= 0 ? "+" : "-"}${Math.abs(mod)}`;
 }
 
-export function traitMapFrom(traits: Trait[] = []): Map<string, Trait> {
-    return new Map(traits.map((t) => [t.name, t]));
-}
-
 export function stringify(
     property: Record<string, any> | string | any[] | number | boolean,
     depth: number = 0,

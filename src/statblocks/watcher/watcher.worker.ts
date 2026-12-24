@@ -1,5 +1,4 @@
 import type { Monster } from "index";
-import copy from "fast-copy";
 import type { CachedMetadata, FrontMatterInfo } from "obsidian";
 import { transformTraits } from "src/util/util";
 import YAML from "yaml";
@@ -16,14 +15,14 @@ interface FileDetails {
 interface IWorkerData {
     debug: boolean;
     queue: string[];
-    file: {
+    /** Without data if the note has nothing to read. */
+    file?: {
         statblock: "frontmatter" | "inline";
         content: string;
         info: FrontMatterInfo;
         file: FileDetails;
     };
     get: string;
-    done: string;
     update: {
         monster: Monster;
         path: string;
@@ -31,25 +30,17 @@ interface IWorkerData {
     save: void;
     /** This note has no creature (any more). */
     none: string;
-    read: string;
-    content: {
-        path: string;
-        content: string;
-    };
 }
 
 interface WorkerMessage<T extends keyof IWorkerData> {
     type: T;
-    data: IWorkerData[T];
+    data?: IWorkerData[T];
 }
-
-export type WorkerData<T extends keyof IWorkerData> = IWorkerData[T];
 
 export type DebugMessage = WorkerMessage<"debug">;
 export type QueueMessage = WorkerMessage<"queue">;
 export type FileCacheMessage = WorkerMessage<"file">;
 export type GetFileCacheMessage = WorkerMessage<"get">;
-export type FinishFileMessage = WorkerMessage<"done">;
 export type UpdateEventMessage = WorkerMessage<"update">;
 export type NoneMessage = WorkerMessage<"none">;
 export type SaveMessage = WorkerMessage<"save">;
@@ -61,58 +52,47 @@ class Parser {
     parsing: boolean = false;
     debug: boolean;
 
-    constructor() {
-        //Add Files to Queue
-        ctx.addEventListener("message", (event: MessageEvent<QueueMessage>) => {
-            if (event.data.type == "queue") {
-                this.add(...event.data.data);
+    /** Waits for the note that was asked for; the plugin answers one at a time. */
+    #received: ((message: FileCacheMessage) => void) | null = null;
 
-                if (this.debug) {
-                    console.debug(
-                        `Fantasy Statblocks: Received queue message for ${event.data.data.length} paths`
-                    );
+    constructor() {
+        ctx.addEventListener(
+            "message",
+            ({
+                data: message
+            }: MessageEvent<QueueMessage | DebugMessage | FileCacheMessage>) => {
+                switch (message.type) {
+                    case "queue":
+                        this.add(...message.data);
+                        break;
+                    case "debug":
+                        this.debug = message.data;
+                        break;
+                    case "file":
+                        this.#received?.(message);
+                        break;
                 }
             }
-        });
-        ctx.addEventListener("message", (event: MessageEvent<DebugMessage>) => {
-            if (event.data.type == "debug") {
-                this.debug = event.data.data;
-            }
-        });
+        );
+    }
+    log(message: string) {
+        if (this.debug) console.debug(`Fantasy Statblocks: ${message}`);
     }
     add(...paths: string[]) {
-        if (this.debug) {
-            console.debug(
-                `Fantasy Statblocks: Adding ${paths.length} paths to queue`
-            );
-        }
+        this.log(`Adding ${paths.length} paths to queue`);
         this.queue.push(...paths);
         if (!this.parsing) this.parse();
     }
     processContent(content: string, file: FileDetails) {
-        if (this.debug)
-            console.debug(`Fantasy Statblocks: Process Content: ${file.path}`);
-        let statBlock = this.findFirstStatBlock(content);
+        const statBlock = this.findFirstStatBlock(content);
         if (statBlock) {
-            if (this.debug)
-                console.debug(
-                    `Fantasy Statblocks: found Statblock: ${JSON.stringify(
-                        statBlock
-                    )}`
-                );
-
-            const frontmatter = LinkStringifier.transformSource(
-                escapeLineBreaks(statBlock)
-            );
-            const monster: Monster = Object.assign(
-                {},
-                YAML.parse(frontmatter),
-                {
-                    mtime: file.mtime
-                }
-            );
-            if (this.debug)
-                console.debug(`Fantasy Statblocks: ${JSON.stringify(monster)}`);
+            const monster: Monster = {
+                ...YAML.parse(
+                    LinkStringifier.transformSource(escapeLineBreaks(statBlock))
+                ),
+                mtime: file.mtime
+            };
+            this.log(`${file.path} has ${JSON.stringify(monster)}`);
             // A template with its placeholder name isn't a creature yet.
             if (hasRealName(monster)) {
                 this.processMonster(monster, file);
@@ -122,24 +102,18 @@ class Parser {
         ctx.postMessage<NoneMessage>({ type: "none", data: file.path });
     }
 
-    findFirstStatBlock(content: string): string {
-        let matches = content.match(
+    findFirstStatBlock(content: string): string | undefined {
+        return content.match(
             /^```[^\S\r\n]*statblock\s?\n([\s\S]+?)^```/m
-        );
-        if (matches) {
-            return matches[1];
-        }
-        return null;
+        )?.[1];
     }
     async parse() {
         this.parsing = true;
         while (this.queue.length) {
             const path = this.queue.shift();
-            if (this.debug) {
-                console.debug(
-                    `Fantasy Statblocks: Parsing ${path} for statblocks (${this.queue.length} to go)`
-                );
-            }
+            this.log(
+                `Parsing ${path} for statblocks (${this.queue.length} to go)`
+            );
             const event = await this.getFileData(path);
 
             if (!path.endsWith(".md")) {
@@ -151,10 +125,8 @@ class Parser {
 
             try {
                 if (statblock === "inline") {
-                    //statblock codeblock
                     this.processContent(event.data.content, file);
                 } else {
-                    //frontmatter
                     this.parseFrontmatter(event.data.info, file);
                 }
             } catch (e) {
@@ -162,38 +134,24 @@ class Parser {
                     `There was an error parsing the Statblock in ${path}: \n\n${e.message}`
                 );
             }
-
-            ctx.postMessage<FinishFileMessage>({ type: "done", data: path });
         }
         this.parsing = false;
-        ctx.postMessage<SaveMessage>({ type: "save", data: null });
+        ctx.postMessage<SaveMessage>({ type: "save" });
     }
 
-    async getFileData(path: string): Promise<FileCacheMessage | null> {
+    getFileData(path: string): Promise<FileCacheMessage> {
         return new Promise((resolve) => {
-            ctx.addEventListener(
-                "message",
-                (event: MessageEvent<FileCacheMessage | null>) => {
-                    if (event.data.type == "file") {
-                        resolve(event.data);
-                    }
-                }
-            );
+            this.#received = resolve;
             ctx.postMessage<GetFileCacheMessage>({ data: path, type: "get" });
         });
     }
     parseFrontmatter(info: FrontMatterInfo, file: FileDetails) {
         if (!info.exists) return;
 
-        const frontmatter = LinkStringifier.transformYamlSource(
-            info.frontmatter
-        );
-
-        const monster: Monster = this.validate(
-            Object.assign({}, copy(YAML.parse(frontmatter)), {
-                mtime: file.mtime
-            })
-        );
+        const monster: Monster = {
+            ...YAML.parse(LinkStringifier.transformSource(info.frontmatter)),
+            mtime: file.mtime
+        };
 
         if (monster.traits) {
             monster.traits = transformTraits([], monster.traits);
@@ -202,42 +160,27 @@ class Parser {
     }
 
     private processMonster(monster: Monster, file: FileDetails) {
-        if (monster.actions) {
-            monster.actions = transformTraits([], monster.actions);
+        for (const field of [
+            "actions",
+            "bonus_actions",
+            "reactions",
+            "legendary_actions"
+        ] as const) {
+            if (monster[field])
+                monster[field] = transformTraits([], monster[field]);
         }
-        if (monster.bonus_actions) {
-            monster.bonus_actions = transformTraits([], monster.bonus_actions);
-        }
-        if (monster.reactions) {
-            monster.reactions = transformTraits([], monster.reactions);
-        }
-        if (monster.legendary_actions) {
-            monster.legendary_actions = transformTraits(
-                [],
-                monster.legendary_actions
-            );
-        }
-        if (
-            monster["statblock-link"] &&
-            monster["statblock-link"].startsWith("#")
-        ) {
-            monster[
-                "statblock-link"
-            ] = `[${monster.name}](${file.path}${monster["statblock-link"]})`;
+        const link = monster["statblock-link"];
+        if (link?.startsWith("#")) {
+            monster["statblock-link"] =
+                `[${monster.name}](${file.path}${link})`;
         }
 
-        if (this.debug)
-            console.debug(
-                `Fantasy Statblocks: Adding ${monster.name} to bestiary from ${file.basename}`
-            );
+        this.log(`Adding ${monster.name} to bestiary from ${file.basename}`);
 
         ctx.postMessage<UpdateEventMessage>({
             type: "update",
             data: { monster, path: file.path }
         });
-    }
-    validate(draft: Partial<Monster>): Monster {
-        return draft as Monster;
     }
 }
 new Parser();

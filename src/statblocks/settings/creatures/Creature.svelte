@@ -4,14 +4,13 @@
     import { EditMonsterModal, ViewMonsterModal } from "../modal";
     import type { Monster } from "index";
     import { Bestiary } from "src/bestiary/bestiary";
-    import { getContext } from "../layout/context";
     import { NameFilter } from "./filters/filters";
-    import { createEventDispatcher } from "svelte";
+    import type StatBlockPlugin from "src/main";
+    import { getContext } from "svelte";
 
     export let item: Monster;
 
-    const dispatch = createEventDispatcher<{ close: void }>();
-    const plugin = getContext("plugin");
+    const plugin = getContext<StatBlockPlugin>("plugin");
     let content: Setting;
     const buildSetting = (node: HTMLElement) => {
         content = new Setting(node);
