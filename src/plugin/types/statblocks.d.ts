@@ -36,6 +36,7 @@ export default class Statblocks extends Component {
   openCreatureView(): Promise<CreatureView>;
   manager: {
     initialize(data: StatblockData): void;
+    getAllLayouts(): StatblockLayout[];
     getDefaultLayout(): StatblockLayout;
     getLayout(id: string): StatblockLayout | null;
     getFields(layout: StatblockLayout): Map<string, string | undefined>;

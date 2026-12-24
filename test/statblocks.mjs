@@ -386,7 +386,7 @@ async function editor() {
     { type: "ifelse", id: "e8", conditions: [{ condition: "return monster.level > 20", nested: [{ type: "group", id: "e9", properties: [], nested: [block("e10", "text", [], { text: "Mighty [[Link]]" })] }] }] },
     block("e11", "image", ["image"]),
   ] };
-  const page = await start({ disk: { [FS_FILE]: JSON.stringify({ ...fsData, layouts: [layout], default: "ed1" }) }, notes: { "Creatures/Wolf.md": note("Wolf", 13), "Creatures/Bat.md": "---\nstatblock: inline\n---\n```statblock\nname: Bat\n```\n" } });
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify({ ...fsData, layouts: [layout, { ...layout, id: "ed0", name: "Other" }], default: "ed1" }) }, notes: { "Creatures/Wolf.md": note("Wolf", 13), "Creatures/Bat.md": "---\nstatblock: inline\n---\n```statblock\nname: Bat\n```\n" } });
   await page.addStyleTag({ content: ".layout-editor { height: 640px; } :root { --size-4-8: 32px; --size-4-12: 48px; --interactive-accent: #7b6cd9; --text-on-accent: white; }" });
   await draw(page, "name: Wolf\nac: 13\n"); // a note that's open meanwhile
   const openEditor = () => page.evaluate(async () => { window.__app.setting = { close() {} }; window.__plugin.editLayout("ed1"); });
@@ -403,7 +403,7 @@ async function editor() {
   const click = async (id, options) => { await at(id).click(options); };
   const trail = () => page.locator(".layout-editor-trail").innerText().then((t) => t.replace(/\s+/g, " ").trim());
 
-  check("the editor shows the layout with the fullest creature", (await order()) === start0 && /Wolf/.test(await stage.innerText()) && (await page.getByLabel("Creature to show").inputValue()) === "Wolf", await order());
+  check("the editor shows the layout with the fullest creature", (await order()) === start0 && /Wolf/.test(await stage.innerText()) && /^Wolf$/.test((await page.getByLabel("Show another creature").innerText()).trim()), await order());
   check("...what the creature lacks as faint samples, conditions as well", (await at("e6").getAttribute("class")).includes("is-sample") && /poison/.test(await at("e6").innerText()) && !(await at("e4").getAttribute("class")).includes("is-sample") && /Only if: monster.level > 20/.test(await at("e8").innerText()), await stage.innerText());
   check("...and a name for what can't be drawn", /Image \(nothing to show\)/.test(await at("e11").innerText()));
   await page.getByLabel("Show all fields").click();
@@ -419,6 +419,34 @@ async function editor() {
   check("...and the trail picks the group around it", (await page.locator(".is-selected").getAttribute("data-block")) === "e2");
   await click("e10");
   check("links in it do nothing here", (await page.evaluate(() => window.__opened)) === undefined && (await trail()) === "Statblock › Only if › Group › Mighty [[Link]]", await trail());
+
+  // Another creature
+  const pickList = async () => { await page.getByLabel("Show another creature").click(); return page.locator(".suggestion-item").allInnerTexts(); };
+  const listed = await pickList();
+  await page.locator(".suggestion-item", { hasText: "Saved Ogre" }).click();
+  await settle();
+  check("another creature can be picked", listed.sort().join() === "Bat,Saved Ogre,Wolf" && /Ogre/i.test(await stage.innerText()) && /59/.test(await at("e5").innerText()) && !/Wolf/.test(await stage.innerText()), [listed, await stage.innerText()]);
+  await page.evaluate((md) => window.__app.save("Creatures/Late.md", md), note("Latecomer", 17));
+  await wait(page, 900);
+  await pickList();
+  await page.locator(".prompt-input").fill("late");
+  await page.locator(".suggestion-item").click();
+  await settle();
+  check("...one added since as well", /Latecomer/.test(await stage.innerText()) && /17/.test(await at("e4").innerText()), await stage.innerText());
+  await page.evaluate((md) => window.__app.save("Creatures/Late.md", md), note("Latecomer", 18));
+  await wait(page, 1300);
+  check("...and it follows its note", /18/.test(await at("e4").innerText()), await at("e4").innerText());
+
+  // The ⋮ menu
+  const menu = () => page.evaluate(() => {
+    const items = [];
+    const make = () => { const i = { setTitle: (t) => ((i.title = t), i), setIcon: () => i, setDisabled: (d) => ((i.off = d), i), onClick: (f) => ((i.click = f), i) }; return i; };
+    const m = { addItem: (f) => { const i = make(); f(i); items.push(i); return m; }, addSeparator: () => m };
+    window.__app.leaves.at(-1).view.onPaneMenu(m, "more-options");
+    window.__menu = items;
+    return items.filter((i) => !i.off).map((i) => i.title);
+  });
+  check("the menu has something in it", (await menu()).join() === 'Show another creature,Edit "Other"', await menu());
 
   // Buttons, undo and redo
   await click("e6");
@@ -469,6 +497,18 @@ async function editor() {
   for (let i = 0; i < 3; i++) await page.locator(".layout-editor-stage").press("Control+z");
   await settle();
   check("...all undone", (await order()) === start0, await order());
+
+  await click("e7");
+  await page.getByLabel("Move up").click();
+  await menu();
+  await page.evaluate(() => window.__menu.find((i) => /Discard/.test(i.title)).click());
+  await settle();
+  const discarded = await order();
+  await page.getByLabel("Undo").click();
+  await settle();
+  check("discarding goes back to what's saved, and can be undone", discarded === start0 && (await order()) !== start0, [discarded, await order()]);
+  await page.getByLabel("Undo").click();
+  await settle();
 
   // Adding, changing, removing
   await click("e7");

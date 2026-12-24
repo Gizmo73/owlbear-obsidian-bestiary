@@ -199,6 +199,7 @@ export class ItemView extends Component {
   app: App;
   constructor(public leaf: Any) { super(); this.app = w.__app; this.containerEl.createDiv(); this.contentEl = this.containerEl.createDiv("view-content"); }
   async setState() {}
+  onPaneMenu() {}
   registerDomEvent() {}
 }
 export class Modal {
@@ -216,6 +217,25 @@ export class Modal {
 export class PluginSettingTab { containerEl: Any = make("div"); constructor(public app: App, public plugin: Any) {} hide() {} }
 export class Notice { constructor(m: Any) { w.__notices.push(typeof m === "string" ? m : m.textContent); } }
 export class Menu { items: Any[] = []; addItem(f: Any) { const i: Any = new Proxy({}, { get: () => () => i }); f(i); return this; } showAtMouseEvent() {} addSeparator() { return this; } }
+/** Lists everything that contains what's typed; a click picks. */
+export class FuzzySuggestModal extends Modal {
+  setPlaceholder() {}
+  open() {
+    const self = this as Any;
+    const input = self.contentEl.createEl("input", { cls: "prompt-input" });
+    const list = self.contentEl.createDiv();
+    const show = () => {
+      list.empty();
+      for (const item of self.getItems()) {
+        const text = self.getItemText(item);
+        if (text.toLowerCase().includes(input.value.toLowerCase())) list.createDiv({ cls: "suggestion-item", text }).addEventListener("click", () => { self.close(); self.onChooseItem(item); });
+      }
+    };
+    input.addEventListener("input", show);
+    show();
+    super.open();
+  }
+}
 export class Scope { register() {} }
 
 class Control {

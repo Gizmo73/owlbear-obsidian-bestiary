@@ -135,3 +135,4 @@ export class BasesView {}
 export class NullValue {}
 export const setIcon = () => {};
 export class ItemView {}
+export class FuzzySuggestModal {}

@@ -2,7 +2,7 @@
 // Nothing outside it changes until Save. It only changes the layout's blocks, so colours and other
 // options set elsewhere in the meantime are kept.
 
-import { Component, ItemView, Modal, Notice, Setting, setIcon, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { Component, FuzzySuggestModal, ItemView, Modal, Notice, Setting, debounce, setIcon, type Menu, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { creatures, drawStatblock, newBlock, openBlockOptions, saveBlocks } from "#statblocks/editing";
 import type OwlbearBestiaryBridge from "./main";
 import { isBlank } from "../shared/creature";
@@ -71,6 +71,8 @@ class LayoutEditorView extends ItemView {
   private saved = "[]";
   private selected: string | null = null;
   private creature: Record<string, unknown> = {};
+  /** The user picked the creature, so it isn't swapped for a fuller one. */
+  private chosen = false;
   private samples = true;
   private preview = false;
   private saving = false;
@@ -162,14 +164,36 @@ class LayoutEditorView extends ItemView {
         else void this.draw();
       }),
     );
-    // When Obsidian starts with this open, the creatures aren't read yet.
-    this.registerEvent(
-      events.on("fantasy-statblocks:bestiary:resolved", () => {
-        if (!this.layout || !isBlank(this.creature.name)) return;
-        this.pickCreature();
-        void this.render();
-      }),
-    );
+    // Creatures come in while Obsidian starts, and change when their notes do.
+    const follow = debounce(() => {
+      if (!this.layout) return;
+      const before = JSON.stringify(this.creature);
+      const now = isBlank(this.creature.name) ? null : creatures().find((c) => c.name === this.creature.name);
+      if (now) this.creature = now;
+      else if (!this.chosen && creatures().length) this.pickCreature();
+      if (JSON.stringify(this.creature) === before) return;
+      this.renderBar();
+      void this.draw();
+    }, 500);
+    for (const event of ["resolved", "updated"]) this.registerEvent(events.on(`fantasy-statblocks:bestiary:${event}`, follow));
+  }
+
+  /** The view's ⋮ menu. */
+  onPaneMenu(menu: Menu, source: string) {
+    super.onPaneMenu(menu, source);
+    if (source !== "more-options" || !this.layout) return;
+    const add = (title: string, icon: string, enabled: boolean, click: () => void) =>
+      menu.addItem((i) => i.setTitle(title).setIcon(icon).setDisabled(!enabled).onClick(click));
+    add("Save layout", "save", this.dirty, () => void this.save());
+    add("Discard unsaved changes", "rotate-ccw", this.dirty, () => {
+      this.blocks = JSON.parse(this.saved) as Block[];
+      this.changed(); // so Undo brings them back
+    });
+    add("Show another creature", "search", true, () => this.chooseCreature());
+    menu.addSeparator();
+    for (const layout of this.statblocks.manager.getAllLayouts()) {
+      if (layout.id !== this.id) add(`Edit "${layout.name}"`, "layout-template", true, () => void openLayoutEditor(this.plugin, layout.id));
+    }
   }
 
   async onClose() {
@@ -182,6 +206,7 @@ class LayoutEditorView extends ItemView {
   private start(id: string) {
     this.id = id;
     const layout = this.layout;
+    (this.leaf as unknown as { updateHeader?(): void }).updateHeader?.(); // the tab's title has the layout's name
     if (!layout) {
       this.canvasEl.empty();
       this.canvasEl.createEl("p", { text: "This layout is no longer there." });
@@ -211,7 +236,16 @@ class LayoutEditorView extends ItemView {
 
   private pickCreature(name?: string) {
     const all = creatures();
-    this.creature = (name ? all.find((c) => c.name === name) : fullest(all, this.fields().keys())) ?? {};
+    this.creature = (name ? all.find((c) => String(c.name) === name) : fullest(all, this.fields().keys())) ?? {};
+  }
+
+  private chooseCreature() {
+    new CreatureModal(this.app, (name) => {
+      this.chosen = true;
+      this.pickCreature(name);
+      this.renderBar();
+      void this.draw();
+    }).open();
   }
 
   // ------------------------------------------------------------ drawing
@@ -278,18 +312,10 @@ class LayoutEditorView extends ItemView {
     button("undo-2", "Undo", this.history.canUndo, () => this.undo());
     button("redo-2", "Redo", this.history.canRedo, () => this.redo());
 
-    const names = creatures()
-      .map((c) => String(c.name))
-      .sort((a, b) => a.localeCompare(b));
-    if (names.length) {
-      const select = bar.createEl("select", { cls: "dropdown", attr: { "aria-label": "Creature to show" } });
-      for (const name of names) select.createEl("option", { text: name, attr: { value: name } });
-      select.value = String(this.creature.name ?? "");
-      select.addEventListener("change", () => {
-        this.pickCreature(select.value);
-        void this.draw();
-      });
-    }
+    const creature = bar.createEl("button", { cls: "layout-editor-creature", attr: { "aria-label": "Show another creature" } });
+    creature.createSpan({ text: isBlank(this.creature.name) ? "Choose a creature" : String(this.creature.name) });
+    setIcon(creature.createSpan(), "chevrons-up-down");
+    creature.addEventListener("click", () => this.chooseCreature());
     const toggle = (text: string, on: boolean, change: (on: boolean) => void) => {
       const label = bar.createEl("label", { cls: "layout-editor-toggle" });
       const box = label.createEl("input", { type: "checkbox" });
@@ -737,6 +763,22 @@ class LayoutEditorView extends ItemView {
       if (type === "property" || type === "text") text("Show when empty", "fallback", "Instead of a dash, if it isn't hidden.");
       toggle("Line after it", "hasRule");
     }
+  }
+}
+
+class CreatureModal extends FuzzySuggestModal<string> {
+  constructor(app: LayoutEditorView["app"], private pick: (name: string) => void) {
+    super(app);
+    this.setPlaceholder("Creature to show");
+  }
+  getItems() {
+    return creatures().map((c) => String(c.name));
+  }
+  getItemText(name: string) {
+    return name;
+  }
+  onChooseItem(name: string) {
+    this.pick(name);
   }
 }
 
