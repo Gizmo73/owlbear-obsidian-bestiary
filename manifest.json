@@ -1,7 +1,7 @@
 {
   "id": "owlbear-bestiary-bridge",
   "name": "Owlbear Bestiary Bridge",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "minAppVersion": "1.5.7",
   "description": "Statblocks and a bestiary for your vault, connected to the Obsidian Bestiary extension in Owlbear Rodeo.",
   "author": "Gizmo73",
