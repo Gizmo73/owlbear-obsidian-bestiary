@@ -6,18 +6,6 @@ import { MarkdownView, Notice, parseYaml, type Editor, type MarkdownPostProcesso
 import { parseEncounterBlock, type StagedEncounter } from "../shared/encounter";
 import type OwlbearBestiaryBridge from "./main";
 
-const STYLE = `
-.obb-encounter { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); background: var(--background-secondary); }
-.obb-encounter-head { display: flex; gap: var(--size-4-2); align-items: baseline; flex-wrap: wrap; }
-.obb-encounter-title { font-weight: var(--font-semibold); }
-.obb-encounter-party, .obb-encounter-note { color: var(--text-muted); font-size: var(--font-ui-small); }
-.obb-creatures { margin: var(--size-4-1) 0 var(--size-4-2); padding-left: var(--size-4-5); }
-.obb-creatures .obb-count { color: var(--text-muted); font-variant-numeric: tabular-nums; margin-right: 4px; }
-.obb-creatures .obb-unknown { color: var(--text-muted); font-style: italic; }
-.obb-actions { display: flex; gap: var(--size-4-2); align-items: center; flex-wrap: wrap; }
-.obb-sent { color: var(--text-success); font-size: var(--font-ui-small); }
-`;
-
 interface BlockInfo {
   encounter: StagedEncounter;
   parsedOk: boolean;
@@ -172,12 +160,6 @@ function blockAtCursor(editor: Editor): { source: string; lineStart: number } | 
 }
 
 export function registerEncounters(plugin: OwlbearBestiaryBridge) {
-  const style = document.createElement("style");
-  style.id = "owlbear-bestiary-bridge-style";
-  style.textContent = STYLE;
-  document.head.appendChild(style);
-  plugin.register(() => style.remove());
-
   // Only one plugin can draw a code block language; leave it to Initiative Tracker while it's on.
   if (!plugin.initiativeTrackerEnabled) {
     try {

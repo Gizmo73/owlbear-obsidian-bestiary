@@ -3,6 +3,7 @@
 
 import { App, Modal, Notice, Setting, TFile, parseYaml } from "obsidian";
 import { escapeLineBreaks, mapStatblocks, realLineBreaks } from "../shared/linebreaks";
+import { count as howMany } from "./ui";
 
 interface Conversion {
   kind: "statblock-line-breaks";
@@ -15,10 +16,9 @@ interface Found {
 }
 
 const FILE_NAME = "last line break conversion.json";
-const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /** Convert a note's statblocks. A block that wouldn't read exactly the same afterwards is left alone. */
-export function convertNote(note: string): { text: string; count: number; left: number } {
+function convertNote(note: string): { text: string; count: number; left: number } {
   let count = 0;
   let left = 0;
   const text = mapStatblocks(note, (source) => {
@@ -70,7 +70,7 @@ export class LineBreaksModal extends Modal {
     if (found.length) {
       const total = found.reduce((n, f) => n + f.count, 0);
       contentEl.createEl("p", {
-        text: `${plural(total, "\\n")} in the statblocks of ${plural(found.length, "note")} will become real line breaks. The statblocks will look the same. The notes as they are now are kept in "${this.folder}", so you can undo it here.`,
+        text: `${howMany(total, "\\n")} in the statblocks of ${howMany(found.length, "note")} will become real line breaks. The statblocks will look the same. The notes as they are now are kept in "${this.folder}", so you can undo it here.`,
       });
       contentEl.createEl("p", { text: "Fantasy Statblocks itself shows these line breaks as spaces, so undo this first if you ever go back to it." });
       const list = contentEl.createEl("ul");
@@ -80,7 +80,7 @@ export class LineBreaksModal extends Modal {
     }
     if (left) {
       contentEl.createEl("p", {
-        text: `${plural(left, "\\n")} will be left alone: the text after it starts with spaces, or the statblock has a mistake in it.`,
+        text: `${howMany(left, "\\n")} will be left alone: the text after it starts with spaces, or the statblock has a mistake in it.`,
       });
     }
     const buttons = new Setting(contentEl);
@@ -129,13 +129,13 @@ export class LineBreaksModal extends Modal {
     const data: Conversion = { kind: "statblock-line-breaks", createdAt: new Date().toISOString(), notes: { ...(await this.last())?.notes, ...notes } };
     await adapter.write(this.path, JSON.stringify(data, null, 2));
     const { done, skipped } = await this.replace(notes, "before", "after");
-    new Notice(`Converted ${plural(done, "note")}.${skipped.length ? `\n\nChanged in the meantime, so left alone:\n${skipped.join("\n")}` : ""}`, 8000);
+    new Notice(`Converted ${howMany(done, "note")}.${skipped.length ? `\n\nChanged in the meantime, so left alone:\n${skipped.join("\n")}` : ""}`, 8000);
   }
 
   private async undo(last: Conversion) {
     const { done, skipped } = await this.replace(last.notes, "after", "before");
     if (!skipped.length) await this.app.vault.adapter.remove(this.path);
-    new Notice(`Put back ${plural(done, "note")}.${skipped.length ? `\n\nEdited, moved or put back since, so left alone:\n${skipped.join("\n")}` : ""}`, 10000);
+    new Notice(`Put back ${howMany(done, "note")}.${skipped.length ? `\n\nEdited, moved or put back since, so left alone:\n${skipped.join("\n")}` : ""}`, 10000);
   }
 
   /** Swap each note's text, only if it's exactly what we expect. */

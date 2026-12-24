@@ -3,37 +3,7 @@ import type { Monster } from "index";
 import type StatBlockPlugin from "src/main";
 import { Watcher } from "src/watcher/watcher";
 import { stringify } from "src/util/util";
-import type { EventRef, Events, Workspace } from "obsidian";
-
-declare module "obsidian" {
-    interface Workspace {
-        trigger(name: "fantasy-statblocks:bestiary:resolved"): void;
-        trigger(name: "fantasy-statblocks:bestiary:updated"): void;
-        trigger(
-            name: "fantasy-statblocks:bestiary:creature-added",
-            creature: Monster
-        ): void;
-        trigger<T extends string>(
-            name: `fantasy-statblocks:bestiary:indexed:${T}`
-        ): void;
-        trigger<T extends string>(
-            name: `fantasy-statblocks:bestiary:sorted:${T}`,
-            values: Array<Monster>
-        ): void;
-        on(
-            name: `fantasy-statblocks:bestiary:creature-added`,
-            callback: (creature: Monster) => void
-        ): EventRef;
-        on<T extends string>(
-            name: `fantasy-statblocks:bestiary:indexed:${T}`,
-            callback: () => void
-        ): EventRef;
-        on<T extends string>(
-            name: `fantasy-statblocks:bestiary:sorted:${T}`,
-            callback: (values: Array<Monster>) => void
-        ): EventRef;
-    }
-}
+import type { EventRef, Workspace } from "obsidian";
 
 class BestiaryClass {
     #bestiary: Map<string, Monster> = new Map();

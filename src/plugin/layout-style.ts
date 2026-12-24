@@ -1,6 +1,6 @@
 // The layout editor's Colours tab. It only reports changes; the editor shows and stores them.
 
-import { Menu, setIcon } from "obsidian";
+import { Menu } from "obsidian";
 import { styleDefaults } from "#statblocks/editing";
 import {
   STYLE_GROUPS,
@@ -18,8 +18,9 @@ import {
   type Mode,
   type StyleItem,
 } from "../shared/layout-style";
+import { iconButton } from "./ui";
 
-export interface StyleHost {
+interface StyleHost {
   css(): Css;
   mode: Mode;
   setMode(mode: Mode): void;
@@ -74,12 +75,7 @@ function row(parent: HTMLElement, host: StyleHost, item: StyleItem, fonts: HTMLE
   const now = () => resolve(host.css(), item.key, host.mode, styleDefaults);
   const show = controlFor(control, host, item, fonts);
 
-  const button = (icon: string, label: string, click: (event: MouseEvent) => void) => {
-    const b = el.createEl("button", { cls: "clickable-icon", attr: { "aria-label": `${label}: ${item.label}` } });
-    setIcon(b, icon);
-    b.addEventListener("click", click);
-    return b;
-  };
+  const button = (icon: string, label: string, click: (event: MouseEvent) => void) => iconButton(el, icon, `${label}: ${item.label}`, click);
   const link = button("link", "Same as", (event) => {
     const menu = new Menu();
     const current = raw(host.css(), item.key, host.mode, styleDefaults);

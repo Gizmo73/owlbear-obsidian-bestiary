@@ -1,6 +1,6 @@
 <script lang="ts">
     import { ExtraButtonComponent, Notice } from "obsidian";
-    import type { Monster } from "obsidian-overload";
+    import type { Monster } from "index";
     import type { ActionItem } from "src/layouts/layout.types";
 
     export let block: ActionItem;

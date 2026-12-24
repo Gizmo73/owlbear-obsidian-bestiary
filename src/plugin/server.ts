@@ -4,7 +4,7 @@
 import http from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 
-export interface BridgeServerOptions {
+interface BridgeServerOptions {
   port: number;
   /** Origins (scheme://host:port) allowed to open the socket. */
   allowedOrigins: string[];

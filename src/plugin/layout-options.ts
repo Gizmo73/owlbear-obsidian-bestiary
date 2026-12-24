@@ -6,19 +6,15 @@ import { defaultDiceRules, newBlock, styleDefaults } from "#statblocks/editing";
 import type Statblocks from "#statblocks";
 import type { StatblockLayout } from "#statblocks";
 import { codeBox, type CodeOptions } from "./code-box";
-import { checkButton, checkCallback, checkCondition, checkDice, checkDiceRule, checkElement, checkModifier, checkPattern, type Outcome } from "./layout-checks";
+import { checkButton, checkCallback, checkCondition, checkDice, checkDiceRule, checkElement, checkModifier, checkPattern } from "./layout-checks";
 import { hex } from "./layout-style";
+import { iconButton, showOutcome, type Outcome } from "./ui";
 import { wouldRepeat } from "../shared/layout-scripts";
 import { ABILITY_TABLE } from "../shared/layouts";
 import { resolve, type Css, type Mode } from "../shared/layout-style";
 import { FIELDS, isDivider, type Block } from "../shared/layout-tree";
 
-export interface DiceRule {
-  id: string;
-  regex: string;
-  parser: string;
-  desc?: string;
-}
+type DiceRule = NonNullable<StatblockLayout["diceParsing"]>[number];
 /** What a layout has besides its blocks and colours. */
 export interface LayoutOptions {
   name: string;
@@ -65,14 +61,9 @@ function fold(panel: HTMLElement, host: OptionsHost, of: string, name: string, u
 
 const code = (parent: HTMLElement, host: OptionsHost, options: CodeOptions) => host.own(codeBox(host.app, parent, options));
 
-function buttons(parent: HTMLElement, all: [icon: string, label: string, enabled: boolean, click: () => void][]) {
+export function buttons(parent: HTMLElement, all: [icon: string, label: string, enabled: boolean, click: () => void][]) {
   const row = parent.createDiv("layout-editor-buttons");
-  for (const [icon, label, enabled, click] of all) {
-    const b = row.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
-    setIcon(b, icon);
-    b.disabled = !enabled;
-    b.addEventListener("click", click);
-  }
+  for (const [icon, label, enabled, click] of all) iconButton(row, icon, label, click, enabled);
 }
 /** Up, down and remove for one of a list. */
 function listButtons<T>(parent: HTMLElement, what: string, list: T[], i: number, change: (f: (list: T[]) => void) => void, least = 0) {
@@ -373,12 +364,7 @@ function renderDiceRules(panel: HTMLElement, host: OptionsHost, rules: DiceRule[
     listButtons(part, `rule ${i + 1}`, rules, i, change);
     const now = () => host.options().diceParsing?.[i] ?? rule;
     const outcome = createDiv("layout-editor-outcome");
-    const show = () => {
-      const { ok, text } = checkPattern(now().regex, now().desc ?? "");
-      outcome.setText(text);
-      outcome.toggleClass("is-error", ok === false);
-      outcome.toggleClass("is-good", ok === true);
-    };
+    const show = () => showOutcome(outcome, checkPattern(now().regex, now().desc ?? ""));
     for (const [key, name, desc] of [["desc", "Example", "Text it should find."], ["regex", "Pattern", "A regular expression."]] as const) {
       new Setting(part).setName(name).setDesc(desc).addText((t) => {
         t.setValue(rule[key] ?? "");

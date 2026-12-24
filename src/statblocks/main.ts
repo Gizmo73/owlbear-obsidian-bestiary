@@ -1,7 +1,7 @@
 import {
     type Command,
     Component,
-    MarkdownPostProcessorContext,
+    type MarkdownPostProcessorContext,
     Notice,
     parseYaml,
     type Plugin,
@@ -37,6 +37,7 @@ export interface StatblockHost extends Plugin {
     /** Stores the settings, backing up layouts that changed. */
     saveStatblockData(data: StatblockData): Promise<void>;
     layoutBackups: LayoutBackups;
+    editLayout(id: string): void;
 }
 
 const DICE_ROLLER_SOURCE = "FANTASY_STATBLOCKS_PLUGIN";
@@ -133,7 +134,7 @@ export default class StatBlockPlugin extends Component {
 
     /** Called by the host once this component is loaded. */
     async start() {
-        this.app.workspace.trigger("fantasy-statblocks:loaded", null);
+        this.app.workspace.trigger("fantasy-statblocks:loaded");
 
         await this.loadSettings();
         await this.saveSettings();

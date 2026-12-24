@@ -4,6 +4,7 @@
 import * as obsidian from "obsidian";
 import { Keymap, debounce, setIcon, type BasesPropertyId, type BasesView, type QueryController } from "obsidian";
 import type OwlbearBestiaryBridge from "./main";
+import { BESTIARY_EVENTS, iconButton, onWorkspace } from "./ui";
 import {
   COLUMNS,
   LISTS,
@@ -22,7 +23,6 @@ import {
 const VIEW = "owlbear-bestiary";
 const SAVED = ["crMin", "crMax", ...LISTS] as const;
 const PLURALS: Record<ListFilter, string> = { type: "types", size: "sizes", role: "roles", environment: "environments" };
-const EVENTS = ["resolved", "updated"].map((e) => `fantasy-statblocks:bestiary:${e}`);
 
 export function registerBestiaryView(plugin: OwlbearBestiaryBridge) {
   if (typeof plugin.registerBasesView !== "function") return; // Obsidian before 1.10
@@ -66,14 +66,13 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
 
     onload() {
       const update = debounce(() => this.onDataUpdated(), 200, true);
-      const workspace = this.app.workspace as unknown as { on(name: string, f: () => void): obsidian.EventRef };
       const elsewhere = (event: Event) => {
         if (!(event.target as HTMLElement).closest?.(".bestiary-view-pick")) this.closeLists();
       };
       const doc = this.el.ownerDocument; // may be a pop-out window's
       doc.addEventListener("pointerdown", elsewhere);
       this.register(() => doc.removeEventListener("pointerdown", elsewhere));
-      for (const event of EVENTS) this.registerEvent(workspace.on(event, update));
+      for (const event of BESTIARY_EVENTS) this.registerEvent(onWorkspace(this.app, event, update));
     }
 
     onunload() {
@@ -279,9 +278,7 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
 
     /** Opens the note in a new tab, so the list stays; hovering previews it. */
     private addNoteButton(cell: HTMLElement, row: Row) {
-      const button = cell.createEl("button", { cls: "clickable-icon", attr: { "aria-label": `Open note: ${row.name}` } });
-      setIcon(button, "file-text");
-      button.addEventListener("click", (event) => {
+      const button = iconButton(cell, "file-text", `Open note: ${row.name}`, (event) => {
         event.stopPropagation(); // the row shows the creature
         void this.app.workspace.openLinkText(row.path, "", "tab");
       });

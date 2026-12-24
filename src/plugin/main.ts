@@ -5,15 +5,16 @@
 // It also owns the campaign's combat data (players, parties, encounters, token
 // images) and the `encounter` code block, so Initiative Tracker isn't needed.
 
-import { App, Notice, Platform, Plugin, PluginSettingTab, Setting, debounce } from "obsidian";
+import { Notice, Platform, Plugin, debounce } from "obsidian";
 import Statblocks, { type StatblockData } from "#statblocks";
-import StatblockSettingTab from "#statblocks/settings";
 import type { BridgeServer } from "./server";
 import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
 import { addLayoutBack, convertAbilityTables, layoutState, repairLayoutIds } from "../shared/layouts";
 import { registerBestiaryView } from "./bestiary-view";
 import { registerEncounters } from "./encounters";
 import { openLayoutEditor, registerLayoutEditor } from "./layout-editor";
+import { BridgeSettingTab } from "./settings-tab";
+import { BESTIARY_EVENTS, count, onWorkspace } from "./ui";
 import {
   DEFAULT_PORT,
   EXTENSION_ORIGINS,
@@ -140,14 +141,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     this.addSettingTab(this.settingTab);
 
     const rebuild = debounce(() => this.rebuildIndex(true), 1500, true);
-    for (const event of [
-      "fantasy-statblocks:bestiary:resolved",
-      "fantasy-statblocks:bestiary:updated",
-      "fantasy-statblocks:loaded",
-    ]) {
-      // Fantasy Statblocks' own onUpdated() only fires once, so listen to its workspace events.
-      this.registerEvent((this.app.workspace as unknown as WorkspaceEvents).on(event, rebuild));
-    }
+    for (const event of [...BESTIARY_EVENTS, "fantasy-statblocks:loaded"]) this.registerEvent(onWorkspace(this.app, event, rebuild));
 
     await this.startStatblocks();
     registerEncounters(this);
@@ -278,7 +272,6 @@ export default class OwlbearBestiaryBridge extends Plugin {
     }
     this.settings.importedFromFantasyStatblocks = Date.now();
     await this.saveSettings();
-    const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
     new Notice(
       `Imported from Fantasy Statblocks: ${count(layouts, "layout")} and ${count(creatures, "saved creature")}.` +
         (repaired.length ? `\n\nSome layouts shared an ID and were separated:\n${repaired.join("\n")}` : ""),
@@ -344,28 +337,24 @@ export default class OwlbearBestiaryBridge extends Plugin {
   private async respond(req: Request): Promise<unknown> {
     switch (req.kind) {
       case "hello": {
-        const welcome: Welcome = {
+        return {
           protocol: PROTOCOL_VERSION,
           vault: this.app.vault.getName(),
           bestiaryVersion: this.version,
           creatureCount: this.index.length,
           statblocksPlugin: !!window.FantasyStatblocks,
-        };
-        return welcome;
+        } satisfies Welcome;
       }
       case "getBestiary": {
         if (!this.index.length) this.rebuildIndex(false);
-        const payload: BestiaryPayload = {
+        return {
           version: this.version,
           vault: this.app.vault.getName(),
           creatures: this.index,
-        };
-        return payload;
+        } satisfies BestiaryPayload;
       }
-      case "showCreature": {
-        const result: ShowResult = { shown: this.settings.showOnSelect ? await this.showCreature(req.name) : null };
-        return result;
-      }
+      case "showCreature":
+        return { shown: this.settings.showOnSelect ? await this.showCreature(req.name) : null } satisfies ShowResult;
       case "getParties":
         return this.parties();
       case "saveParty":
@@ -579,7 +568,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     await this.saveSettings();
     if (players || parties || encounters || manual) {
       new Notice(
-        `Owlbear Bestiary Bridge imported from Initiative Tracker: ${parties} parties, ${players} players, ${encounters} saved encounters.`,
+        `Imported from Initiative Tracker: ${count(parties, "party")}, ${count(players, "player")} and ${count(encounters, "saved encounter")}.`,
         8000,
       );
     }
@@ -591,11 +580,8 @@ export default class OwlbearBestiaryBridge extends Plugin {
 
   renderStatus() {
     if (!this.statusEl) return;
-    let text: string;
-    if (this.serverState === "failed") text = "Owlbear: not running";
-    else if (this.clients > 0) text = `Owlbear: connected${this.clients > 1 ? ` (${this.clients})` : ""}`;
-    else text = "Owlbear: waiting";
-    this.statusEl.setText(text);
+    const state = this.serverState === "failed" ? "not running" : !this.connected ? "waiting" : `connected${this.clients > 1 ? ` (${this.clients})` : ""}`;
+    this.statusEl.setText(`Owlbear: ${state}`);
     this.statusEl.setAttr(
       "aria-label",
       `Owlbear Bestiary Bridge · 127.0.0.1:${this.settings.port} · ${this.index.length} creatures`,
@@ -637,136 +623,5 @@ export default class OwlbearBestiaryBridge extends Plugin {
     }
     this.push({ push: "partiesChanged" });
     this.push({ push: "encountersChanged" });
-  }
-}
-
-interface WorkspaceEvents {
-  on(name: string, callback: () => void): import("obsidian").EventRef;
-}
-
-const LAYOUT_CALLBACK = "try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}";
-
-class BridgeSettingTab extends PluginSettingTab {
-  page: "owlbear" | "statblocks" = "owlbear";
-  private statblockTab: StatblockSettingTab | null = null;
-
-  constructor(
-    app: App,
-    private plugin: OwlbearBestiaryBridge,
-  ) {
-    super(app, plugin);
-  }
-
-  display() {
-    this.hide();
-    const { containerEl } = this;
-    containerEl.empty();
-    const { statblocks } = this.plugin;
-    if (!statblocks) {
-      new Setting(containerEl)
-        .setName("Statblocks")
-        .setDesc(
-          "Fantasy Statblocks is still enabled, so it draws your statblocks. Disable it and restart Obsidian to let this plugin do it: your layouts, settings and saved creatures are copied across.",
-        );
-      this.showOwlbear(containerEl);
-      return;
-    }
-    const pages = new Setting(containerEl);
-    for (const [page, label] of [["owlbear", "Owlbear"], ["statblocks", "Statblocks"]] as const) {
-      pages.addButton((b) => {
-        b.setButtonText(label).onClick(() => {
-          this.page = page;
-          this.display();
-        });
-        if (page === this.page) b.setCta();
-      });
-    }
-    const pageEl = containerEl.createDiv();
-    if (this.page === "owlbear") {
-      this.showOwlbear(pageEl);
-      return;
-    }
-    this.statblockTab = new StatblockSettingTab(this.app, statblocks);
-    this.statblockTab.containerEl = pageEl;
-    void this.statblockTab.display();
-  }
-
-  hide() {
-    this.statblockTab?.hide();
-    this.statblockTab = null;
-  }
-
-  private showOwlbear(containerEl: HTMLElement) {
-    const s = this.plugin.settings;
-
-    new Setting(containerEl)
-      .setName("Show selected tokens in the Creature pane")
-      .setDesc("When you select a linked token in Owlbear, open its statblock in the Creature pane.")
-      .addToggle((t) =>
-        t.setValue(s.showOnSelect).onChange(async (v) => {
-          s.showOnSelect = v;
-          await this.plugin.saveSettings();
-        }),
-      );
-
-    new Setting(containerEl).setName("Encounters and parties").setHeading();
-    new Setting(containerEl)
-      .setName("Encounter blocks")
-      .setDesc(
-        this.plugin.encounterBlocks
-          ? "This plugin shows `encounter` blocks with a Send to Owlbear button."
-          : this.plugin.initiativeTrackerEnabled
-            ? "Initiative Tracker is still enabled, so it draws `encounter` blocks. Disable it and restart Obsidian to get Send to Owlbear buttons. Meanwhile use the command “Send encounter under cursor to Owlbear”."
-            : "Restart Obsidian to show `encounter` blocks with a Send to Owlbear button.",
-      );
-    new Setting(containerEl)
-      .setName("Import from Initiative Tracker")
-      .setDesc(
-        `${s.parties.length} parties, ${s.players.length} players and ${s.encounters.length} encounters stored here. ` +
-          "Importing again only adds what's missing.",
-      )
-      .addButton((b) =>
-        b.setButtonText("Import").onClick(async () => {
-          await this.plugin.importFromInitiativeTracker(true);
-          this.display();
-        }),
-      );
-    new Setting(containerEl)
-      .setName("“Add to Owlbear” button for statblocks")
-      .setDesc(
-        "In your statblock layout, set an Action block's callback to this, and delete the old Initiative Tracker buttons.",
-      )
-      .addText((t) => {
-        t.setValue(LAYOUT_CALLBACK).setDisabled(true);
-        t.inputEl.style.width = "100%";
-      })
-      .addButton((b) =>
-        b.setButtonText("Copy").onClick(async () => {
-          await navigator.clipboard.writeText(LAYOUT_CALLBACK);
-          new Notice("Copied");
-        }),
-      );
-
-    new Setting(containerEl).setName("Connection").setHeading();
-    new Setting(containerEl)
-      .setName("Port")
-      .setDesc(
-        `Local port the Owlbear extension connects to (default ${DEFAULT_PORT}). ` +
-          "If you change it, set the same port in the extension's panel in Owlbear.",
-      )
-      .addText((t) =>
-        t.setValue(String(s.port)).onChange(async (v) => {
-          const port = Number(v);
-          if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
-          s.port = port;
-          await this.plugin.saveSettings();
-        }),
-      )
-      .addButton((b) =>
-        b.setButtonText("Restart").onClick(async () => {
-          await this.plugin.startServer();
-          new Notice(`Owlbear Bestiary Bridge listening on 127.0.0.1:${s.port}`);
-        }),
-      );
   }
 }

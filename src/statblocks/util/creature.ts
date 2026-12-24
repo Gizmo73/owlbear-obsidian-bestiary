@@ -1,4 +1,4 @@
-import type { Monster } from "../../index";
+import type { Monster } from "../index";
 import { renderMatches, type FuzzyMatch } from "obsidian";
 import { FuzzyInputSuggest } from "@javalent/utilities";
 import { stringify } from "./util";

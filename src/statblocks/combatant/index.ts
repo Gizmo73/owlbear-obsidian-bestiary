@@ -63,14 +63,11 @@ export class CreatureView extends ItemView {
                 inputEl.dispatchEvent(new Event("input", { bubbles: true }));
         }, 100);
         search.inputEl.addEventListener("focus", () => this.#saveOpenNotes());
-        for (const event of ["resolved", "updated"] as const) {
-            this.registerEvent(
-                // @ts-ignore both are declared, but not as one overload
-                this.app.workspace.on(
-                    `fantasy-statblocks:bestiary:${event}`,
-                    refresh
-                )
-            );
+        for (const event of [
+            "fantasy-statblocks:bestiary:resolved",
+            "fantasy-statblocks:bestiary:updated"
+        ] as const) {
+            this.registerEvent(this.app.workspace.on(event, refresh));
         }
         suggester.onSelect(async (v) => {
             if (v) {

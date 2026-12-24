@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p src/statblocks",
     "test": "node test/unit.mjs && node test/plugin-smoke.mjs && node build.mjs && node test/statblocks.mjs && node test/e2e.mjs"
   },
   "devDependencies": {

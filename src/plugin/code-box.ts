@@ -1,6 +1,6 @@
 // A box to write JavaScript in, with what it does for the creature shown under it.
 
-import { Modal, setIcon, type App } from "obsidian";
+import { Modal, type App } from "obsidian";
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
@@ -8,7 +8,7 @@ import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } fr
 import { EditorState } from "@codemirror/state";
 import { EditorView, drawSelection, keymap, lineNumbers } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import type { Outcome } from "./layout-checks";
+import { iconButton, showOutcome, type Outcome } from "./ui";
 
 export interface CodeOptions {
   code: string;
@@ -35,12 +35,7 @@ export function codeBox(app: App, parent: HTMLElement, options: CodeOptions, lar
   const box = parent.createDiv("layout-editor-code");
   const outcome = createDiv({ cls: "layout-editor-outcome", attr: { role: "status" } });
   let checking = 0;
-  const show = () => {
-    const { ok, text } = options.check(view.state.doc.toString());
-    outcome.setText(text);
-    outcome.toggleClass("is-error", ok === false);
-    outcome.toggleClass("is-good", ok === true);
-  };
+  const show = () => showOutcome(outcome, options.check(view.state.doc.toString()));
   const view = new EditorView({
     parent: box,
     state: EditorState.create({
@@ -67,11 +62,7 @@ export function codeBox(app: App, parent: HTMLElement, options: CodeOptions, lar
       ],
     }),
   });
-  if (!large) {
-    const enlarge = box.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Larger window" } });
-    setIcon(enlarge, "maximize-2");
-    enlarge.addEventListener("click", () => new CodeModal(app, view, options).open());
-  }
+  if (!large) iconButton(box, "maximize-2", "Larger window", () => new CodeModal(app, view, options).open());
   parent.append(outcome);
   show();
   return view;

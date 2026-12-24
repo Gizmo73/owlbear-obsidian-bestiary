@@ -16,11 +16,12 @@ import {
   type LayoutSnapshot,
   type SnapshotReason,
 } from "../shared/layouts";
+import { count } from "./ui";
 
 export const DEFAULT_BACKUP_FOLDER = "Statblock Backups";
 const KEEP = 10;
 
-export interface BackupHost {
+interface BackupHost {
   app: App;
   /** Vault folder for the snapshots. */
   backupFolder(): string;
@@ -140,7 +141,7 @@ export class RestoreLayoutsModal extends Modal {
         .addButton((b) =>
           b.setButtonText("Restore all").onClick(async () => {
             restoreSnapshot(this.data, snapshot);
-            await this.finish(`Restored ${snapshot.layouts.length} layout${snapshot.layouts.length === 1 ? "" : "s"}.`);
+            await this.finish(`Restored ${count(snapshot.layouts.length, "layout")}.`);
           }),
         );
       for (const layout of [...snapshot.layouts, ...Object.values(snapshot.defaultLayouts).filter((l) => l.edited)]) {

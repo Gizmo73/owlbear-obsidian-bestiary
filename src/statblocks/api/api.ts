@@ -1,31 +1,11 @@
 import fastCopy from "fast-copy";
 import type { Monster } from "index";
 import { Component, MarkdownRenderer } from "obsidian";
-import type { HomebrewCreature } from "obsidian-overload";
 import { Bestiary } from "src/bestiary/bestiary";
 import type StatBlockPlugin from "src/main";
 import { LinkStringifier } from "src/parser/stringifier";
 import StatBlockRenderer from "src/view/statblock";
 
-declare global {
-    interface Window {
-        FantasyStatblocks: API;
-    }
-}
-
-declare module "obsidian" {
-    interface Workspace {
-        on(name: "fantasy-statblocks:loaded", callback: () => void): EventRef;
-        on(
-            name: "fantasy-statblocks:bestiary:resolved",
-            callback: () => void
-        ): EventRef;
-        on(
-            name: "fantasy-statblocks:bestiary:updated",
-            callback: () => void
-        ): EventRef;
-    }
-}
 export class API {
     #plugin: StatBlockPlugin;
     constructor(plugin: StatBlockPlugin) {
@@ -178,20 +158,14 @@ export class API {
     }
 
     render(
-        creature: HomebrewCreature,
+        creature: Partial<Monster>,
         el: HTMLElement,
         display?: string
     ): Component {
-        const monster: Monster = Object.assign<
-            Partial<Monster>,
-            HomebrewCreature
-        >(
-            {},
-            fastCopy(this.getCreatureFromBestiary(creature.name ?? "") ?? {}),
-            //@ts-ignore
-            fastCopy(creature)
-        ) as Monster;
-        if (!monster) return new Component();
+        const monster = fastCopy({
+            ...this.getCreatureFromBestiary(creature.name ?? ""),
+            ...creature
+        }) as Monster;
         if (display) {
             monster.name = display;
         }

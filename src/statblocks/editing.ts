@@ -23,8 +23,10 @@ export { withScript } from "src/view/script";
 export { getDiceParsingDefaults as defaultDiceRules };
 
 /** What colours, fonts and sizes are unless a layout sets them. */
-export const styleDefaults: Record<string, string | null> =
-    DefaultLayoutCSSProperties;
+export const styleDefaults = DefaultLayoutCSSProperties as Record<
+    string,
+    string | null
+>;
 
 export interface EditingOptions {
     /** As it really is, to decide on conditions; the one drawn may have samples. */

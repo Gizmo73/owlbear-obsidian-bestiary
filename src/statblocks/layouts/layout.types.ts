@@ -1,4 +1,4 @@
-import type { Monster } from "../../index";
+import type { Monster } from "../index";
 import type { LayoutCSSProperties } from "./layout.css";
 
 const StatblockItemTypes = [
@@ -217,7 +217,8 @@ export interface StatblockItemMap
     action: ActionItem;
 }
 
-export interface Layout {
+// (Types, not interfaces: src/shared takes them as plain objects.)
+export type Layout = {
     name: string;
     id: string;
     diceParsing?: DiceParsing[];
@@ -226,14 +227,14 @@ export interface Layout {
     forceColumns?: boolean;
     columnWidth?: number;
     blocks: StatblockItem[];
-}
+};
 
-export interface DefaultLayout extends Layout {
+export type DefaultLayout = Layout & {
     edited?: boolean;
     removed?: boolean;
     version?: number;
     updatable?: boolean;
-}
+};
 
 export type DiceParsing = {
     regex: string;

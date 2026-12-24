@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Monster } from "../../../index";
+    import type { Monster } from "index";
     import { getContext } from "svelte";
     import { scriptFailed, withScript } from "../script";
     import type { PropertyItem } from "../../layouts/layout.types";

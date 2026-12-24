@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Monster } from "types";
+    import type { Monster } from "index";
     import type { TextItem } from "src/layouts/layout.types";
     import { stringify } from "src/util/util";
 

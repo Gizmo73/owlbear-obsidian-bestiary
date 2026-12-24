@@ -3,12 +3,8 @@
 import { withScript } from "#statblocks/editing";
 import { isBlank } from "../shared/creature";
 import { guardLoops, mistake, mistakeLine } from "../shared/layout-scripts";
+import type { Outcome } from "./ui";
 
-/** `ok`: whether it does something for this creature; null if there's nothing to tell yet. */
-export interface Outcome {
-  ok: boolean | null;
-  text: string;
-}
 type Creature = Record<string, unknown>;
 
 const good = (text: string): Outcome => ({ ok: true, text });
