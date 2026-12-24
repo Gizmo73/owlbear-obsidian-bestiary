@@ -59,7 +59,9 @@ export default class StatblockSettingTab extends PluginSettingTab {
             this.generateParseSettings(containerEl.createDiv());
             this.generateAdvancedSettings(containerEl.createDiv());
 
-            this.generateLayouts(containerEl.createDiv());
+            this.generateLayouts(
+                containerEl.createDiv("statblock-settings-layouts")
+            );
 
             this.generateMonsters(containerEl.createDiv());
 

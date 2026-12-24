@@ -118,6 +118,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
   encounterBlocks = false;
   /** The statblock half; null while Fantasy Statblocks is still enabled and doing that job. */
   statblocks: Statblocks | null = null;
+  private settingTab!: BridgeSettingTab;
   layoutBackups = new LayoutBackups({ app: this.app, backupFolder: () => this.settings.layoutBackupFolder });
 
   get plugins(): Plugins {
@@ -135,7 +136,8 @@ export default class OwlbearBestiaryBridge extends Plugin {
   async onload() {
     await this.readSettings();
     if (Platform.isDesktopApp) this.statusEl = this.addStatusBarItem();
-    this.addSettingTab(new BridgeSettingTab(this.app, this));
+    this.settingTab = new BridgeSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
 
     const rebuild = debounce(() => this.rebuildIndex(true), 1500, true);
     for (const event of [
@@ -209,6 +211,15 @@ export default class OwlbearBestiaryBridge extends Plugin {
 
   loadStatblockData(): StatblockData | null {
     return this.settings.statblocks;
+  }
+
+  /** Open the settings at the list of layouts. */
+  openLayoutSettings() {
+    const { setting } = this.app as unknown as { setting: { open(): void; openTabById(id: string): void } };
+    this.settingTab.page = "statblocks";
+    setting.open();
+    setting.openTabById(this.manifest.id);
+    this.settingTab.containerEl.querySelector(".statblock-settings-layouts")?.scrollIntoView();
   }
 
   /** For the statblock settings. */
@@ -636,7 +647,7 @@ interface WorkspaceEvents {
 const LAYOUT_CALLBACK = "try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}";
 
 class BridgeSettingTab extends PluginSettingTab {
-  private page: "owlbear" | "statblocks" = "owlbear";
+  page: "owlbear" | "statblocks" = "owlbear";
   private statblockTab: StatblockSettingTab | null = null;
 
   constructor(

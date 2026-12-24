@@ -404,7 +404,7 @@ async function editor() {
   const page = await start({ disk: { [FS_FILE]: JSON.stringify({ ...fsData, layouts: [layout, { ...layout, id: "ed0", name: "Other" }], default: "ed1" }) }, notes: { "Creatures/Wolf.md": note("Wolf", 13), "Creatures/Bat.md": "---\nstatblock: inline\n---\n```statblock\nname: Bat\n```\n" } });
   await page.addStyleTag({ content: ".layout-editor { height: 640px; } :root { --size-4-8: 32px; --size-4-12: 48px; --interactive-accent: #7b6cd9; --text-on-accent: white; }" });
   await draw(page, "name: Wolf\nac: 13\n"); // a note that's open meanwhile
-  const openEditor = () => page.evaluate(async () => { window.__app.setting = { close() {} }; window.__plugin.editLayout("ed1"); });
+  const openEditor = () => page.evaluate(async () => { window.__app.setting = { close() {}, open() {}, openTabById(id) { window.__tab = id; const t = window.__plugin.tabs[0]; document.body.append(t.containerEl); t.display(); } }; window.__plugin.editLayout("ed1"); });
   await openEditor();
   await wait(page, 700);
   const stage = page.locator(".layout-editor-statblock:not(.is-loading)");
@@ -436,6 +436,11 @@ async function editor() {
   check("links in it do nothing here", (await page.evaluate(() => window.__opened)) === undefined && (await trail()) === "Statblock › Only if › Group › Mighty [[Link]]", await trail());
 
   check("the command palette can list our commands with the editor open", (await palette(page)).length === 0, await palette(page));
+
+  await page.getByLabel("Back to the layout settings").click();
+  await wait(page, 300);
+  check("a button leads back to the list of layouts", (await page.evaluate(() => window.__tab)) === "owlbear-bestiary-bridge" && /Mine/.test(await page.locator(".statblock-settings-layouts").innerText()));
+  await page.evaluate(() => window.__plugin.tabs[0].containerEl.remove());
 
   // Another creature
   const pickList = async () => { await page.getByLabel("Show another creature").click(); return page.locator(".suggestion-item").allInnerTexts(); };

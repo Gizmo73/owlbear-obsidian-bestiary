@@ -309,6 +309,7 @@ class LayoutEditorView extends ItemView {
       b.disabled = !enabled;
       b.addEventListener("click", click);
     };
+    button("settings", "Back to the layout settings", true, () => this.plugin.openLayoutSettings());
     button("undo-2", "Undo", this.history.canUndo, () => this.undo());
     button("redo-2", "Redo", this.history.canRedo, () => this.redo());
 
