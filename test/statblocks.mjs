@@ -374,6 +374,21 @@ async function lineBreaks() {
   await page.close();
 }
 
+/** What goes wrong when the command palette asks each command whether it's available. */
+const palette = (page) => page.evaluate(() => {
+  const wrong = [];
+  const editorOf = (text, line) => { const lines = text.split("\n"); return { getCursor: () => ({ line, ch: 0 }), getLine: (i) => lines[i], lineCount: () => lines.length, getValue: () => text }; };
+  const editors = [editorOf("", 0), editorOf("text", 0), editorOf("```encounter", 0), editorOf("```encounter\n- 2: Wolf\n```", 1)];
+  for (const c of window.__plugin.commands) {
+    if (typeof c.name !== "string" || typeof c.id !== "string") wrong.push([c.id, "no name"]);
+    try {
+      c.checkCallback?.(true);
+      if (c.editorCheckCallback) for (const e of editors) for (const ctx of [{ file: null }, { file: { path: "A.md" } }]) c.editorCheckCallback(true, e, ctx);
+    } catch (err) { wrong.push([c.id, err.message]); }
+  }
+  return wrong;
+});
+
 // ------------------------------------------------------------ the layout editor
 async function editor() {
   const layout = { id: "ed1", name: "Mine", cssProperties: { primaryColor: "#123456" }, blocks: [
@@ -419,6 +434,8 @@ async function editor() {
   check("...and the trail picks the group around it", (await page.locator(".is-selected").getAttribute("data-block")) === "e2");
   await click("e10");
   check("links in it do nothing here", (await page.evaluate(() => window.__opened)) === undefined && (await trail()) === "Statblock › Only if › Group › Mighty [[Link]]", await trail());
+
+  check("the command palette can list our commands with the editor open", (await palette(page)).length === 0, await palette(page));
 
   // Another creature
   const pickList = async () => { await page.getByLabel("Show another creature").click(); return page.locator(".suggestion-item").allInnerTexts(); };
@@ -607,6 +624,20 @@ async function bases() {
   const list = () => page.evaluate(() => [...document.querySelectorAll(".bestiary-view tbody tr")].map((r) => r.firstElementChild.textContent).join());
   const choose = (label, value) => page.locator(`.bestiary-view select[aria-label="${label}"]`).selectOption(value);
   check("the bestiary view lists named creatures from the base's notes", (await list()) === "Lich,Ogre,Wolf,Young Ogre", await list());
+  // Opened before the creatures are read, as when Obsidian starts with a base open
+  const early = await page.evaluate(() => {
+    const warnings = (window.__warnings = []);
+    const warn = console.warn;
+    console.warn = (...args) => { warnings.push(args.join(" ")); warn(...args); };
+    window.__plugin.commands.find((c) => c.id === "parse-frontmatter").callback();
+    const resolved = window.FantasyStatblocks.isResolved();
+    window.__open();
+    return [resolved, document.querySelector(".bestiary-view").innerText];
+  });
+  check("the command palette can list our commands meanwhile", (await palette(page)).length === 0, await palette(page));
+  await wait(page, 700);
+  check("opened too early, it waits without complaining", early[0] === false && /Reading creatures/.test(early[1]) && (await page.evaluate(() => window.__warnings.length)) === 0, early);
+  check("...and fills in when they're read", (await list()) === "Lich,Ogre,Wolf,Young Ogre", await list());
   await page.getByRole("button", { name: "CR", exact: true }).click();
   check("...sorted by CR, inherited ones too", (await list()) === "Wolf,Ogre,Young Ogre,Lich", await list());
   await page.getByRole("button", { name: "CR", exact: true }).click();

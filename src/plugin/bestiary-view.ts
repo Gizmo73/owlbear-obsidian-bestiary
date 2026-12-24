@@ -87,7 +87,8 @@ const bestiaryView = (plugin: OwlbearBestiaryBridge) =>
       for (const key of LISTS) this.filters[key] = [this.config.get(key) ?? []].flat().map(String);
       const column = String(this.config.get("sortColumn") ?? "");
       this.sort = { column: column in COLUMNS ? (column as Column) : "name", descending: this.config.get("sortDescending") === true };
-      this.rows = this.read();
+      // Not while the bestiary is being read (Obsidian starting): this runs again when it's done.
+      if (window.FantasyStatblocks?.isResolved()) this.rows = this.read();
       this.renderFilters();
       this.renderTable();
     }
