@@ -216,7 +216,20 @@ export class Modal {
 }
 export class PluginSettingTab { containerEl: Any = make("div"); constructor(public app: App, public plugin: Any) {} hide() {} }
 export class Notice { constructor(m: Any) { w.__notices.push(typeof m === "string" ? m : m.textContent); } }
-export class Menu { items: Any[] = []; addItem(f: Any) { const i: Any = new Proxy({}, { get: () => () => i }); f(i); return this; } showAtMouseEvent() {} addSeparator() { return this; } }
+export class Menu {
+  items: Any[] = [];
+  addItem(f: Any) {
+    const i: Any = new Proxy({} as Any, { get: (t, k) => (k === "title" || k === "click" || k === "checked" ? t[k] : (v: Any) => { if (k === "setTitle") t.title = v; if (k === "onClick") t.click = v; if (k === "setChecked") t.checked = v; return i; }) });
+    f(i);
+    this.items.push(i);
+    return this;
+  }
+  showAtMouseEvent() {
+    const el = (document.body as Any).createDiv({ cls: "menu" });
+    for (const i of this.items) el.createDiv({ cls: "menu-item", text: (i.checked ? "✓ " : "") + i.title }).addEventListener("click", () => { el.remove(); i.click?.(); });
+  }
+  addSeparator() { return this; }
+}
 /** Lists everything that contains what's typed; a click picks. */
 export class FuzzySuggestModal extends Modal {
   setPlaceholder() {}

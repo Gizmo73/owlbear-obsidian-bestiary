@@ -156,18 +156,18 @@ export function blockName(b: Block): string {
 // ------------------------------------------------------------ undo
 
 /** Versions of a layout's blocks. */
-export class History {
+export class History<T> {
   private past: string[] = [];
   private future: string[] = [];
   private now: string;
   private merging: string | null = null;
 
-  constructor(blocks: Block[]) {
-    this.now = JSON.stringify(blocks);
+  constructor(state: T) {
+    this.now = JSON.stringify(state);
   }
   /** Note a change. Changes in a row with the same `merge` (typing in one box) are undone together. */
-  push(blocks: Block[], merge: string | null = null): void {
-    const next = JSON.stringify(blocks);
+  push(state: T, merge: string | null = null): void {
+    const next = JSON.stringify(state);
     if (next === this.now) return;
     if (merge === null || merge !== this.merging) this.past.push(this.now);
     this.merging = merge;
@@ -180,7 +180,7 @@ export class History {
   get canRedo() {
     return this.future.length > 0;
   }
-  undo(): Block[] {
+  undo(): T {
     if (this.canUndo) {
       this.future.push(this.now);
       this.now = this.past.pop()!;
@@ -188,7 +188,7 @@ export class History {
     this.merging = null;
     return JSON.parse(this.now);
   }
-  redo(): Block[] {
+  redo(): T {
     if (this.canRedo) {
       this.past.push(this.now);
       this.now = this.future.pop()!;

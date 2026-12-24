@@ -226,7 +226,7 @@
 }
 
 .layout-editor-panel {
-  width: 300px;
+  width: 320px;
   flex-shrink: 0;
   overflow-y: auto;
   padding: var(--size-4-3);
@@ -273,4 +273,89 @@
 }
 .layout-editor-adder small {
   color: var(--text-muted);
+}
+
+.layout-editor-tabs {
+  display: flex;
+  gap: var(--size-4-1);
+  position: sticky;
+  /* over the panel's own space, so nothing shows above it */
+  top: calc(-1 * var(--size-4-3));
+  z-index: 1;
+  margin: calc(-1 * var(--size-4-3)) 0 var(--size-4-3);
+  padding: var(--size-4-3) 0 var(--size-4-1);
+  background-color: var(--background-primary);
+}
+.layout-editor-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+}
+.layout-editor-tabs button[aria-selected="true"] {
+  color: var(--text-normal);
+  border-bottom-color: var(--interactive-accent);
+}
+.layout-editor-modes {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  margin-bottom: var(--size-4-2);
+}
+.layout-editor-modes span {
+  flex: 1;
+}
+.layout-editor-style {
+  border-top: 1px solid var(--background-modifier-border);
+}
+.layout-editor-style summary {
+  padding: var(--size-4-2) 0;
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+}
+.layout-editor-style-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  min-height: 34px;
+  font-size: var(--font-ui-small);
+}
+.layout-editor-style-row > div:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.layout-editor-style-row small {
+  display: block;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+.layout-editor-style-control {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+.layout-editor-panel .layout-editor-style-control input {
+  margin: 0;
+}
+.layout-editor-panel .layout-editor-style-control input[type="range"] {
+  width: 64px;
+}
+.layout-editor-panel .layout-editor-style-control input[type="text"] {
+  width: 56px;
+}
+.layout-editor-panel .layout-editor-style-control input[list] {
+  width: 124px;
+}
+.layout-editor-style-control select {
+  max-width: 124px;
+}
+.layout-editor-style-row button.is-active {
+  color: var(--text-accent);
 }

@@ -158,7 +158,9 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   directly. Click an element to select it, drag it or use the buttons to move it, and press + to add a field,
   heading, row or divider. Nothing changes in your notes until you press Save, which backs up the layout
   first; there's undo and redo. *Show all fields* fills in what the creature doesn't have with faint samples.
-  Colours, fonts and dice rules are under the palette button.
+  The *Colours* tab sets colours, fonts and spacing, for light and dark mode separately if you like; clicking
+  an element opens the ones it uses, and a colour can be the same as another so they change together.
+  The layout's name, columns and dice rules are under the palette button.
 - **Ability table:** a layout block with modifiers and saves; colours, text sizes and spacing are in its
   settings.
 

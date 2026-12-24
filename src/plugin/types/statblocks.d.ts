@@ -14,6 +14,7 @@ export interface StatblockLayout {
   id: string;
   name: string;
   blocks: Block[];
+  cssProperties?: Record<string, unknown>;
 }
 
 export interface StatblockHost extends Plugin {

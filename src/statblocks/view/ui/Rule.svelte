@@ -3,7 +3,7 @@
 <style>
     .tapered-rule {
         width: auto;
-        margin: 0.5em 0;
+        margin: var(--statblock-rule-spacing, 0.5em) 0;
         height: 5px;
         background: -webkit-linear-gradient(
             0deg,

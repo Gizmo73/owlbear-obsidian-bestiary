@@ -46,7 +46,8 @@
         font-family: var(--active-section-heading-font);
         letter-spacing: 1px;
         margin: 0;
-        margin-bottom: 0.3em;
+        margin-top: var(--statblock-section-heading-space-above, 0);
+        margin-bottom: var(--statblock-section-heading-space-below, 0.3em);
         break-inside: avoid-column;
         break-after: avoid-column;
     }

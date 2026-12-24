@@ -74,7 +74,7 @@
 }
 
 .statblock-item-container {
-    margin-bottom: 0.25rem;
+    margin-bottom: var(--statblock-block-spacing, 0.25rem);
 }
 .statblock-item-inline {
     display: flex;

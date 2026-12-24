@@ -17,7 +17,7 @@ await build({
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
 export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";
-export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
+export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -407,6 +407,17 @@ const h = new T.History([1]); h.push([1, 2], "t"); h.push([1, 2, 3], "t"); h.pus
 eq("undo takes typing back in one go, and redo returns", [h.undo(), h.undo(), h.canUndo, h.redo(), h.redo(), h.canRedo], [[1, 2, 3], [1], false, [1, 2, 3], [9], false]);
 const sampled = T.withSamples({ name: "Imp", ac: 13, actions: [{ name: null }] }, new Map([["ac", "property"], ["actions", "traits"], ["stats", "property"], ["lair", "traits"], ["pet", "text"], ["image", "image"], ["odd", undefined], ["cr_role", undefined]]));
 eq("samples only fill the gaps, in a shape that fits", [[...sampled.sampled].join(), sampled.creature.ac, sampled.creature.stats.length, sampled.creature.lair[0].name, sampled.creature.pet], ["actions,stats,lair,pet", 13, 6, "Sample", "Sample pet"]);
+const Y = S.Y;
+const dflt = { primaryColor: "#111", fontColor: "primaryColor", headingFontColor: "fontColor", ruleColor: "#222", contentFontSize: "14px" };
+const css = { ruleColor: "primaryColor", obsidian: { primaryColor: "#eee" } };
+eq("colours follow each other, and dark mode's own", [Y.resolve(css, "headingFontColor", "none", dflt), Y.resolve(css, "ruleColor", "none", dflt), Y.resolve(css, "ruleColor", "obsidian", dflt), Y.resolve({ fontColor: "headingFontColor" }, "fontColor", "none", dflt)], ["#111", "#111", "#eee", null]);
+eq("nothing can follow what follows it", [Y.linkable({}, "primaryColor", "none", dflt).includes("fontColor"), Y.linkable({}, "primaryColor", "none", dflt).includes("headingFontColor"), Y.linkable({}, "headingFontColor", "none", dflt).includes("primaryColor"), Y.linkable({}, "primaryColor", "none", dflt).includes("contentFontSize")], [false, false, true, false]);
+const edited = structuredClone(css); Y.setStyle(edited, "primaryColor", null, "obsidian"); Y.setStyle(edited, "ruleColor", "#333", "none"); Y.setStyle(edited, "barColor", "#444", "moonstone");
+eq("setting and resetting, with nothing empty left behind", edited, { ruleColor: "#333", moonstone: { barColor: "#444" } });
+const vars = new Map(Y.variables(css, "obsidian", dflt));
+eq("the variables a layout comes to", [vars.get("--statblock-primary-color"), vars.get("--statblock-rule-color"), vars.get("--statblock-rule-spacing"), vars.get("--statblock-content-line-height"), Y.variables({}, "none", dflt).length], ["#eee", "var(--statblock-primary-color)", "0.5em", "initial", 0]);
+eq("sizes", [Y.parseSize("1.5em"), Y.parseSize("0"), Y.parseSize("auto"), Y.sliderRange({ kind: "size", max: 48 }, { amount: 60, unit: "px" }), Y.sliderRange({ kind: "size", max: 48 }, { amount: 1, unit: "em" })], [{ amount: 1.5, unit: "em" }, { amount: 0, unit: "" }, null, { min: 0, max: 60, step: 1 }, { min: 0, max: 3, step: 0.05 }]);
+eq("fonts are quoted when they need it", [Y.fontValue("Avenir Next LT Pro"), Y.fontValue("Georgia, serif"), Y.fontValue("var(--font-text)"), Y.fontName('"Avenir Next LT Pro"')], ['"Avenir Next LT Pro"', "Georgia, serif", "var(--font-text)", "Avenir Next LT Pro"]);
 eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1, hp: 2 }, { name: "C", x: 1, y: 2, z: 3 }], ["ac", "hp"]).name, T.fullest([], [])], ["B", null]);
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

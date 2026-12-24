@@ -1,10 +1,13 @@
 // The layout editor: a statblock you click on to pick, move, add and remove what's in a layout.
-// Nothing outside it changes until Save. It only changes the layout's blocks, so colours and other
+// Nothing outside it changes until Save. It only changes the layout's blocks and colours, so other
 // options set elsewhere in the meantime are kept.
 
 import { Component, FuzzySuggestModal, ItemView, Modal, Notice, Setting, debounce, setIcon, type Menu, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
-import { creatures, drawStatblock, newBlock, openBlockOptions, saveBlocks } from "#statblocks/editing";
+import { creatures, drawStatblock, newBlock, openBlockOptions, saveLayout, styleDefaults } from "#statblocks/editing";
 import type OwlbearBestiaryBridge from "./main";
+import { hex, renderStyle } from "./layout-style";
+import { ABILITY_TABLE } from "../shared/layouts";
+import { STYLE_GROUPS, resolve, setStyle, variables, type Css, type Mode } from "../shared/layout-style";
 import { isBlank } from "../shared/creature";
 import {
   FIELDS,
@@ -33,7 +36,13 @@ const VIEW = "owlbear-layout-editor";
 const newId = () => newBlock("group").id;
 
 /** Unsaved changes of editors that were closed, by layout ID; kept until Obsidian closes. */
-const drafts = new Map<string, Block[]>();
+const drafts = new Map<string, State>();
+
+/** What the editor changes, and undo goes through. */
+interface State {
+  blocks: Block[];
+  css: Css;
+}
 
 export function registerLayoutEditor(plugin: OwlbearBestiaryBridge) {
   plugin.registerView(VIEW, (leaf) => new LayoutEditorView(leaf, plugin));
@@ -66,9 +75,17 @@ const STEPS: [Step, string, string, string][] = [
 class LayoutEditorView extends ItemView {
   private id = "";
   private blocks: Block[] = [];
-  private history = new History([]);
-  /** The blocks as saved, to tell whether there's anything to save. */
-  private saved = "[]";
+  private css: Css = {};
+  private history = new History<State>({ blocks: [], css: {} });
+  /** The state as saved, to tell whether there's anything to save. */
+  private saved = '{"blocks":[],"css":{}}';
+  private tab: "style" | "element" = "style";
+  /** Colours are set (and shown) for light mode, dark mode or both. */
+  private mode: Mode = "none";
+  /** Groups that are open in the Colours tab. */
+  private openGroups = new Set(["Main"]);
+  private clickedGroup: string | null = null;
+  private updateStyle: (() => void) | null = null;
   private selected: string | null = null;
   private creature: Record<string, unknown> = {};
   /** The user picked the creature, so it isn't swapped for a fuller one. */
@@ -113,7 +130,14 @@ class LayoutEditorView extends ItemView {
     return this.plugin?.statblocks?.manager.getLayout(this.id) ?? null; // (no plugin yet while it's constructed)
   }
   private get dirty() {
-    return JSON.stringify(this.blocks) !== this.saved;
+    return JSON.stringify(this.state) !== this.saved;
+  }
+  private get state(): State {
+    return { blocks: this.blocks, css: this.css };
+  }
+  private set state({ blocks, css }: State) {
+    this.blocks = blocks;
+    this.css = css;
   }
 
   async setState(state: { layout?: string }, result: ViewStateResult) {
@@ -141,7 +165,10 @@ class LayoutEditorView extends ItemView {
         if (this.preview) return;
         event.preventDefault();
         event.stopPropagation();
-        this.select(this.blockAt(event.target)?.dataset.block ?? null);
+        const id = this.blockAt(event.target)?.dataset.block ?? null;
+        const type = find(this.blocks, id)?.block.type;
+        const heading = !!(event.target as HTMLElement).closest(".section-header");
+        this.select(id, STYLE_GROUPS.find((g) => (heading ? g.name === "Section headings" : type && g.types.includes(type)))?.name);
       },
       true,
     );
@@ -186,7 +213,7 @@ class LayoutEditorView extends ItemView {
       menu.addItem((i) => i.setTitle(title).setIcon(icon).setDisabled(!enabled).onClick(click));
     add("Save layout", "save", this.dirty, () => void this.save());
     add("Discard unsaved changes", "rotate-ccw", this.dirty, () => {
-      this.blocks = JSON.parse(this.saved) as Block[];
+      this.state = JSON.parse(this.saved) as State;
       this.changed(); // so Undo brings them back
     });
     add("Show another creature", "search", true, () => this.chooseCreature());
@@ -199,7 +226,7 @@ class LayoutEditorView extends ItemView {
   async onClose() {
     this.stopDrag?.();
     if (!this.layout || !this.dirty) return;
-    drafts.set(this.id, this.blocks);
+    drafts.set(this.id, this.state);
     new Notice(`Your changes to "${this.layout.name}" aren't saved. Open its editor again to carry on; they're lost when Obsidian closes.`, 10000);
   }
 
@@ -214,13 +241,14 @@ class LayoutEditorView extends ItemView {
     }
     this.blocks = structuredClone(layout.blocks);
     giveIds(this.blocks, newId);
-    this.saved = JSON.stringify(this.blocks);
-    this.history = new History(this.blocks);
+    this.css = structuredClone(layout.cssProperties ?? {});
+    this.saved = JSON.stringify(this.state);
+    this.history = new History(this.state);
     const draft = drafts.get(id);
     if (draft) {
       drafts.delete(id);
-      this.blocks = draft;
-      this.history.push(this.blocks);
+      this.state = draft;
+      this.history.push(this.state);
       new Notice("Your unsaved changes are back. Undo returns to the saved layout.");
     }
     if (!find(this.blocks, this.selected)) this.selected = null;
@@ -286,6 +314,7 @@ class LayoutEditorView extends ItemView {
       holder.remove();
       return;
     }
+    this.applyStyle(holder);
     if (this.drawn) this.removeChild(this.drawn);
     this.drawn = next;
     for (const old of Array.from(this.canvasEl.children)) if (old !== holder) old.remove();
@@ -342,11 +371,12 @@ class LayoutEditorView extends ItemView {
   }
 
   private async save() {
-    const blocks = structuredClone(this.blocks);
+    const state = structuredClone(this.state);
+    const css = JSON.stringify(state.css) === JSON.stringify((JSON.parse(this.saved) as State).css) ? undefined : state.css;
     let ok = false;
     this.saving = true;
     try {
-      ok = await saveBlocks(this.statblocks, this.id, blocks);
+      ok = await saveLayout(this.statblocks, this.id, state.blocks, css);
       if (!ok) new Notice("This layout was deleted, so it can't be saved. Restore it from Layout Backups first.", 10000);
     } catch (err) {
       console.error(err);
@@ -354,7 +384,7 @@ class LayoutEditorView extends ItemView {
     }
     this.saving = false;
     if (ok) {
-      this.saved = JSON.stringify(blocks);
+      this.saved = JSON.stringify(state);
       new Notice("Layout saved.");
     }
     this.renderBar();
@@ -373,10 +403,18 @@ class LayoutEditorView extends ItemView {
     el?.classList.add(cls);
   }
 
-  private select(id: string | null) {
+  /** `group`: of colours, to bring into view. */
+  private select(id: string | null, group?: string) {
     this.selected = id;
+    if (group && this.tab === "style" && !this.openGroups.has(group)) {
+      // In place of the one opened by the click before.
+      if (this.clickedGroup) this.openGroups.delete(this.clickedGroup);
+      this.openGroups.add(group);
+      this.clickedGroup = group;
+    }
     this.renderTrail();
     this.renderPanel();
+    if (group) this.panelEl.querySelector(`[data-group="${group}"]`)?.scrollIntoView({ block: "nearest" });
     this.showSelection();
   }
 
@@ -405,7 +443,7 @@ class LayoutEditorView extends ItemView {
 
   /** Something in `blocks` changed. `merge`: undone together with the changes just before with the same one. */
   private changed(merge: string | null = null) {
-    this.history.push(this.blocks, merge);
+    this.history.push(this.state, merge);
     if (!find(this.blocks, this.selected)) this.selected = null;
     this.renderBar();
     this.renderTrail();
@@ -414,13 +452,33 @@ class LayoutEditorView extends ItemView {
     void this.draw();
   }
   private undo() {
-    this.blocks = this.history.undo();
+    this.state = this.history.undo();
     this.changed();
   }
   private redo() {
-    this.blocks = this.history.redo();
+    this.state = this.history.redo();
     this.changed();
   }
+  /** Colours, fonts or spacing: shown on the statblock as it is. */
+  private changeStyle(key: string, value: string | null, merge: boolean) {
+    setStyle(this.css, key, value, this.mode);
+    this.history.push(this.state, merge ? `style ${this.mode} ${key}` : null);
+    this.renderBar();
+    this.updateStyle?.();
+    this.applyStyle(this.canvasEl);
+  }
+
+  /** On the element itself, so it wins from the layout as saved. */
+  private applyStyle(within: HTMLElement) {
+    const el = within.querySelector<HTMLElement>(".layout-editor-statblock:not(.is-loading) .statblock") ?? within.querySelector<HTMLElement>(".statblock");
+    if (!el) return;
+    for (const name of Array.from(el.style)) if (name.startsWith("--statblock-")) el.style.removeProperty(name);
+    const mode = this.mode !== "none" ? this.mode : document.body.hasClass("theme-dark") ? "obsidian" : "moonstone";
+    // Without any of its own the layout has the usual ones, also if it's saved with others.
+    const values = Object.keys(this.css).length ? variables(this.css, mode, styleDefaults) : !Object.keys((JSON.parse(this.saved) as State).css).length ? [] : variables({ [mode]: {} }, mode, styleDefaults);
+    for (const [name, value] of values) el.style.setProperty(name, value);
+  }
+
   private moveBlock(id: string, target: Target | null) {
     if (target && move(this.blocks, id, target)) this.changed();
   }
@@ -654,15 +712,43 @@ class LayoutEditorView extends ItemView {
   // ------------------------------------------------------------ panel
 
   private renderPanel() {
-    const panel = this.panelEl;
-    panel.empty();
     const place = find(this.blocks, this.selected);
+    const { scrollTop } = this.panelEl;
+    this.panelEl.empty();
+    const tabs = this.panelEl.createDiv({ cls: "layout-editor-tabs", attr: { role: "tablist" } });
+    const tab = (id: typeof this.tab, text: string) => {
+      const b = tabs.createEl("button", { text, attr: { role: "tab", "aria-selected": String(this.tab === id) } });
+      b.addEventListener("click", () => {
+        this.tab = id;
+        this.renderPanel();
+        this.panelEl.scrollTop = 0;
+      });
+    };
+    tab("style", "Colours");
+    tab("element", place ? blockName(place.block) : "Selected element");
+    const panel = this.panelEl.createDiv();
+    this.updateStyle = null;
+    if (this.tab === "style") {
+      this.updateStyle = renderStyle(panel, {
+        css: () => this.css,
+        mode: this.mode,
+        setMode: (mode) => {
+          this.mode = mode;
+          this.renderPanel();
+          this.applyStyle(this.canvasEl);
+        },
+        open: this.openGroups,
+        change: (key, value, merge) => this.changeStyle(key, value, merge),
+      });
+      this.panelEl.scrollTop = scrollTop;
+      return;
+    }
     if (!place) {
       panel.createEl("h4", { text: "Nothing selected" });
       panel.createEl("p", { text: "Click something on the statblock to change it, or press + under it to add to the end." });
       const keys = panel.createEl("ul");
       for (const text of ["Drag the selected element, or use Alt+arrow keys, to move it", "Delete removes it", "Ctrl/Cmd+Z undoes, Ctrl/Cmd+S saves"]) keys.createEl("li", { text });
-      panel.createEl("p", { cls: "setting-item-description", text: "Colours and fonts are still in the older editor: settings → Statblocks → the palette button beside the layout." });
+      panel.createEl("p", { cls: "setting-item-description", text: "The name, number of columns and dice rules are in the older editor: settings → Statblocks → the palette button beside the layout." });
       return;
     }
     const { block, fixed, parents } = place;
@@ -699,6 +785,28 @@ class LayoutEditorView extends ItemView {
     );
   }
 
+  /** The ability table has colours and sizes of its own. */
+  private renderAbilities(panel: HTMLElement, block: Block, set: (key: string, value: unknown, merge?: string | null) => void) {
+    new Setting(panel).setHeading().setName("Colours");
+    for (const [key, name] of [["labelColor", "Ability names"], ["headerColor", "Headers"], ["textColor", "Numbers"], ["modifierColor", "Behind modifiers"], ["saveColor", "Behind saves"]]) {
+      const row = new Setting(panel).setName(name).setDesc(block[key] ? "" : key === "modifierColor" || key === "saveColor" ? "None" : "From the layout");
+      const input = row.controlEl.createEl("input", { type: "color", attr: { "aria-label": name } });
+      input.value = /^#[\da-f]{6}$/i.test(String(block[key])) ? String(block[key]) : hex(resolve(this.css, { labelColor: "ruleColor", modifierColor: "backgroundColor", saveColor: "backgroundColor" }[key] ?? "primaryColor", this.mode, styleDefaults));
+      input.addEventListener("input", () => {
+        set(key, input.value, key);
+        row.setDesc("");
+      });
+      row.addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip(`Reset: ${name}`).onClick(() => set(key, undefined)));
+    }
+    new Setting(panel).setHeading().setName("Size and spacing");
+    const sizes = [["labelSize", "Ability names", 0.5, 2, 0.05], ["headerSize", "Headers", 0.3, 2, 0.05], ["textSize", "Numbers", 0.5, 2, 0.05], ["gap", "Between cells", 0, 15, 1], ["padding", "Inside cells", 0, 15, 1]] as const;
+    for (const [key, name, min, max, by] of sizes) {
+      const input = new Setting(panel).setName(name).controlEl.createEl("input", { type: "range", attr: { min, max, step: by, "aria-label": name } });
+      input.value = String(block[key] ?? ABILITY_TABLE[key]);
+      input.addEventListener("input", () => set(key, Number(input.value), key));
+    }
+  }
+
   private renderOptions(panel: HTMLElement, block: Block) {
     const type = block.type;
     /** The block as it is now: undo and "More options" replace it. */
@@ -723,6 +831,7 @@ class LayoutEditorView extends ItemView {
         .addToggle((t) => t.setValue(!!block[key]).onChange((on) => set(key, on)));
 
     if (isDivider(block)) return;
+    if (type === "abilities") this.renderAbilities(panel, block, set);
     if (Array.isArray(block.properties) && type !== "group" && type !== "inline" && !(type === "text" && block.text)) {
       const many = type === "heading" || type === "subheading" || type === "image";
       new Setting(panel)

@@ -26,7 +26,7 @@
         font-weight: var(--active-subheading-font-weight);
         font-style: var(--active-subheading-font-style);
         font-size: var(--active-subheading-font-size);
-        font-family: var(--active-subheading-font-family);
+        font-family: var(--active-subheading-font);
         color: var(--active-subheading-font-color);
         margin: 0;
     }

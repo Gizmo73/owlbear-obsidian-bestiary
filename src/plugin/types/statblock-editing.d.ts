@@ -18,4 +18,5 @@ export function drawStatblock(
 export function newBlock(type: string): Block;
 export function openBlockOptions(plugin: Statblocks, block: Block, layout: string, saved: (block: Block) => void): void;
 export function creatures(): Record<string, unknown>[];
-export function saveBlocks(plugin: Statblocks, id: string, blocks: Block[]): Promise<boolean>;
+export function saveLayout(plugin: Statblocks, id: string, blocks: Block[], css?: Record<string, unknown>): Promise<boolean>;
+export const styleDefaults: Record<string, string | null>;

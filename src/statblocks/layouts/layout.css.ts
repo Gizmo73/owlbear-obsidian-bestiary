@@ -94,7 +94,18 @@ export const CSSProperties = [
     "traitsNameFontColor",
     "traitsNameFontSize",
     "traitsNameFontWeight",
-    "traitsNameFontStyle"
+    "traitsNameFontStyle",
+
+    /**
+     * Spacing (only written to the stylesheet when a layout sets it)
+     */
+    "blockSpacing",
+    "ruleSpacing",
+    "sectionHeadingSpaceAbove",
+    "sectionHeadingSpaceBelow",
+    "contentPadding",
+    "propertyLineHeight",
+    "contentLineHeight"
 ] as const;
 export type CSSProperties = (typeof CSSProperties)[number];
 export type LayoutCSSProperties = Record<
@@ -109,7 +120,7 @@ export type LayoutCSSProperties = Record<
     >;
 };
 
-export const DefaultLayoutCSSProperties: LayoutCSSProperties = {
+export const DefaultLayoutCSSProperties: Partial<LayoutCSSProperties> = {
     primaryColor: "#7a200d",
     ruleColor: "#922610",
     backgroundColor: "#fdf1dc",

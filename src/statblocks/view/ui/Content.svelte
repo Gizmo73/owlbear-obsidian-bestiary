@@ -110,7 +110,8 @@
         font-size: var(--active-content-font-size);
         color: var(--active-font-color);
         background-color: var(--active-background-color);
-        padding: 0.5em;
+        line-height: var(--statblock-content-line-height, inherit);
+        padding: var(--statblock-content-padding, 0.5em);
         border: var(--active-border-size) var(--active-border-color) solid;
         box-shadow: var(--active-box-shadow-x-offset)
             var(--active-box-shadow-y-offset) var(--active-box-shadow-blur)

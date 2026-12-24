@@ -14,7 +14,12 @@ import { Bestiary } from "src/bestiary/bestiary";
 import { blockGenerator } from "src/settings/layout/blocks/add";
 import { getModalForBlock } from "src/settings/layout/blocks/ui/block";
 import StatBlockRenderer from "src/view/statblock";
+import { DefaultLayoutCSSProperties } from "src/layouts/layout.css";
 import fastCopy from "fast-copy";
+
+/** What colours, fonts and sizes are unless a layout sets them. */
+export const styleDefaults: Record<string, string | null> =
+    DefaultLayoutCSSProperties;
 
 export interface EditingOptions {
     /** Shown for a block that draws nothing. */
@@ -73,11 +78,15 @@ export const creatures = (): Record<string, unknown>[] =>
           )
         : [];
 
-/** Store a layout's blocks. What else it has (colours, name) may have been changed since, and is kept. */
-export async function saveBlocks(
+/**
+ * Store a layout's blocks, and its colours if they were changed (else undefined).
+ * What else it has may have been changed since, and is kept.
+ */
+export async function saveLayout(
     plugin: StatBlockPlugin,
     id: string,
-    blocks: StatblockItem[]
+    blocks: StatblockItem[],
+    css?: Record<string, unknown>
 ): Promise<boolean> {
     const { settings, manager } = plugin;
     const i = settings.layouts.findIndex((l) => l.id === id);
@@ -87,6 +96,8 @@ export async function saveBlocks(
         ...fastCopy(current),
         blocks: fastCopy(blocks)
     };
+    if (css) layout.cssProperties = fastCopy(css);
+    if (css && !Object.keys(css).length) delete layout.cssProperties;
     if (i >= 0) {
         settings.layouts.splice(i, 1, layout);
         manager.updateLayout(id, layout);

@@ -415,6 +415,8 @@ async function editor() {
   });
   const start0 = "e1 e2(e3(e4 e5) e6) e7 e8(e9(e10)) e11";
   const settle = () => wait(page, 350);
+  /** From scratch, so there's nothing to undo. */
+  const openEditorAgain = async () => { await page.evaluate(async () => { const leaf = window.__app.leaves.at(-1); await leaf.view.onClose(); leaf.view.unload(); leaf.view.containerEl.remove(); leaf.detach(); }); await openEditor(); await wait(page, 700); };
   const click = async (id, options) => { await at(id).click(options); };
   const trail = () => page.locator(".layout-editor-trail").innerText().then((t) => t.replace(/\s+/g, " ").trim());
 
@@ -428,6 +430,7 @@ async function editor() {
   await settle();
 
   await click("e4");
+  const panelTab = (n) => page.locator(".layout-editor-tabs button").nth(n).click();
   check("a click picks an element, and says where it is", (await trail()) === "Statblock › Defences › Row › Armor" && (await page.locator(".is-selected").getAttribute("data-block")) === "e4", await trail());
   if (process.env.SHOT) await page.locator(".layout-editor").screenshot({ path: process.env.SHOT });
   await page.locator(".layout-editor-crumb", { hasText: "Defences" }).click();
@@ -469,6 +472,56 @@ async function editor() {
     return items.filter((i) => !i.off).map((i) => i.title);
   });
   check("the menu has something in it", (await menu()).join() === 'Show another creature,Edit "Other"', await menu());
+
+  // Colours, fonts and spacing
+  await panelTab(0);
+  const styled = (sel, prop) => stage.locator(sel).first().evaluate((el, p) => getComputedStyle(el)[p], prop);
+  const styleRow = (key) => page.locator(`.layout-editor-style-row[data-key="${key}"]`);
+  const setTo = (key, value) => styleRow(key).locator('input:not([type="range"])').evaluate((el, v) => { el.focus(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, value);
+  const cssNow = async () => (await ours(page)).statblocks.layouts.find((l) => l.id === "ed1").cssProperties;
+  await click("e1");
+  check("clicking the title opens its colours", (await page.locator(".layout-editor-style[open]").evaluateAll((els) => els.map((e) => e.dataset.group))).join() === "Main,Title");
+  check("...which follow the main colour until changed", (await styleRow("headingFontColor").innerText()).includes("Same as Text colour") && (await styleRow("headingFontColor").locator("input").inputValue()) === "#123456" && (await styleRow("headingFontColor").getByLabel("Reset").isDisabled()));
+  const drawnBefore = await stage.elementHandle();
+  await setTo("headingFontColor", "#ff0000");
+  await setTo("headingFontColor", "#00ff00");
+  check("a new colour shows at once, without drawing again", (await styled(".heading", "color")) === "rgb(0, 255, 0)" && (await drawnBefore.evaluate((e) => e.isConnected)) && /Not saved/.test(await page.locator(".layout-editor-bar").innerText()), await styled(".heading", "color"));
+  await setTo("primaryColor", "#0000ff");
+  check("...and the main one takes along what follows it", (await styled(".section-header", "color")) === "rgb(0, 0, 255)" && (await styled(".heading", "color")) === "rgb(0, 255, 0)");
+  await setTo("headingFontSize", "40");
+  check("sizes get px", (await styled(".heading", "fontSize")) === "40px");
+  await setTo("headingFont", "Avenir Next LT Pro");
+  check("fonts too", (await styled(".heading", "fontFamily")) === '"Avenir Next LT Pro"', await styled(".heading", "fontFamily"));
+  await styleRow("headingFontColor").getByLabel("Same as").click();
+  await page.locator(".menu-item", { hasText: "Accent colour" }).click();
+  check("a colour can be the same as another", (await styled(".heading", "color")) === "rgb(146, 38, 16)" && (await styleRow("headingFontColor").innerText()).includes("Same as Accent colour"), await styled(".heading", "color"));
+  await styleRow("headingFontColor").getByLabel("Reset").click();
+  check("...or be reset", (await styled(".heading", "color")) === "rgb(0, 0, 255)");
+  await page.locator(".layout-editor-style summary", { hasText: "Spacing" }).click();
+  const gapBefore = await styled(".statblock-content", "padding");
+  await styleRow("contentPadding").locator('input[type="range"]').evaluate((el) => { el.value = "2"; el.dispatchEvent(new Event("input")); });
+  check("spacing with a slider keeps its unit", gapBefore === "7px" && (await styled(".statblock-content", "padding")) === "28px", [gapBefore, await styled(".statblock-content", "padding")]);
+  await page.locator(".layout-editor-modes button", { hasText: "Dark" }).click();
+  await setTo("backgroundColor", "#101010");
+  check("dark mode can have its own", (await styled(".statblock-content", "backgroundColor")) === "rgb(16, 16, 16)");
+  await page.locator(".layout-editor-modes button", { hasText: "Light" }).click();
+  check("...which light mode doesn't get", (await styled(".statblock-content", "backgroundColor")) === "rgb(253, 241, 220)");
+  await page.locator(".layout-editor-modes button", { hasText: "Both" }).click();
+  if (process.env.SHOT) await page.locator(".layout-editor").screenshot({ path: process.env.SHOT.replace(".png", "-style.png") });
+  check("nothing is stored before Save", JSON.stringify(await cssNow()) === '{"primaryColor":"#123456"}', await cssNow());
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await wait(page, 700);
+  check("Save stores the style, only what was set", JSON.stringify(await cssNow()) === JSON.stringify({ primaryColor: "#0000ff", headingFontSize: "40px", headingFont: '"Avenir Next LT Pro"', contentPadding: "2em", obsidian: { backgroundColor: "#101010" } }), await cssNow());
+  const inNote = await page.evaluate(() => { const s = (q, p) => getComputedStyle(document.querySelector("#out " + q))[p]; return [s(".section-header, #out .heading", "color"), s(".heading", "fontSize"), s(".statblock-content", "padding")]; });
+  check("...and notes look the same", inNote.join() === "rgb(0, 0, 255),40px,28px", inNote);
+  while (await page.getByLabel("Undo").isEnabled()) await page.getByLabel("Undo").click();
+  await settle();
+  check("undo takes back dragging in one go, and it all", (await styled(".heading", "color")) === "rgb(18, 52, 86)" && (await styled(".heading", "fontSize")) === "23px" && (await styled(".statblock-content", "padding")) === "7px");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await wait(page, 700);
+  check("...and can be saved too", JSON.stringify(await cssNow()) === '{"primaryColor":"#123456"}', await cssNow());
+  await openEditorAgain();
+  await panelTab(1);
 
   // Buttons, undo and redo
   await click("e6");
@@ -533,6 +586,7 @@ async function editor() {
   await settle();
 
   // Adding, changing, removing
+  await panelTab(1);
   await click("e7");
   await page.getByLabel("Add before").click();
   await page.locator(".layout-editor-adder input").fill("lair");
@@ -555,6 +609,18 @@ async function editor() {
     await settle();
     check(`adding: ${name}`, (await trail()) === `Statblock › ${name}`, await trail());
   }
+  await page.getByLabel("Add after").click();
+  await page.locator(".layout-editor-adder input").fill("stats");
+  await page.locator(".layout-editor-choice").first().click();
+  await settle();
+  await page.locator('.layout-editor-panel input[type="color"][aria-label="Behind saves"]').evaluate((el) => { el.value = "#ff8800"; el.dispatchEvent(new Event("input")); });
+  await settle();
+  check("the ability table's own colours, live", (await styled(".statblock-abilities td.save", "backgroundColor")) === "rgb(255, 136, 0)");
+  await page.getByLabel("Reset: Behind saves").click();
+  await settle();
+  check("...and back", (await styled(".statblock-abilities td.save", "backgroundColor")) === "rgba(0, 0, 0, 0)", await styled(".statblock-abilities td.save", "backgroundColor"));
+  await page.getByLabel("Remove", { exact: true }).click();
+  await settle();
   await click("e11");
   await page.locator(".layout-editor-stage").press("Delete");
   await settle();
