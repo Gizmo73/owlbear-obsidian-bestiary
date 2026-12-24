@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts";
 export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts"; export * as P from "../src/shared/layout-scripts.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
@@ -442,6 +442,17 @@ eq("the variables a layout comes to", [vars.get("--statblock-primary-color"), va
 eq("sizes", [Y.parseSize("1.5em"), Y.parseSize("0"), Y.parseSize("auto"), Y.sliderRange({ kind: "size", max: 48 }, { amount: 60, unit: "px" }), Y.sliderRange({ kind: "size", max: 48 }, { amount: 1, unit: "em" })], [{ amount: 1.5, unit: "em" }, { amount: 0, unit: "" }, null, { min: 0, max: 60, step: 1 }, { min: 0, max: 3, step: 0.05 }]);
 eq("fonts are quoted when they need it", [Y.fontValue("Avenir Next LT Pro"), Y.fontValue("Georgia, serif"), Y.fontValue("var(--font-text)"), Y.fontName('"Avenir Next LT Pro"')], ['"Avenir Next LT Pro"', "Georgia, serif", "var(--font-text)", "Avenir Next LT Pro"]);
 eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1, hp: 2 }, { name: "C", x: 1, y: 2, z: 3 }], ["ac", "hp"]).name, T.fullest([], [])], ["B", null]);
+
+{
+  const { load } = await import("js-yaml");
+  const add = (source, ...values) => S.addEnvironment(source, values, (s) => load(s));
+  eq("an environment goes under the type", add("name: Imp\ntype: fiend\nac: 13\n", "Forest"), "name: Imp\ntype: fiend\nenvironment: Forest\nac: 13\n");
+  eq("...or in the empty field, several and links too", add('name: Imp\r\nenvironment:\r\nac: 13\r\n', "[[Nine Hells]]", "Forest"), 'name: Imp\r\nenvironment:\r\n  - "[[Nine Hells]]"\r\n  - Forest\r\nac: 13\r\n');
+  eq("...or under the name, if the type takes more lines", add('name: Imp\ntype: "fiend\n  (devil)"\n', "Forest"), 'name: Imp\nenvironment: Forest\ntype: "fiend\n  (devil)"\n');
+  eq("...unless it has one, or isn't a creature", [add("name: Imp\nenvironment: Cave", "Forest"), add("monster: Imp", "Forest"), add("name: Imp")], [null, null, null]);
+  eq("a statblock with a mistake is left alone", add('name: Imp\ntype: "a": b', "Forest"), false);
+  eq("text YAML would read as something else is quoted", add("name: Imp", "No"), 'name: Imp\nenvironment: "No"');
+}
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

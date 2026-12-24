@@ -24,7 +24,10 @@ import {
     PLACEHOLDERS,
     fieldDefault
 } from "../../shared/fields";
-import { LineBreaksModal } from "../../plugin/line-breaks";
+import {
+    convertEnvironments,
+    convertLineBreaks
+} from "../../plugin/convert-notes";
 import { scripts } from "../../shared/layout-scripts";
 import type { Block } from "../../shared/layout-tree";
 import { layoutState } from "../../shared/layouts";
@@ -182,12 +185,29 @@ export default class StatblockSettingTab extends PluginSettingTab {
                 "In quoted text, a line break (Shift+Enter) shows as a line break. This replaces every \\n already in your statblocks with a real one. You'll see which notes change first."
             )
             .addButton((b) =>
-                b.setButtonText("Find notes").onClick(() => {
-                    new LineBreaksModal(
-                        this.app,
-                        this.plugin.host.layoutBackups.folder
-                    ).open();
-                })
+                b
+                    .setButtonText("Find notes")
+                    .onClick(() =>
+                        convertLineBreaks(
+                            this.app,
+                            this.plugin.host.layoutBackups.folder
+                        )
+                    )
+            );
+        new Setting(additionalContainer)
+            .setName("Copy Environments Into Statblocks")
+            .setDesc(
+                "Gives each statblock without an environment the one in its note's frontmatter, so the Bestiary view reads it from the statblock. You'll see which notes change first."
+            )
+            .addButton((b) =>
+                b
+                    .setButtonText("Find notes")
+                    .onClick(() =>
+                        convertEnvironments(
+                            this.app,
+                            this.plugin.host.layoutBackups.folder
+                        )
+                    )
             );
         new Setting(additionalContainer)
             .setName("Enable Debug Messages")

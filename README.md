@@ -51,6 +51,8 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
   change, move or style it; nothing changes in your notes until you save.
 - **Bestiary view**: in a Base, choose *Bestiary* as the view's layout. It sorts and filters by what's in the
   statblocks (needs Obsidian 1.10).
+- **Converters**: Settings → Statblocks can copy environments from frontmatter into statblocks, and turn `\n`
+  into real line breaks. Both show what will change first, and can be undone.
 - **Layout backups**: kept in `Statblock Backups` in your vault; restore them from the settings.
 
 ## Development

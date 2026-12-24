@@ -376,6 +376,38 @@ async function inheritance() {
   await empty.close();
 }
 
+// ------------------------------------------------------------ environments from the frontmatter
+async function environments() {
+  const creature = (name, own = "") => `---\nstatblock: inline\nenvironment:\n  - "[[Places/Forest|Forest]]"\n  - Hills\n---\n# Note\n\`\`\`statblock\nname: ${name}\ntype: beast\n${own}\`\`\`\nAfter.\n`;
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/Wolf.md": creature("Wolf"), "Creatures/Bat.md": creature("Bat", "environment: Cave\n") } });
+  const text = (name) => page.evaluate((n) => window.__app.text.get(`Creatures/${n}.md`), name);
+  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
+  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
+  const open = async () => {
+    await page.locator(".setting-item").filter({ hasText: "Copy Environments Into Statblocks" }).getByRole("button", { name: "Find notes" }).click();
+    await wait(page);
+    return page.locator(".modal").innerText();
+  };
+  const shown = await open();
+  check("copying environments lists only the notes that need it", /1 statblock in 1 note/.test(shown) && /Wolf\.md/.test(shown) && !/Bat\.md/.test(shown), shown);
+  await page.getByRole("button", { name: "Convert", exact: true }).click();
+  await wait(page, 600);
+  check("...then adds them to the statblock and nothing else", (await text("Wolf")) === creature("Wolf", 'environment:\n  - "[[Places/Forest|Forest]]"\n  - Hills\n') && (await text("Bat")) === creature("Bat", "environment: Cave\n"), await text("Wolf"));
+  const cell = await page.evaluate(() => {
+    const view = window.__bases["owlbear-bestiary"].factory({ config: { get: () => undefined, set() {}, getOrder: () => [] } }, document.body);
+    view.data = { data: [...window.__app.notes.values()].map((file) => ({ file })) };
+    view.onDataUpdated();
+    return document.querySelector(".bestiary-view").innerText;
+  });
+  check("...where the Bestiary view reads them, links by name", /Bat[^\n]*Cave/.test(cell.replace(/\n*\t\n*/g, " ")) && /Wolf[^\n]*Forest, Hills/.test(cell.replace(/\n*\t\n*/g, " ")), cell);
+  await open();
+  await page.getByRole("button", { name: "Undo last conversion" }).click();
+  await wait(page, 400);
+  check("...and it can be undone", (await text("Wolf")) === creature("Wolf"));
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ the bundled server, in Node
 async function server() {
   const { WebSocket } = await import("ws");
@@ -414,7 +446,7 @@ async function lineBreaks() {
   check("line breaks typed in quotes show as line breaks", /Hides\.\nThen bites\.\n\s*\nFlees\./.test(drawn), drawn);
   await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
   await page.getByRole("button", { name: "Statblocks", exact: true }).click();
-  const open = async () => { await page.getByRole("button", { name: "Find notes" }).click(); await wait(page); return page.locator(".modal").innerText(); };
+  const open = async () => { await page.locator(".setting-item").filter({ hasText: "to Line Breaks" }).getByRole("button", { name: "Find notes" }).click(); await wait(page); return page.locator(".modal").innerText(); };
   const before = await tactics();
   const shown = await open();
   check("converting lists the notes first, and changes nothing yet", /3 \\ns? in the statblocks of 1 note/.test(shown) && /Creatures\/Imp\.md \(3\)/.test(shown) && /1 \\n will be left alone/.test(shown) && (await text("Creatures/Imp.md")) === imp, shown);
@@ -1012,7 +1044,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

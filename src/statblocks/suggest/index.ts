@@ -22,6 +22,7 @@ const STANDARD_FIELDS = [
     "creature",
     "name",
     "bestiary",
+    "environment",
     "layout",
     "source",
     "dice",

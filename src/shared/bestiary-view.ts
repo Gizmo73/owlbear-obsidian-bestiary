@@ -1,6 +1,7 @@
 // The rows of the bestiary view in Bases: read from statblocks, then filtered and sorted.
 
 import { crNumber, hasRealName, isBlank } from "./creature";
+import { environments } from "./environment";
 
 export interface Row {
   path: string;
@@ -46,11 +47,12 @@ const text = (value: unknown) => (isBlank(value) || typeof value === "object" ? 
 
 /** A list, a comma separated text or one value; links are shown by their name. */
 function list(value: unknown): string[] {
-  const all = Array.isArray(value) ? value.flat(3) : [value];
-  return all
-    .flatMap((v) => text(v).replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").split(","))
-    .map((v) => v.trim())
-    .filter(Boolean);
+  return environments(value).map((v) =>
+    v
+      .replace(/<(STATBLOCK-WIKI-LINK)>(.+?)<\1>/g, "[[$2]]") // as the bestiary has them
+      .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
+      .trim(),
+  );
 }
 
 /** `frontmatter` only supplies the environment, for statblocks that don't have one. */
