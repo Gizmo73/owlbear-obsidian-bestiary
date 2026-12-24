@@ -4,24 +4,25 @@
     import { slugify, stringify } from "src/util/util";
     import TextContentHolder from "./TextContentHolder.svelte";
 
+    import { getContext } from "svelte";
+    import { scriptFailed, withScript } from "../script";
+
     export let monster: Monster;
     export let item: TableItem;
 
+    const renderer = getContext("renderer");
     function getMod(stat: number) {
         if (typeof stat != "number") return ``;
-        let mod;
-        if (
-            item.modifier == null ||
-            !item.modifier.length ||
-            item.modifier == ""
-        ) {
-            mod = Math.floor(((stat ?? 10) - 10) / 2);
-        } else {
+        let mod = Math.floor((stat - 10) / 2);
+        if (item.modifier?.length) {
             const func = item.modifier.contains("return")
                 ? item.modifier
                 : `return ${item.modifier}`;
-            const customMod = new Function("stat", "monster", func);
-            mod = customMod(stat, monster);
+            try {
+                mod = new Function("stat", "monster", func)(stat, monster);
+            } catch (e) {
+                scriptFailed(e, item, "modifier calculation", renderer);
+            }
         }
         return `${mod >= 0 ? "+" : "-"}${Math.abs(mod)}`;
     }

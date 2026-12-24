@@ -1,9 +1,10 @@
 <script lang="ts">
-    import { MarkdownRenderer, Notice } from "obsidian";
+    import { MarkdownRenderer } from "obsidian";
     import type { Layout, MarkdownableItem } from "src/layouts/layout.types";
     import type StatBlockPlugin from "src/main";
 
     import { getContext } from "svelte";
+    import { scriptFailed, withScript } from "../script";
     import type StatBlockRenderer from "../statblock";
     import type { Monster } from "index";
     import { Linkifier } from "src/parser/linkify";
@@ -49,23 +50,13 @@
     }
     if (canDice && item.diceCallback) {
         try {
-            const frame = document.body.createEl("iframe");
-            const funct = (frame.contentWindow as any).Function;
-            const func = new funct("monster", "property", item.diceCallback);
-            const parsed = func.call(undefined, monster, property) ?? property;
-            document.body.removeChild(frame);
-            if (Array.isArray(parsed)) {
-                split = parsed;
-            } else {
-                split = [parsed];
-            }
+            const parsed =
+                withScript(["monster", "property"], item.diceCallback, (run) =>
+                    run(monster, property)
+                ) ?? property;
+            split = Array.isArray(parsed) ? parsed : [parsed];
         } catch (e) {
-            new Notice(
-                `There was an error executing the provided dice callback for [${item.properties.join(
-                    ", "
-                )}]\n\n${(e as Error).message}`
-            );
-            console.error(e);
+            scriptFailed(e, item, "dice callback", renderer);
         }
     }
 

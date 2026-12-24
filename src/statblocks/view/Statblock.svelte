@@ -46,10 +46,11 @@
         `${monster.columnWidth}`.replace(/\D/g, "")
     );
     const columnWidth =
-        !isNaN(monsterColumnWidth ?? layout.columnWidth) &&
-        (monsterColumnWidth ?? layout.columnWidth) > 0
+        monsterColumnWidth > 0
             ? monsterColumnWidth
-            : 400;
+            : Number(layout.columnWidth) > 0
+              ? Number(layout.columnWidth)
+              : 400;
 
     const canDice =
         plugin.canUseDiceRoller && (monster.dice ?? plugin.settings.useDice);

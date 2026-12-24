@@ -24,6 +24,7 @@
     import Action from "./Action.svelte";
     import type { Writable } from "svelte/store";
     import type { EditingOptions } from "src/editing";
+    import { shownCondition } from "../script";
 
     const dispatch = createEventDispatcher();
 
@@ -122,7 +123,15 @@
         params.container?.append(el);
         if (item.type === "ifelse") {
             // Every branch, whatever the creature: otherwise it couldn't be edited.
-            for (const { condition, nested } of item.conditions ?? []) {
+            const shown = shownCondition(
+                item,
+                editing.creature as unknown as Monster,
+                plugin,
+                (e) => editing.failed(item, e)
+            );
+            for (const [i, { condition, nested }] of (
+                item.conditions ?? []
+            ).entries()) {
                 const branch = el.createDiv("statblock-edit-branch");
                 const rule = (condition ?? "")
                     .trim()
@@ -130,7 +139,7 @@
                     .replace(/\s+/g, " ");
                 branch.createDiv({
                     cls: "statblock-edit-tag",
-                    text: rule ? `Only if: ${rule}` : "Otherwise"
+                    text: `${i === shown ? "✓ " : ""}${rule ? `Only if: ${rule}` : "Otherwise"}`
                 });
                 for (const block of nested ?? [])
                     getElementForStatblockItem(block, { container: branch });
@@ -246,33 +255,15 @@
                 break;
             }
             case "ifelse": {
-                for (let i = 0; i < item.conditions.length; i++) {
-                    const { condition, nested } = item.conditions[i];
-                    const frame = document.body.createEl("iframe");
-                    const funct = (frame.contentWindow as any).Function;
-                    let parsed: boolean = false;
-                    try {
-                        const func = new funct("monster", "plugin", condition);
-                        parsed = func.call(undefined, monster, plugin) ?? false;
-                    } catch (e) {
-                        console.error(e);
-                        continue;
-                    }
-                    document.body.removeChild(frame);
-                    if (
-                        parsed == true ||
-                        (i == item.conditions.length - 1 && !condition?.length)
-                    ) {
-                        for (const block of nested) {
-                            const element = getElementForStatblockItem(block, {
-                                container: target
-                            });
-                            targets.push(...element);
-                        }
-                        break;
-                    }
+                const shown = shownCondition(item, monster, plugin, (e) =>
+                    console.error(e)
+                );
+                for (const block of item.conditions?.[shown]?.nested ?? []) {
+                    const element = getElementForStatblockItem(block, {
+                        container: target
+                    });
+                    targets.push(...element);
                 }
-
                 break;
             }
             case "inline": {

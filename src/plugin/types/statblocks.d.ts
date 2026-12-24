@@ -15,6 +15,10 @@ export interface StatblockLayout {
   name: string;
   blocks: Block[];
   cssProperties?: Record<string, unknown>;
+  columns?: number;
+  columnWidth?: number;
+  forceColumns?: boolean;
+  diceParsing?: { id: string; regex: string; parser: string; desc?: string }[];
 }
 
 export interface StatblockHost extends Plugin {
@@ -32,6 +36,8 @@ export interface CreatureView {
 export default class Statblocks extends Component {
   constructor(host: StatblockHost);
   settings: StatblockData;
+  /** Dice Roller is there, and dice are switched on. */
+  readonly canUseDiceRoller: boolean;
   start(): Promise<void>;
   findCreatureView(): Promise<CreatureView | undefined>;
   openCreatureView(): Promise<CreatureView>;

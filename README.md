@@ -160,9 +160,13 @@ if Obsidian disconnects; only the Creature pane needs the live connection.
   first; there's undo and redo. *Show all fields* fills in what the creature doesn't have with faint samples.
   The *Colours* tab sets colours, fonts and spacing, for light and dark mode separately if you like; clicking
   an element opens the ones it uses, and a colour can be the same as another so they change together.
-  The layout's name, columns and dice rules are under the palette button.
+  With nothing selected, the *Layout* tab has the layout's name, columns and dice rules.
+- **Scripts and conditions** in the layout editor: *Only if* elements, *Script* elements, and the *Script* and
+  *Dice* parts of an element have a code box, with what it gives for the creature shown under it, or the
+  mistake and its line. The mistake is marked on the statblock as well, and a ✓ is at the condition that
+  applies. Loops that never end are stopped while you're editing (not in your notes).
 - **Ability table:** a layout block with modifiers and saves; colours, text sizes and spacing are in its
-  settings.
+  options.
 
 **Coming from Fantasy Statblocks**: disable it and restart Obsidian. Your layouts, settings and saved
 creatures are copied across, and its own files aren't touched, so you can go back by enabling it again.

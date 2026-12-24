@@ -15,6 +15,9 @@ const dist = join(root, "dist", "owlbear-bestiary-bridge");
 const code = await readFile(join(dist, "main.js"), "utf8");
 const css = await readFile(join(dist, "styles.css"), "utf8");
 const app = (await build({ entryPoints: [join(root, "test", "obsidian-app.ts")], bundle: true, format: "iife", globalName: "ObsidianStub", write: false, logLevel: "warning" })).outputFiles[0].text;
+// Obsidian provides CodeMirror; the same copy has to be used throughout.
+const CM = ["@codemirror/autocomplete", "@codemirror/commands", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@lezer/common", "@lezer/highlight", "@lezer/lr"];
+const codemirror = (await build({ stdin: { contents: CM.map((m, i) => `import * as m${i} from "${m}";`).join("") + `window.__cm = {${CM.map((m, i) => `"${m}": m${i}`)}};`, resolveDir: root }, bundle: true, write: false, logLevel: "warning" })).outputFiles[0].text;
 
 let failures = 0;
 const check = (name, ok, extra = "") => {
@@ -50,13 +53,14 @@ async function start({ mobile = false, disk = {}, enabled = [], notes = { "Creat
   await page.evaluate((mobile) => { window.__notices = []; window.__platform = { isDesktopApp: !mobile, isDesktop: !mobile, isMobile: mobile, isMobileApp: mobile, isIosApp: mobile }; }, mobile);
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: app });
+  await page.addScriptTag({ content: codemirror });
   await page.evaluate(async ({ code, disk, enabled, notes }) => {
     const anything = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : anything), apply: () => anything, construct: () => anything });
     window.__required = [];
     const require = (id) => {
       window.__required.push(id);
       if (id === "obsidian") return window.ObsidianStub;
-      if (/^@(codemirror|lezer)\//.test(id)) return anything;
+      if (/^@(codemirror|lezer)\//.test(id)) return window.__cm[id] ?? anything;
       throw new Error(`Cannot find module '${id}'`); // as on mobile
     };
     const module = { exports: {} };
@@ -213,9 +217,11 @@ async function settings() {
   check("...and all three come back from a backup", data.layouts.length === 3, data.layouts.map((l) => l.name));
   check("...ready to draw without a restart", /Tactics/.test(await draw(page, "name: Wolf\nlayout: My Layout\ntactics: Hides.\n")));
 
-  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^My Layout$/ }) }).getByLabel("Colours and other options").click();
-  await wait(page, 400);
-  check("the layout editor opens", (await page.locator(".modal .vertical-tab-content, .modal .vertical-tab-content-container, .modal .statblock-creator").count()) > 0 && page.errors.length === 0, page.errors.join(" | ") || (await page.evaluate(() => document.querySelector(".modal")?.innerText)));
+  await page.evaluate(() => { window.__app.setting = { close() {} }; });
+  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^Add New Layout$/ }) }).getByLabel("Add New Layout").click();
+  await wait(page, 700);
+  data = (await ours(page)).statblocks;
+  check("a new layout opens in the editor, with a name to start from", data.layouts.length === 4 && data.layouts.at(-1).name === "New layout" && /^\s*(Saved Ogre|Wolf)/i.test(await page.locator(".layout-editor-statblock").innerText()), [data.layouts.map((l) => l.name), await page.locator(".layout-editor").innerText()]);
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }
@@ -634,7 +640,7 @@ async function editor() {
   await page.locator(".layout-editor-panel .setting-item").filter({ hasText: "Label" }).locator("input").fill("Shield");
   await settle();
   const before = await noteText();
-  await page.evaluate(() => { window.FantasyStatblocks; const l = window.__plugin.settings.statblocks.layouts[0]; l.cssProperties.primaryColor = "#abcdef"; }); // changed in the older editor meanwhile
+  await page.evaluate(() => { window.FantasyStatblocks; const l = window.__plugin.settings.statblocks.layouts[0]; l.cssProperties.primaryColor = "#abcdef"; }); // changed elsewhere meanwhile
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await wait(page, 700);
   const saved = await stored();
@@ -648,6 +654,127 @@ async function editor() {
   await page.getByLabel("Redo").click();
   await settle();
   check("...as does redo", !(await page.getByRole("button", { name: "Save", exact: true }).isEnabled()));
+
+  // Scripts
+  const code = page.locator(".layout-editor-panel .cm-content");
+  const write = async (text, n = 0) => { await code.nth(n).click(); await page.keyboard.press("Control+a"); await page.keyboard.insertText(text); await wait(page, 750); };
+  const outcome = (n = 0) => page.locator(".layout-editor-panel .layout-editor-outcome").nth(n).innerText();
+  const panel = page.locator(".layout-editor-panel");
+  const foldOpen = async (name) => { const d = panel.locator("details", { has: page.locator("summary", { hasText: new RegExp(`^${name}$`) }) }); if (!(await d.evaluate((e) => e.open))) await d.locator("summary").click(); };
+  const setting = (name) => panel.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: new RegExp(`^${name}$`) }) });
+  await click("e4");
+  await foldOpen("Script");
+  const noticesBefore = await page.evaluate(() => window.__notices.length);
+  await write('return monster.ac + " (hide)"');
+  check("a script shows what it gives, and on the statblock", (await outcome()) === "Gives: 18 (hide)" && /18 \(hide\)/.test(await at("e4").innerText()), [await outcome(), await at("e4").innerText()]);
+  await write("const a = 1;\nreturn a +");
+  check("...a mistake is said with its line, and marked on the statblock", /^Mistake on line 2: /.test(await outcome()) && /has-mistake/.test(await at("e4").getAttribute("class")), await outcome());
+  await write("return 1;\n");
+  await write("// first\nreturn monster.nothing.here");
+  check("...as is one that shows when it runs", /^Line 2: .*nothing|^Line 2: .*undefined/.test(await outcome()) && /Script: Line 2/.test(await at("e4").innerText()), [await outcome(), await at("e4").innerText()]);
+  await write("for (let i = 0; i < 5;) {}\nreturn 1");
+  check("...a loop without end doesn't hang", /a loop in it never ends/.test(await outcome()), await outcome());
+  check("...all without notices or frames left behind", (await page.evaluate(() => window.__notices.length)) === noticesBefore && (await page.locator("iframe").count()) === 0);
+  await write("monster.ac + 1");
+  check('a forgotten "return" is pointed out', /leave out "return"/.test(await outcome()), await outcome());
+  await write('return "AC " + monster.ac');
+  await pickList();
+  await page.locator(".suggestion-item", { hasText: "Saved Ogre" }).click();
+  await settle();
+  check("it follows the creature shown", (await outcome()) === "Gives: AC 11", await outcome());
+  await panel.getByLabel("Larger window").first().click();
+  const large = page.locator(".layout-editor-code-modal .cm-content");
+  await large.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText(' + "!"');
+  await wait(page, 750);
+  check("it can be written in a larger window", /AC 11!/.test(await page.locator(".layout-editor-code-modal .layout-editor-outcome").innerText()) && /AC 11!/.test(await at("e4").innerText()), await at("e4").innerText());
+  await page.evaluate(() => document.querySelector(".modal-container").remove());
+  await page.getByLabel("Undo").click();
+  await settle();
+  check("typing a script is undone in one go", /^Shield\s*11$/.test((await at("e4").innerText()).trim()), await at("e4").innerText());
+
+  // Conditions
+  const tags = () => stage.locator(".statblock-edit-tag").allInnerTexts();
+  await click("e10");
+  await page.locator(".layout-editor-crumb", { hasText: "Only if" }).click();
+  check("a condition says whether it's true", (await outcome()) === "Not true for Saved Ogre." && !(await tags())[0].includes("✓"), [await outcome(), await tags()]);
+  await write("return monster.hp > 20");
+  check("...as does the statblock", (await outcome()) === "True for Saved Ogre." && (await tags()).join() === "✓ Only if: monster.hp > 20", [await outcome(), await tags()]);
+  await write("return monster.name");
+  check("...something that only looks true isn't", /only true counts/.test(await outcome()) && !(await tags())[0].includes("✓"), await outcome());
+  await write("return monster.hp > 100");
+  await page.getByRole("button", { name: 'Add "otherwise"' }).click();
+  await settle();
+  check('"otherwise" is shown if nothing else is', (await tags()).join() === "Only if: monster.hp > 100,✓ Otherwise", await tags());
+  await page.getByRole("button", { name: "Add condition" }).click();
+  await settle();
+  check("a new condition goes before it, and says that it needs a script", (await tags()).length === 3 && (await tags())[2] === "✓ Otherwise" && /never shown/.test(await outcome(1)), [await tags(), await outcome(1)]);
+  await panel.getByLabel("Remove condition 2").click();
+  await panel.getByLabel("Move condition 2 up").click();
+  await settle();
+  check("conditions can be moved and removed", (await tags()).join() === "Otherwise,Only if: monster.hp > 100", await tags());
+  await page.getByLabel("Undo").click();
+  await settle();
+  if (process.env.SHOT) await page.locator(".layout-editor").screenshot({ path: process.env.SHOT.replace(".png", "-if.png") });
+
+  // A script element, a button, another layout
+  const add = async (what) => { await page.getByLabel("Add after").click(); await page.locator(".layout-editor-adder input").fill(what); await page.locator(".layout-editor-choice").first().click(); await settle(); };
+  await click("e7");
+  await add("own javascript");
+  await write("return 5");
+  check("a script element has to return an element", /Has to return an element/.test(await outcome()), await outcome());
+  await write('const el = createDiv();\nel.setText("Made for " + monster.name);\nreturn el;');
+  check("...and then shows it", (await outcome()) === "Works for Saved Ogre." && /Made for Saved Ogre/.test(await stage.innerText()), await outcome());
+  await add("runs a command");
+  await setting("Icon").getByRole("button", { name: "Choose" }).click();
+  await page.locator(".suggestion-item", { hasText: "dog" }).click();
+  await settle();
+  await setting("Command").getByRole("button", { name: "Choose" }).click();
+  await page.locator(".suggestion-item", { hasText: "dark" }).click();
+  await settle();
+  check("a button gets an icon and a command", /dog/.test(await setting("Icon").innerText()) && /Use dark mode/.test(await setting("Command").innerText()) && (await stage.locator('[data-icon="dog"]').count()) === 1);
+  await foldOpen("Script");
+  await write("window.__pressed = true;");
+  check("...its script is checked but not run", /No mistakes/.test(await outcome()) && (await page.evaluate(() => window.__pressed)) === undefined);
+  await add("everything in it");
+  check("another layout can be put in, but not one with this in it", (await setting("Layout").locator("option").allInnerTexts()).join() === "Choose one,Other", await setting("Layout").locator("option").allInnerTexts());
+  await setting("Layout").locator("select").selectOption({ label: "Other" });
+  await settle();
+  check("...and is drawn", (await page.locator(".is-selected").innerText()).includes("Armor"), await page.locator(".is-selected").innerText());
+
+  // The layout itself
+  await page.locator(".layout-editor-crumb", { hasText: "Statblock" }).click();
+  await setting("Name").locator("input").fill("Other");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await wait(page, 300);
+  check("a layout can't have another's name", (await stored()).name === "Mine" && (await page.evaluate(() => window.__notices.at(-1))) === "Not saved yet: another layout has this name.", await page.evaluate(() => window.__notices.at(-1)));
+  await setting("Name").locator("input").fill("My creatures");
+  check("a new name comes with what it means for notes", /layout: Mine/.test(await setting("Name").innerText()));
+  await setting("At most").locator("input").fill("3");
+  await setting("Width").locator("input").fill("250");
+  await foldOpen("Dice rules");
+  await panel.getByRole("button", { name: "Change" }).click();
+  await settle();
+  check("the usual dice rules can be changed, each tried on its example", (await panel.getByLabel(/^Remove rule/).count()) === 3 && (await outcome(0)) === 'Finds "+10 to hit"' && (await outcome(1)) === "Rolls 1d20+10", [await outcome(0), await outcome(1), await panel.getByLabel(/^Remove rule/).count()]);
+  await setting("Pattern").first().locator("input").fill("(");
+  await wait(page, 750);
+  check("...a pattern with a mistake is pointed out", /Invalid regular expression|Unterminated/.test(await outcome(0)), await outcome(0));
+  await click("e4");
+  await foldOpen("Script");
+  await write("return (");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await wait(page, 700);
+  const whole = await stored();
+  check("saving stores all of it, and names a script that's wrong", whole.name === "My creatures" && whole.columns === 3 && whole.columnWidth === 250 && whole.diceParsing.length === 3 && (await page.evaluate(() => window.__notices.some((n) => /mistake in a script of: Shield/.test(n)))) && !/Not saved/.test(await page.locator(".layout-editor-bar").innerText()), [whole.name, whole.columns, whole.columnWidth, await page.evaluate(() => window.__notices.at(-1))]);
+  await write("return monster.ac");
+  await page.keyboard.press("Control+s");
+  await wait(page, 700);
+  check("Ctrl+S saves from a script too", !JSON.stringify((await stored()).blocks).includes("return ("));
+  check("a note with the new name draws it", /Shield/.test(await draw(page, "name: Wolf\nac: 13\nlayout: My creatures\n")));
+  await pickList();
+  await page.locator(".suggestion-item", { hasText: "Wolf" }).click();
+  await settle();
 
   // Real columns, and closing with changes
   await page.getByLabel("Preview real columns").click();
@@ -830,12 +957,6 @@ async function writing() {
   check("defaults can be changed in settings", (await pick([...top, "act"], "actions")).lines[5] === "  - name: Multiattack" && (await ours(page)).statblocks.fieldDefaults.actions.includes("Multiattack"));
   await page.evaluate(() => document.querySelector(".modal-container").remove());
 
-  await page.locator(".setting-item").filter({ has: page.locator(".setting-item-name", { hasText: /^Own$/ }) }).getByLabel("Colours and other options").click();
-  await wait(page, 300);
-  await page.locator(".statblock-creator-container").filter({ hasText: /^\s*Abilities/ }).last().locator('[aria-label="Edit Block"]').evaluate((b) => b.click());
-  await wait(page, 300);
-  const slider = page.locator(".setting-item").filter({ hasText: "Space between cells" }).locator("input");
-  check("the ability table's looks can be edited", (await slider.inputValue()) === "3" && (await page.locator(".setting-item").filter({ hasText: "Save background" }).locator("input").inputValue()) === "#c5a8cd", await page.evaluate(() => [...document.querySelectorAll(".modal")].at(-1)?.innerText));
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }

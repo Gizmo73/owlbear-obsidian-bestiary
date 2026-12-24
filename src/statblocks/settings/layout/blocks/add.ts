@@ -1,9 +1,6 @@
-import type StatBlockPlugin from "src/main";
-import { Menu } from "obsidian";
-import {
-    type StatblockItemMap,
-    type StatblockItem,
-    TypeNames
+import type {
+    StatblockItemMap,
+    StatblockItem
 } from "src/layouts/layout.types";
 import { nanoid } from "src/util/util";
 
@@ -139,25 +136,3 @@ export function blockGenerator(type: string): StatblockItem {
         }
     }
 }
-
-export const generate = async (
-    evt: MouseEvent
-): Promise<StatblockItem | void> => {
-    return new Promise((resolve, reject) => {
-        const addMenu = new Menu().setNoIcon();
-        let gen: StatblockItem;
-        TypeNames.forEach((type) => {
-            addMenu.addItem((item) => {
-                item.setTitle(type[1]).onClick(() => {
-                    gen = blockGenerator(type[0]);
-                    addMenu.unload();
-                });
-            });
-        });
-        addMenu.register(() => {
-            resolve(gen);
-        });
-
-        addMenu.showAtMouseEvent(evt);
-    });
-};

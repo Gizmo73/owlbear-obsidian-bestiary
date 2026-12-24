@@ -104,6 +104,7 @@ export class App {
   clock = 1;
   events = new Events();
   setting = {};
+  commands = { listCommands: () => [{ id: "app:dark", name: "Use dark mode" }], executeCommandById: () => {} };
   plugins = { enabledPlugins: new Set<string>(), getPlugin: () => null };
   metadataCache: Any = Object.assign(new Events(), {
     initialized: true,
@@ -356,6 +357,7 @@ export const MarkdownRenderer = {
 export const Platform: Any = w.__platform;
 export const setIcon = (el: Any, i: string) => { el.dataset.icon = i; };
 export const addIcon = () => {};
+export const getIconIds = () => ["lucide-sword", "lucide-dog"];
 export const renderMatches = (el: Any, t: string) => el.append(t);
 export const prepareFuzzySearch = (q: string) => (t: string) => (t.toLowerCase().includes(q.toLowerCase()) ? { score: 0, matches: [] } : null);
 export const prepareSimpleSearch = prepareFuzzySearch;

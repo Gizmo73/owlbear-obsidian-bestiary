@@ -17,7 +17,7 @@ await build({
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
 export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts";
-export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts";`,
+export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts"; export * as P from "../src/shared/layout-scripts.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
   },
@@ -259,6 +259,29 @@ eq("snapshot default name is dated", S.encounterFromTokens(["Wolf"], "", Date.UT
   eq("round, party and lair are carried", [m.round, m.party, m.members, m.lair], [2, "Heroes", ["Ana"], true]);
   eq("a turn on an unplaced creature becomes none", S.combatForMap({ ...combat, turn: "t:c9" }, ids).turn, null);
 }
+
+// ------------------------------------------------------------ scripts in layouts
+const loop = (code) => { try { return new Function(S.P.guardLoops(code))(); } catch (e) { return e.message; } };
+eq("a script without loops stays as it is", S.P.guardLoops("const format = 1; // for it\nreturn format"), "const format = 1; // for it\nreturn format");
+eq("loops still do what they did", [
+  "let s = 0; for (let i = 0; i < 5; i++) s += i; return s",
+  "let s = 0; for (const x of [1, 2]) { for (const y of [3, 4]) s += x * y } return s",
+  "let i = 0; do i++; while (i < 7); return i",
+  "let i = 0; while (true) { if (++i > 3) break; } return i",
+  "let s = ''; outer: for (const a of 'ab') for (const b of 'xy') { if (b === 'y') continue outer; s += a + b } return s",
+  "if (true) for (const k in { a: 1 }) return k; else return 2",
+].map(loop), [10, 21, 7, 4, "axbx", "a"]);
+eq("...but not forever", ["for (let i = 0; i < 5;) {}", "for (;;);", "while (true);", "do {} while (true)", "while (1) while (1) {}"].map(loop), Array(5).fill("a loop in it never ends"));
+eq("lines keep their numbers", S.P.guardLoops("a\nfor (;;) {\n}\nb").split("\n").length, 4);
+eq("where a mistake is", ["return 1 +", "const a = 1;\nconst b = (2;\nreturn b", "if (x) {\n  return 1\n", "return 1"].map(S.P.mistakeLine), [1, 2, 2, null]);
+const scripted = [
+  { type: "group", id: "a", nested: [{ type: "property", id: "b", properties: ["ac"], display: "AC", callback: "return 1" }] },
+  { type: "ifelse", id: "c", conditions: [{ condition: "return (", nested: [{ type: "group", id: "d", nested: [{ type: "javascript", id: "e", code: "x x" }] }] }, { condition: "", nested: [] }] },
+];
+eq("scripts are found everywhere", [...S.P.scripts(scripted)].map((s) => s.code), ["return 1", "return (", "x x"]);
+eq("...with the ones that have a mistake", S.P.mistaken(scripted), ["Only if", "Script"]);
+const insides = [{ id: "1", blocks: [] }, { id: "2", blocks: [{ type: "group", id: "g", nested: [{ type: "layout", id: "l", layout: "1" }] }] }, { id: "3", blocks: [{ type: "ifelse", id: "i", conditions: [{ condition: "", nested: [{ type: "layout", id: "m", layout: "2" }] }] }] }, { id: "4", blocks: [] }];
+eq("layouts that would end up in themselves", ["1", "2", "3", "4"].map((l) => S.P.wouldRepeat("1", l, insides)), [true, true, true, false]);
 
 // ------------------------------------------------------------ Initiative Tracker import (test/fixtures)
 const itData = JSON.parse(await readFile(join(root, "test", "fixtures", "initiative-tracker.json"), "utf8"));

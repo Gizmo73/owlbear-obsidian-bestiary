@@ -1,10 +1,10 @@
 <script lang="ts">
     import type { Monster } from "index";
-    import { Notice } from "obsidian";
     import type { JavaScriptItem } from "src/layouts/layout.types";
     import type StatBlockPlugin from "src/main";
 
     import { getContext } from "svelte";
+    import type { EditingOptions } from "src/editing";
     import { showProblem } from "../problem";
     import type { Writable } from "svelte/store";
 
@@ -15,6 +15,9 @@
     monsterStore.subscribe((m) => (monster = m));
     let plugin = getContext<StatBlockPlugin>("plugin");
 
+    const editing: EditingOptions | undefined = getContext<any>("renderer")
+        ?.rendererParameters?.editing;
+
     const render = (div: HTMLElement) => {
         if (block.code) {
             try {
@@ -24,6 +27,10 @@
                     div.appendChild(htmlElement);
                 }
             } catch (e) {
+                if (editing) {
+                    editing.failed(block, e);
+                    return;
+                }
                 console.error(e);
                 showProblem(div, {
                     line: null,

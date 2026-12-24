@@ -34,7 +34,7 @@ export const isDivider = (b: Block) => b.type === "group" && !!b.hasRule && !b.n
 
 const listsIn = (b: Block): Block[][] => [...(b.nested ? [b.nested] : []), ...(b.conditions ?? []).map((c) => c.nested ?? [])];
 
-function* places(list: Block[], parents: Block[] = []): Generator<Place> {
+export function* places(list: Block[], parents: Block[] = []): Generator<Place> {
   const around = parents.at(-1);
   const fixed = around?.type === "collapse" || around?.type === "ifelse";
   for (const [index, block] of list.entries()) {

@@ -12,8 +12,7 @@ import {
 } from "obsidian";
 
 import type StatBlockPlugin from "src/main";
-import LayoutEditor from "./layout/LayoutEditor.svelte";
-import { layoutChanged } from "src/editing";
+import { addLayout } from "src/editing";
 
 import fastCopy from "fast-copy";
 
@@ -457,24 +456,20 @@ export default class StatblockSettingTab extends PluginSettingTab {
         });
         new Setting(statblockCreatorContainer)
             .setName("Add New Layout")
+            .setDesc(
+                Platform.isMobile
+                    ? "Layouts are edited on a computer."
+                    : "To start from one you have, use Create Copy beside it instead."
+            )
             .addButton((b) =>
                 b
                     .setIcon("plus-with-circle")
                     .setTooltip("Add New Layout")
-                    .onClick(() => {
-                        const modal = new CreateStatblockModal(this.plugin);
-                        modal.onClose = async () => {
-                            if (!modal.saved) return;
-                            const l = this.getDuplicate(modal.layout);
-                            this.plugin.settings.layouts.push(l);
-                            this.plugin.manager.addLayout(l);
-                            await this.plugin.saveSettings();
-                            this.buildCustomLayouts(
-                                layoutContainer,
-                                containerEl
-                            );
-                        };
-                        modal.open();
+                    .setDisabled(Platform.isMobile)
+                    .onClick(async () => {
+                        const id = await addLayout(this.plugin);
+                        this.plugin.app.setting.close();
+                        this.plugin.host.editLayout(id);
                     })
             );
 
@@ -531,18 +526,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                 });
             });
-        new Setting(statblockAdditional)
-            .setName("Show Advanced Options")
-            .setDesc("Show advanced options when editing layout blocks.")
-            .addToggle((t) =>
-                t
-                    .setValue(this.plugin.settings.showAdvanced)
-                    .onChange(async (v) => {
-                        this.plugin.settings.showAdvanced = v;
-                        await this.plugin.saveSettings();
-                    })
-            );
-
         new Setting(statblockAdditional)
             .setName("Field Defaults")
             .setDesc(
@@ -639,32 +622,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
                             this.plugin.app.setting.close();
                             this.plugin.host.editLayout(layout.id);
                         });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("palette")
-                        .setTooltip("Colours and other options")
-                        .onClick(() => {
-                            const modal = new CreateStatblockModal(
-                                this.plugin,
-                                layout
-                            );
-                            modal.onClose = async () => {
-                                if (!modal.saved) return;
-
-                                (modal.layout as DefaultLayout).edited = true;
-                                this.plugin.settings.defaultLayouts[layout.id] =
-                                    modal.layout;
-
-                                await this.plugin.saveSettings();
-                                this.plugin.manager.updateDefaultLayout(
-                                    layout.id,
-                                    modal.layout
-                                );
-                                layoutChanged(this.plugin, layout.id);
-                                this.generateLayouts(outerContainer);
-                            };
-                            modal.open();
-                        });
                 });
             if (layout.edited) {
                 setting.addExtraButton((b) =>
@@ -740,43 +697,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
                         .onClick(() => {
                             this.plugin.app.setting.close();
                             this.plugin.host.editLayout(layout.id);
-                        });
-                })
-                .addExtraButton((b) => {
-                    b.setIcon("palette")
-                        .setTooltip("Colours and other options")
-                        .onClick(() => {
-                            const modal = new CreateStatblockModal(
-                                this.plugin,
-                                layout
-                            );
-                            modal.onClose = async () => {
-                                if (!modal.saved) return;
-                                if (
-                                    DefaultLayouts.find(
-                                        ({ id }) => id == layout.id
-                                    )
-                                ) {
-                                    (modal.layout as DefaultLayout).edited =
-                                        true;
-                                }
-                                this.plugin.settings.layouts.splice(
-                                    this.plugin.settings.layouts.indexOf(
-                                        layout
-                                    ),
-                                    1,
-                                    modal.layout
-                                );
-
-                                await this.plugin.saveSettings();
-                                this.plugin.manager.updateLayout(
-                                    layout.id,
-                                    modal.layout
-                                );
-                                layoutChanged(this.plugin, layout.id);
-                                this.generateLayouts(outerContainer);
-                            };
-                            modal.open();
                         });
                 })
                 .addExtraButton((b) => {
@@ -858,48 +778,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
     override hide() {
         this.$UI?.$destroy();
         this.$UI = undefined;
-    }
-}
-
-class CreateStatblockModal extends FantasyStatblockModal {
-    creator!: LayoutEditor;
-    layout: Layout;
-    saved: boolean = false;
-    constructor(
-        public plugin: StatBlockPlugin,
-        layout: Layout = {
-            name: "Layout",
-            blocks: [],
-            id: nanoid()
-        }
-    ) {
-        super(plugin);
-        this.layout = fastCopy(layout);
-        this.modalEl.addClasses(["mod-sidebar-layout", "mod-settings"]);
-        this.contentEl.addClass("vertical-tabs-container");
-    }
-
-    onOpen() {
-        this.display();
-    }
-
-    display() {
-        this.titleEl.createSpan({ text: "Create Layout" });
-        this.creator = new LayoutEditor({
-            target: this.contentEl,
-            props: {
-                layout: this.layout,
-                plugin: this.plugin
-            }
-        });
-
-        this.creator.$on("saved", () => {
-            this.saved = true;
-            this.close();
-        });
-        this.creator.$on("cancel", () => {
-            this.close();
-        });
     }
 }
 

@@ -4,7 +4,8 @@
 
     import TextContentHolder from "./TextContentHolder.svelte";
     import type { Monster, Trait } from "index";
-    import { Notice } from "obsidian";
+    import { getContext } from "svelte";
+    import { scriptFailed, withScript } from "../script";
 
     export let trait: Trait;
 
@@ -15,18 +16,12 @@
     export let monster: Monster;
     if (item.callback) {
         try {
-            const frame = document.body.createEl("iframe");
-            const funct = (frame.contentWindow as any).Function;
-            const func = new funct("monster", "property", item.callback);
-            desc = func.call(undefined, monster, trait) ?? desc;
-            document.body.removeChild(frame);
+            desc =
+                withScript(["monster", "property"], item.callback, (run) =>
+                    run(monster, trait)
+                ) ?? desc;
         } catch (e) {
-            new Notice(
-                `There was an error executing the provided callback for [${item.properties.join(
-                    ", "
-                )}]\n\n${e.message}`
-            );
-            console.error(e);
+            scriptFailed(e, item, "callback", getContext("renderer"));
         }
     }
 

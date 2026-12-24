@@ -359,3 +359,105 @@
 .layout-editor-style-row button.is-active {
   color: var(--text-accent);
 }
+
+/* Scripts */
+.layout-editor-code {
+  position: relative;
+  margin: var(--size-4-1) 0;
+}
+.layout-editor-code .cm-editor {
+  max-height: 260px;
+  font-size: var(--font-ui-smaller);
+  background-color: var(--background-primary-alt);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+.layout-editor-code .cm-editor.cm-focused {
+  outline: none;
+  border-color: var(--background-modifier-border-focus);
+}
+.layout-editor-code .cm-scroller {
+  overflow: auto;
+  min-height: 4em;
+  font-family: var(--font-monospace);
+}
+.layout-editor-code .cm-content {
+  caret-color: var(--text-normal);
+}
+.layout-editor-code .cm-gutters {
+  color: var(--text-faint);
+  background: none;
+  border: none;
+}
+.layout-editor-code > button.clickable-icon {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  right: 2px;
+  background-color: var(--background-primary-alt);
+}
+.layout-editor-code-modal {
+  width: min(900px, 90vw);
+}
+.layout-editor-code-modal .cm-editor {
+  height: 60vh;
+  max-height: none;
+  font-size: var(--font-ui-small);
+}
+.layout-editor-outcome {
+  margin-bottom: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  overflow-wrap: anywhere;
+}
+.layout-editor-outcome.is-error,
+.layout-editor-panel .setting-item-description.mod-warning {
+  color: var(--text-error);
+}
+.layout-editor-outcome.is-good {
+  color: var(--text-success);
+}
+.layout-editor-example {
+  margin: var(--size-4-1) 0;
+  padding: var(--size-4-1) var(--size-4-2);
+  white-space: pre-wrap;
+  font-size: var(--font-ui-smaller);
+  background-color: var(--background-secondary);
+  border-radius: var(--radius-s);
+  user-select: text;
+}
+.layout-editor-part {
+  padding: var(--size-4-2) 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.layout-editor-part h5 {
+  display: inline;
+  margin: 0;
+}
+.layout-editor-part > .layout-editor-buttons {
+  float: right;
+  gap: 0;
+  margin: 0;
+}
+.layout-editor-help {
+  padding-left: 1.2em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.layout-editor-icon,
+.layout-editor-icon-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+.statblock-edit-block.has-mistake {
+  outline: 2px solid var(--text-error);
+  outline-offset: 1px;
+}
+.statblock-edit-mistake {
+  padding: 0 var(--size-4-1);
+  color: var(--text-error);
+  background-color: var(--background-secondary);
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+}

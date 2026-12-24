@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { Monster } from "../../../index";
-    import { Notice } from "obsidian";
+    import { getContext } from "svelte";
+    import { scriptFailed, withScript } from "../script";
     import type { PropertyItem } from "../../layouts/layout.types";
     import { slugify, stringify } from "../../util/util";
     import TextContentHolder from "./TextContentHolder.svelte";
@@ -13,18 +14,11 @@
 
     if (item.callback) {
         try {
-            const frame = document.body.createEl("iframe");
-            const funct = (frame.contentWindow as any).Function;
-            const func = new funct("monster", item.callback);
-            property = func.call(undefined, monster) ?? property;
-            document.body.removeChild(frame);
+            property =
+                withScript(["monster"], item.callback, (run) => run(monster)) ??
+                property;
         } catch (e) {
-            new Notice(
-                `There was an error executing the provided callback for [${item.properties.join(
-                    ", "
-                )}]\n\n${e.message}`
-            );
-            console.error(e);
+            scriptFailed(e, item, "callback", getContext("renderer"));
         }
     }
     if (!item.conditioned && !`${property}`.length) {

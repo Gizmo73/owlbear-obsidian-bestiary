@@ -1,13 +1,16 @@
 // The layout editor: a statblock you click on to pick, move, add and remove what's in a layout.
-// Nothing outside it changes until Save. It only changes the layout's blocks and colours, so other
-// options set elsewhere in the meantime are kept.
+// Nothing outside it changes until Save, which only stores what was changed here.
 
 import { Component, FuzzySuggestModal, ItemView, Modal, Notice, Setting, debounce, setIcon, type Menu, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
-import { creatures, drawStatblock, newBlock, openBlockOptions, saveLayout, styleDefaults } from "#statblocks/editing";
+import type { EditorView } from "@codemirror/view";
+import { creatures, drawStatblock, newBlock, saveLayout, styleDefaults } from "#statblocks/editing";
+import type { StatblockLayout } from "#statblocks";
 import type OwlbearBestiaryBridge from "./main";
-import { hex, renderStyle } from "./layout-style";
-import { ABILITY_TABLE } from "../shared/layouts";
-import { STYLE_GROUPS, resolve, setStyle, variables, type Css, type Mode } from "../shared/layout-style";
+import { describeError } from "./layout-checks";
+import { OPTION_KEYS, nameProblem, renderLayoutOptions, renderOptions, type LayoutOptions, type OptionsHost } from "./layout-options";
+import { renderStyle } from "./layout-style";
+import { guardLoops, mistaken, scripts } from "../shared/layout-scripts";
+import { STYLE_GROUPS, setStyle, variables, type Css, type Mode } from "../shared/layout-style";
 import { isBlank } from "../shared/creature";
 import {
   FIELDS,
@@ -21,7 +24,6 @@ import {
   giveIds,
   insert,
   isContainer,
-  isDivider,
   move,
   remove,
   step,
@@ -42,7 +44,9 @@ const drafts = new Map<string, State>();
 interface State {
   blocks: Block[];
   css: Css;
+  options: LayoutOptions;
 }
+const nothing = (): State => ({ blocks: [], css: {}, options: { name: "" } });
 
 export function registerLayoutEditor(plugin: OwlbearBestiaryBridge) {
   plugin.registerView(VIEW, (leaf) => new LayoutEditorView(leaf, plugin));
@@ -76,9 +80,10 @@ class LayoutEditorView extends ItemView {
   private id = "";
   private blocks: Block[] = [];
   private css: Css = {};
-  private history = new History<State>({ blocks: [], css: {} });
+  private options: LayoutOptions = nothing().options;
+  private history = new History<State>(nothing());
   /** The state as saved, to tell whether there's anything to save. */
-  private saved = '{"blocks":[],"css":{}}';
+  private saved = JSON.stringify(nothing());
   private tab: "style" | "element" = "style";
   /** Colours are set (and shown) for light mode, dark mode or both. */
   private mode: Mode = "none";
@@ -86,6 +91,13 @@ class LayoutEditorView extends ItemView {
   private openGroups = new Set(["Main"]);
   private clickedGroup: string | null = null;
   private updateStyle: (() => void) | null = null;
+  /** Parts of the panel that were folded open or shut. */
+  private folds = new Map<string, boolean>();
+  private codeBoxes: EditorView[] = [];
+  /** What went wrong in scripts, by block, when it was drawn last. */
+  private failures = new Map<string, string>();
+  /** For scripts, which aren't run at every key. */
+  private drawSoon = debounce(() => void (this.canvasEl.isConnected && this.draw()), 500, true);
   private selected: string | null = null;
   private creature: Record<string, unknown> = {};
   /** The user picked the creature, so it isn't swapped for a fuller one. */
@@ -133,11 +145,12 @@ class LayoutEditorView extends ItemView {
     return JSON.stringify(this.state) !== this.saved;
   }
   private get state(): State {
-    return { blocks: this.blocks, css: this.css };
+    return { blocks: this.blocks, css: this.css, options: this.options };
   }
-  private set state({ blocks, css }: State) {
+  private set state({ blocks, css, options }: State) {
     this.blocks = blocks;
     this.css = css;
+    this.options = options;
   }
 
   async setState(state: { layout?: string }, result: ViewStateResult) {
@@ -200,6 +213,7 @@ class LayoutEditorView extends ItemView {
       else if (!this.chosen && creatures().length) this.pickCreature();
       if (JSON.stringify(this.creature) === before) return;
       this.renderBar();
+      if (!this.panelEl.contains(this.panelEl.ownerDocument.activeElement)) this.renderPanel(); // what scripts give
       void this.draw();
     }, 500);
     for (const event of ["resolved", "updated"]) this.registerEvent(events.on(`fantasy-statblocks:bestiary:${event}`, follow));
@@ -225,6 +239,7 @@ class LayoutEditorView extends ItemView {
 
   async onClose() {
     this.stopDrag?.();
+    this.closeCode();
     if (!this.layout || !this.dirty) return;
     drafts.set(this.id, this.state);
     new Notice(`Your changes to "${this.layout.name}" aren't saved. Open its editor again to carry on; they're lost when Obsidian closes.`, 10000);
@@ -233,7 +248,7 @@ class LayoutEditorView extends ItemView {
   private start(id: string) {
     this.id = id;
     const layout = this.layout;
-    (this.leaf as unknown as { updateHeader?(): void }).updateHeader?.(); // the tab's title has the layout's name
+    this.showTitle();
     if (!layout) {
       this.canvasEl.empty();
       this.canvasEl.createEl("p", { text: "This layout is no longer there." });
@@ -242,6 +257,7 @@ class LayoutEditorView extends ItemView {
     this.blocks = structuredClone(layout.blocks);
     giveIds(this.blocks, newId);
     this.css = structuredClone(layout.cssProperties ?? {});
+    this.options = structuredClone(Object.fromEntries(OPTION_KEYS.filter((k) => layout[k] !== undefined).map((k) => [k, layout[k]])) as unknown as LayoutOptions);
     this.saved = JSON.stringify(this.state);
     this.history = new History(this.state);
     const draft = drafts.get(id);
@@ -254,6 +270,11 @@ class LayoutEditorView extends ItemView {
     if (!find(this.blocks, this.selected)) this.selected = null;
     if (isBlank(this.creature.name)) this.pickCreature();
     void this.render();
+  }
+
+  /** The tab's title has the layout's name. */
+  private showTitle() {
+    (this.leaf as unknown as { updateHeader?(): void }).updateHeader?.();
   }
 
   // ------------------------------------------------------------ creature
@@ -272,6 +293,7 @@ class LayoutEditorView extends ItemView {
       this.chosen = true;
       this.pickCreature(name);
       this.renderBar();
+      this.renderPanel(); // what scripts give
       void this.draw();
     }).open();
   }
@@ -296,12 +318,19 @@ class LayoutEditorView extends ItemView {
     const holder = this.canvasEl.createDiv("layout-editor-statblock is-loading");
     const monster: Record<string, unknown> = { ...creature, name: isBlank(creature.name) ? "Creature name" : creature.name };
     if (!this.preview) Object.assign(monster, { columns: 1, forceColumns: true });
+    const { blocks, options } = structuredClone(this.state);
+    for (const script of scripts(blocks)) script.set(guardLoops(script.code));
+    for (const rule of options.diceParsing ?? []) rule.parser = guardLoops(rule.parser ?? "");
+    const failures = new Map<string, string>();
     const next = drawStatblock(
       this.statblocks,
       holder,
       monster,
-      { ...layout, blocks: structuredClone(this.blocks) },
-      this.preview ? undefined : { describe: (b) => this.describe(b), isSample },
+      // (The name as saved, which its colours go by.)
+      { id: layout.id, cssProperties: layout.cssProperties, ...options, name: layout.name, blocks },
+      this.preview
+        ? undefined
+        : { describe: (b) => this.describe(b), isSample, creature: structuredClone(this.creature), failed: (b, err) => failures.set(b.id, describeError(err)) },
     );
     this.addChild(next);
     const until = Date.now() + 3000;
@@ -321,6 +350,12 @@ class LayoutEditorView extends ItemView {
     holder.removeClass("is-loading");
     this.canvasEl.toggleClass("is-editing", !this.preview);
     this.canvasEl.toggleClass("hides-empty", !this.samples);
+    this.failures = failures;
+    for (const [id, text] of failures) {
+      const el = this.elementOf(id);
+      el?.addClass("has-mistake");
+      el?.createDiv({ cls: "statblock-edit-mistake", text: `Script: ${text}` });
+    }
     this.showSelection();
   }
 
@@ -372,11 +407,23 @@ class LayoutEditorView extends ItemView {
 
   private async save() {
     const state = structuredClone(this.state);
-    const css = JSON.stringify(state.css) === JSON.stringify((JSON.parse(this.saved) as State).css) ? undefined : state.css;
+    const problem = nameProblem(state.options.name, this.id, this.statblocks.manager.getAllLayouts());
+    if (problem) {
+      new Notice(`Not saved yet: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`, 10000);
+      this.tab = "element";
+      this.select(null);
+      return;
+    }
+    // Only what was changed: the rest may have been changed elsewhere.
+    const before = JSON.parse(this.saved) as State;
+    const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+    const changes: Partial<StatblockLayout> = { blocks: state.blocks };
+    if (differs(state.css, before.css)) changes.cssProperties = Object.keys(state.css).length ? state.css : undefined;
+    for (const key of OPTION_KEYS) if (differs(state.options[key], before.options[key])) Object.assign(changes, { [key]: state.options[key] });
     let ok = false;
     this.saving = true;
     try {
-      ok = await saveLayout(this.statblocks, this.id, state.blocks, css);
+      ok = await saveLayout(this.statblocks, this.id, changes);
       if (!ok) new Notice("This layout was deleted, so it can't be saved. Restore it from Layout Backups first.", 10000);
     } catch (err) {
       console.error(err);
@@ -385,7 +432,9 @@ class LayoutEditorView extends ItemView {
     this.saving = false;
     if (ok) {
       this.saved = JSON.stringify(state);
-      new Notice("Layout saved.");
+      const wrong = mistaken(state.blocks);
+      new Notice(wrong.length ? `Layout saved, but there's a mistake in a script of: ${wrong.join(", ")}.` : "Layout saved.", wrong.length ? 10000 : undefined);
+      this.showTitle();
     }
     this.renderBar();
   }
@@ -441,15 +490,19 @@ class LayoutEditorView extends ItemView {
 
   // ------------------------------------------------------------ changing
 
-  /** Something in `blocks` changed. `merge`: undone together with the changes just before with the same one. */
-  private changed(merge: string | null = null) {
+  /**
+   * Something in `blocks` or `options` changed. `merge`: undone together with the changes just before with
+   * the same one. `typing`: in a script, so it's drawn once that stops.
+   */
+  private changed(merge: string | null = null, typing = false) {
     this.history.push(this.state, merge);
     if (!find(this.blocks, this.selected)) this.selected = null;
     this.renderBar();
     this.renderTrail();
     // Typing in the panel: leave the box being typed in alone.
     if (merge === null) this.renderPanel();
-    void this.draw();
+    if (typing) this.drawSoon();
+    else void this.draw();
   }
   private undo() {
     this.state = this.history.undo();
@@ -498,9 +551,10 @@ class LayoutEditorView extends ItemView {
   }
 
   private onKey(event: KeyboardEvent) {
-    if ((event.target as HTMLElement).closest("input, textarea, select")) return;
     const key = event.key.toLowerCase();
     const mod = event.ctrlKey || event.metaKey;
+    const typing = (event.target as HTMLElement).closest("input, textarea, select, .cm-editor");
+    if (typing && !(mod && key === "s")) return;
     const id = this.selected;
     const way = STEPS.find(([, , , k]) => k === event.key)?.[0];
     if (mod && key === "z") event.shiftKey ? this.redo() : this.undo();
@@ -714,6 +768,7 @@ class LayoutEditorView extends ItemView {
   private renderPanel() {
     const place = find(this.blocks, this.selected);
     const { scrollTop } = this.panelEl;
+    this.closeCode();
     this.panelEl.empty();
     const tabs = this.panelEl.createDiv({ cls: "layout-editor-tabs", attr: { role: "tablist" } });
     const tab = (id: typeof this.tab, text: string) => {
@@ -725,7 +780,7 @@ class LayoutEditorView extends ItemView {
       });
     };
     tab("style", "Colours");
-    tab("element", place ? blockName(place.block) : "Selected element");
+    tab("element", place ? blockName(place.block) : "Layout");
     const panel = this.panelEl.createDiv();
     this.updateStyle = null;
     if (this.tab === "style") {
@@ -744,11 +799,9 @@ class LayoutEditorView extends ItemView {
       return;
     }
     if (!place) {
-      panel.createEl("h4", { text: "Nothing selected" });
-      panel.createEl("p", { text: "Click something on the statblock to change it, or press + under it to add to the end." });
-      const keys = panel.createEl("ul");
-      for (const text of ["Drag the selected element, or use Alt+arrow keys, to move it", "Delete removes it", "Ctrl/Cmd+Z undoes, Ctrl/Cmd+S saves"]) keys.createEl("li", { text });
-      panel.createEl("p", { cls: "setting-item-description", text: "The name, number of columns and dice rules are in the older editor: settings → Statblocks → the palette button beside the layout." });
+      panel.createEl("h4", { text: "The layout itself" });
+      renderLayoutOptions(panel, this.optionsHost());
+      this.panelEl.scrollTop = scrollTop;
       return;
     }
     const { block, fixed, parents } = place;
@@ -771,108 +824,36 @@ class LayoutEditorView extends ItemView {
       panel.createEl("p", { cls: "setting-item-description", text: `This group belongs to the ${typeName(parents.at(-1)!).toLowerCase()} around it. Select that to move or remove it.` });
     }
 
-    this.renderOptions(panel, block);
-
-    new Setting(panel).setDesc("Everything else this element can do, such as scripts and dice.").addButton((b) =>
-      b.setButtonText("More options").onClick(() =>
-        openBlockOptions(this.statblocks, block, this.id, (edited) => {
-          const now = find(this.blocks, block.id);
-          if (!now) return;
-          now.list[now.index] = edited;
-          this.changed();
-        }),
-      ),
-    );
+    renderOptions(panel, block, this.optionsHost());
+    this.panelEl.scrollTop = scrollTop;
   }
 
-  /** The ability table has colours and sizes of its own. */
-  private renderAbilities(panel: HTMLElement, block: Block, set: (key: string, value: unknown, merge?: string | null) => void) {
-    new Setting(panel).setHeading().setName("Colours");
-    for (const [key, name] of [["labelColor", "Ability names"], ["headerColor", "Headers"], ["textColor", "Numbers"], ["modifierColor", "Behind modifiers"], ["saveColor", "Behind saves"]]) {
-      const row = new Setting(panel).setName(name).setDesc(block[key] ? "" : key === "modifierColor" || key === "saveColor" ? "None" : "From the layout");
-      const input = row.controlEl.createEl("input", { type: "color", attr: { "aria-label": name } });
-      input.value = /^#[\da-f]{6}$/i.test(String(block[key])) ? String(block[key]) : hex(resolve(this.css, { labelColor: "ruleColor", modifierColor: "backgroundColor", saveColor: "backgroundColor" }[key] ?? "primaryColor", this.mode, styleDefaults));
-      input.addEventListener("input", () => {
-        set(key, input.value, key);
-        row.setDesc("");
-      });
-      row.addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip(`Reset: ${name}`).onClick(() => set(key, undefined)));
-    }
-    new Setting(panel).setHeading().setName("Size and spacing");
-    const sizes = [["labelSize", "Ability names", 0.5, 2, 0.05], ["headerSize", "Headers", 0.3, 2, 0.05], ["textSize", "Numbers", 0.5, 2, 0.05], ["gap", "Between cells", 0, 15, 1], ["padding", "Inside cells", 0, 15, 1]] as const;
-    for (const [key, name, min, max, by] of sizes) {
-      const input = new Setting(panel).setName(name).controlEl.createEl("input", { type: "range", attr: { min, max, step: by, "aria-label": name } });
-      input.value = String(block[key] ?? ABILITY_TABLE[key]);
-      input.addEventListener("input", () => set(key, Number(input.value), key));
-    }
+  private closeCode() {
+    for (const view of this.codeBoxes.splice(0)) view.destroy();
   }
 
-  private renderOptions(panel: HTMLElement, block: Block) {
-    const type = block.type;
-    /** The block as it is now: undo and "More options" replace it. */
-    const set = (key: string, value: unknown, merge: string | null = null) => {
-      const now = find(this.blocks, block.id)?.block;
-      if (!now) return;
-      now[key] = value;
-      this.changed(merge && `${block.id} ${merge}`);
+  private optionsHost(): OptionsHost {
+    return {
+      app: this.app,
+      statblocks: this.statblocks,
+      layoutId: this.id,
+      creature: () => structuredClone(this.creature),
+      css: () => this.css,
+      mode: this.mode,
+      options: () => this.options,
+      edit: (id, change, merge = null, typing) => {
+        const block = find(this.blocks, id)?.block;
+        if (!block) return;
+        change(block);
+        this.changed(merge && `${id} ${merge}`, typing);
+      },
+      editLayout: (change, merge = null, typing) => {
+        change(this.options);
+        this.changed(merge && `layout ${merge}`, typing);
+      },
+      folds: this.folds,
+      own: (view) => this.codeBoxes.push(view),
     };
-    const text = (name: string, key: string, desc = "") =>
-      new Setting(panel)
-        .setName(name)
-        .setDesc(desc)
-        .addText((t) => {
-          t.setValue(String(block[key] ?? ""));
-          t.inputEl.addEventListener("input", () => set(key, t.getValue(), key));
-        });
-    const toggle = (name: string, key: string, desc = "") =>
-      new Setting(panel)
-        .setName(name)
-        .setDesc(desc)
-        .addToggle((t) => t.setValue(!!block[key]).onChange((on) => set(key, on)));
-
-    if (isDivider(block)) return;
-    if (type === "abilities") this.renderAbilities(panel, block, set);
-    if (Array.isArray(block.properties) && type !== "group" && type !== "inline" && !(type === "text" && block.text)) {
-      const many = type === "heading" || type === "subheading" || type === "image";
-      new Setting(panel)
-        .setName(many ? "Fields" : "Field")
-        .setDesc(many ? "What it shows, separated by commas." : "What it shows, as named in the statblock.")
-        .addText((t) => {
-          t.setValue(block.properties!.join(", "));
-          const list = panel.createEl("datalist", { attr: { id: `fields-${block.id}` } });
-          for (const f of new Set([...Object.keys(FIELDS), ...Object.keys(this.creature)])) list.createEl("option", { attr: { value: f } });
-          if (!many) t.inputEl.setAttribute("list", list.id);
-          t.inputEl.addEventListener("input", () => {
-            const fields = (many ? t.getValue().split(",") : [t.getValue()]).map((v) => v.trim());
-            set("properties", many ? fields.filter(Boolean) : fields, "properties");
-          });
-        });
-    }
-    if (type === "property" || type === "saves") text("Label", "display");
-    if (type === "text") {
-      new Setting(panel)
-        .setName("Text")
-        .setDesc("The same for every creature. Leave empty to show the field.")
-        .addTextArea((t) => {
-          t.setValue(String(block.text ?? ""));
-          t.inputEl.addEventListener("input", () => set("text", t.getValue(), "text"));
-        });
-    }
-    if (["group", "inline", "traits", "spells", "text", "collapse"].includes(type)) {
-      text("Heading", "heading", block.headingProp ? "The field the heading comes from." : "");
-    }
-    if (type === "heading") {
-      new Setting(panel).setName("Size").addDropdown((d) => {
-        for (let n = 1; n <= 6; n++) d.addOption(String(n), n === 1 ? "1 (largest)" : String(n));
-        d.setValue(String(block.size ?? 1)).onChange((v) => set("size", Number(v)));
-      });
-    }
-    if (type === "collapse") toggle("Open to start with", "open");
-    if (!["ifelse", "javascript", "layout", "action"].includes(type)) {
-      toggle("Hide when empty", "conditioned", "Leave it out for creatures that don't have it.");
-      if (type === "property" || type === "text") text("Show when empty", "fallback", "Instead of a dash, if it isn't hidden.");
-      toggle("Line after it", "hasRule");
-    }
   }
 }
 
@@ -948,6 +929,7 @@ class AddModal extends Modal {
           { name: "Only if", desc: "Shown when a script says so", make: make("ifelse", { conditions: [{ condition: "", nested: [newBlock("group")] }] }) },
           { name: "Script", desc: "Drawn by your own JavaScript", make: make("javascript") },
           { name: "Button", desc: "Runs a command or script", make: make("action") },
+          { name: "Another layout", desc: "Everything in it", make: make("layout") },
         ],
       },
     ];

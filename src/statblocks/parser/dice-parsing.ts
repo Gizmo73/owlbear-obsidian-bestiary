@@ -11,7 +11,7 @@ export function parseForDice(
     const parsers: Map<string, Function> = new Map();
     const diceParsing = layout.diceParsing ?? getDiceParsingDefaults();
     for (const entry of diceParsing) {
-        regexes.set(entry.id, new RegExp(entry.regex));
+        if (!entry.regex) continue; // it would match everywhere
         let scoped = `
 let anon = (original, matches, monster) => {
     if (!matches || !matches.length) return original;
@@ -27,12 +27,20 @@ try {
     return result;
 }
         `;
-        const func = new Function("original", "matches", "monster", scoped);
-        parsers.set(entry.id, func);
+        try {
+            const regex = new RegExp(entry.regex);
+            const func = new Function("original", "matches", "monster", scoped);
+            regexes.set(entry.id, regex);
+            parsers.set(entry.id, func);
+        } catch (e) {
+            // A rule with a mistake in it is left out, rather than the whole statblock.
+            console.error(e);
+        }
     }
 
     for (const { id } of diceParsing) {
-        const regex = regexes.get(id)!;
+        const regex = regexes.get(id);
+        if (!regex) continue;
         property = property.replaceAll(new RegExp(regex, "g"), (str) => {
             return `<MATCHED_DICE><DICE_ID>${id}<END_DICE_ID>${str}<END_MATCHED_DICE>`;
         });

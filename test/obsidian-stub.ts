@@ -134,6 +134,7 @@ export const Keymap = { isModEvent: () => false };
 export class BasesView {}
 export class NullValue {}
 export const setIcon = () => {};
+export const getIconIds = () => [];
 export class ItemView {}
 export class FuzzySuggestModal {}
 export class Menu {}

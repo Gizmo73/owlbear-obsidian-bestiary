@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { Monster } from "index";
-    import { Notice } from "obsidian";
+    import { getContext } from "svelte";
+    import { scriptFailed, withScript } from "../script";
     import type { SavesItem } from "src/layouts/layout.types";
     import { slugify, toTitleCase } from "src/util/util";
     import TextContentHolder from "./TextContentHolder.svelte";
@@ -19,18 +20,11 @@
 
     if (item.callback) {
         try {
-            const frame = document.body.createEl("iframe");
-            const funct = (frame.contentWindow as any).Function;
-            const func = new funct("monster", "property", item.callback);
-            arr = arr.map((save) => func.call(undefined, monster, save) ?? save);
-            document.body.removeChild(frame);
-        } catch (e) {
-            new Notice(
-                `There was an error executing the provided callback for [${item.properties.join(
-                    ", "
-                )}]\n\n${e.message}`
+            arr = withScript(["monster", "property"], item.callback, (run) =>
+                arr.map((save) => run(monster, save) ?? save)
             );
-            console.error(e);
+        } catch (e) {
+            scriptFailed(e, item, "callback", getContext("renderer"));
         }
     }
 

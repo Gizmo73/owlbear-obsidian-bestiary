@@ -12,16 +12,25 @@ import type {
 import { DefaultLayouts } from "src/layouts";
 import { Bestiary } from "src/bestiary/bestiary";
 import { blockGenerator } from "src/settings/layout/blocks/add";
-import { getModalForBlock } from "src/settings/layout/blocks/ui/block";
+import { nanoid } from "src/util/util";
+import { getDiceParsingDefaults } from "src/parser/dice-parsing";
 import StatBlockRenderer from "src/view/statblock";
 import { DefaultLayoutCSSProperties } from "src/layouts/layout.css";
 import fastCopy from "fast-copy";
+
+export { withScript } from "src/view/script";
+/** The dice rules of a layout that has none of its own. */
+export { getDiceParsingDefaults as defaultDiceRules };
 
 /** What colours, fonts and sizes are unless a layout sets them. */
 export const styleDefaults: Record<string, string | null> =
     DefaultLayoutCSSProperties;
 
 export interface EditingOptions {
+    /** As it really is, to decide on conditions; the one drawn may have samples. */
+    creature: Record<string, unknown>;
+    /** A script of this block didn't run. */
+    failed(item: StatblockItem, error: unknown): void;
     /** Shown for a block that draws nothing. */
     describe(item: StatblockItem): string;
     /** Is what it shows made up? */
@@ -51,22 +60,6 @@ export function drawStatblock(
 export const newBlock = (type: string): StatblockItem =>
     blockGenerator(type as keyof StatblockItemMap);
 
-/** The older editor's window with everything a block has, scripts included. */
-export function openBlockOptions(
-    plugin: StatBlockPlugin,
-    block: StatblockItem,
-    layout: string,
-    saved: (block: StatblockItem) => void
-) {
-    const modal = getModalForBlock(plugin, block, layout);
-    const close = modal.onClose.bind(modal);
-    modal.onClose = () => {
-        close();
-        if (modal.saved) saved(modal.block);
-    };
-    modal.open();
-}
-
 export const creatures = (): Record<string, unknown>[] =>
     Bestiary.isResolved()
         ? Bestiary.getBestiaryNames().map(
@@ -79,25 +72,21 @@ export const creatures = (): Record<string, unknown>[] =>
         : [];
 
 /**
- * Store a layout's blocks, and its colours if they were changed (else undefined).
- * What else it has may have been changed since, and is kept.
+ * Store what was changed of a layout; `undefined` takes something out. What else it has may have been
+ * changed since, and is kept.
  */
 export async function saveLayout(
     plugin: StatBlockPlugin,
     id: string,
-    blocks: StatblockItem[],
-    css?: Record<string, unknown>
+    changes: Partial<Layout>
 ): Promise<boolean> {
     const { settings, manager } = plugin;
     const i = settings.layouts.findIndex((l) => l.id === id);
     const current = i >= 0 ? settings.layouts[i] : manager.getLayout(id);
     if (!current) return false;
-    const layout: DefaultLayout = {
-        ...fastCopy(current),
-        blocks: fastCopy(blocks)
-    };
-    if (css) layout.cssProperties = fastCopy(css);
-    if (css && !Object.keys(css).length) delete layout.cssProperties;
+    const layout: DefaultLayout = { ...fastCopy(current), ...fastCopy(changes) };
+    for (const key of Object.keys(changes) as (keyof Layout)[])
+        if (changes[key] === undefined) delete layout[key];
     if (i >= 0) {
         settings.layouts.splice(i, 1, layout);
         manager.updateLayout(id, layout);
@@ -110,6 +99,20 @@ export async function saveLayout(
     await plugin.saveSettings();
     layoutChanged(plugin, id);
     return true;
+}
+
+/** Add a layout to start from, with a name that isn't taken; returns its ID. */
+export async function addLayout(plugin: StatBlockPlugin): Promise<string> {
+    const { settings, manager } = plugin;
+    const names = manager.getAllLayouts().map((l) => l.name);
+    let name = "New layout";
+    for (let n = 2; names.includes(name); n++) name = `New layout ${n}`;
+    const title = { ...blockGenerator("heading"), properties: ["name"] };
+    const layout: Layout = { name, id: nanoid(), blocks: [title] };
+    settings.layouts.push(layout);
+    manager.addLayout(layout);
+    await plugin.saveSettings();
+    return layout.id;
 }
 
 /** Statblocks on screen are drawn again. */
