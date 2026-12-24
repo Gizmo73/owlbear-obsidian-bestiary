@@ -1,13 +1,13 @@
 // Shared bits for the extension's pages (background, context-menu embed, popover).
 
-import { isImage, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
 import type { BestiaryEntry } from "../shared/bestiary";
 import { DEFAULT_PORT, type EncountersPayload, type PartiesPayload, type TokenArt } from "../shared/protocol";
-import type { StagedEncounter } from "../shared/encounter";
+import type { CreatureSpec, StagedEncounter } from "../shared/encounter";
 import { matchKey } from "../shared/names";
 import { EMPTY_COMBAT, type CombatState, type MonsterToken, type PcToken, type PublicOrder, withoutNumber } from "../shared/turns";
 
-export const EXT_ID = "com.gizmo73.obsidian-bestiary";
+const EXT_ID = "com.gizmo73.obsidian-bestiary";
 /** Token metadata: the linked creature and its HP. */
 export const TOKEN_KEY = `${EXT_ID}/creature`;
 /** Local (GM-only) label items carry this metadata. */
@@ -92,6 +92,25 @@ export function setLabel(text: { plainText: string; richText: unknown[] }, value
   text.richText = [{ type: "paragraph", children: [{ text: value }] }];
 }
 
+/** Change linked tokens; the ones that aren't are left alone. */
+export async function changeCreatures(ids: string[], change: (creature: TokenCreature, token: Item) => TokenCreature) {
+  if (!ids.length) return;
+  await OBR.scene.items.updateItems(ids, (drafts) => {
+    for (const d of drafts) {
+      const c = readCreature(d.metadata);
+      if (c) d.metadata[TOKEN_KEY] = clean(change(c, d));
+    }
+  });
+}
+
+/** Take a (draft) token's creature or PC off; a numbered name plate goes back to the token's own label. */
+export function unlinkToken(d: Item) {
+  const c = readCreature(d.metadata);
+  if (c?.label !== undefined && isImage(d) && d.text) setLabel(d.text, c.label);
+  delete d.metadata[TOKEN_KEY];
+  delete d.metadata[PC_KEY];
+}
+
 export function readPc(metadata: Record<string, unknown>): string | null {
   const pc = metadata[PC_KEY] as { name?: string } | undefined;
   return pc && typeof pc.name === "string" ? pc.name : null;
@@ -113,18 +132,18 @@ export const esc = (s: string) =>
 /** The text on an image token's name plate ("" if it has none or isn't an image). */
 export const labelOf = (item: Item): string => (isImage(item) ? (item.text?.plainText ?? "") : "");
 
-/** Linked monster tokens and PC tokens in the scene, in the shape the turn logic wants. */
 /**
  * The GM's own name for a token, read from its name plate, or undefined to go by the statblock.
  * A bare "#2", or a plate that's just the creature's name ("Goblin 2"), isn't a rename.
  */
-export function plateName(plate: string, creature: string): string | undefined {
+function plateName(plate: string, creature: string): string | undefined {
   const p = plate.trim();
   const base = withoutNumber(p).trim();
   if (!base || /^#\d*$/.test(base) || matchKey(base) === matchKey(creature)) return undefined;
   return p;
 }
 
+/** Linked monster tokens and PC tokens in the scene, in the shape the turn logic wants. */
 export function combatTokens(items: Item[]): { monsters: MonsterToken[]; pcs: PcToken[] } {
   const monsters: MonsterToken[] = [];
   const pcs: PcToken[] = [];
@@ -151,10 +170,21 @@ export function usedNumbers(items: Item[], creature: string, except: Set<string>
   return out;
 }
 
-export function creatureFromEntry(entry: BestiaryEntry): TokenCreature {
+/** How many tokens each creature has. */
+export function tokensPerCreature(items: Item[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const item of items) {
+    const name = readCreature(item.metadata)?.name;
+    if (name) out.set(name, (out.get(name) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** `own`: numbers an encounter gives it instead of its statblock's. */
+export function creatureFromEntry(entry: BestiaryEntry, own: Partial<CreatureSpec> = {}): TokenCreature {
   // "Max HP" starts creatures on their highest possible HP (when the statblock has hit dice).
-  const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
-  return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
+  const max = own.hp ?? (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
+  return clean({ name: entry.name, hp: max, maxHp: max, ac: own.ac ?? entry.ac, init: own.mod ?? entry.init });
 }
 
 // ------------------------------------------------------------ local storage (per browser, per extension origin)
@@ -166,155 +196,66 @@ export interface CachedIndex {
   creatures: BestiaryEntry[];
 }
 
-const INDEX_KEY = "obsidian-bestiary:index";
-const PORT_KEY = "obsidian-bestiary:port";
-const PARTIES_KEY = "obsidian-bestiary:parties";
-const ENCOUNTERS_KEY = "obsidian-bestiary:encounters";
-const LAST_PARTY_KEY = "obsidian-bestiary:last-party";
-
-export function loadEncounters(): EncountersPayload | null {
+/** Storage can be off or full: then nothing is remembered. */
+function readText(key: string): string | null {
   try {
-    const raw = localStorage.getItem(ENCOUNTERS_KEY);
-    return raw ? (JSON.parse(raw) as EncountersPayload) : null;
+    return localStorage.getItem(`obsidian-bestiary:${key}`);
   } catch {
     return null;
   }
 }
-
-export function saveEncounters(payload: EncountersPayload) {
+function writeText(key: string, value: string | null) {
   try {
-    localStorage.setItem(ENCOUNTERS_KEY, JSON.stringify(payload));
+    if (value === null) localStorage.removeItem(`obsidian-bestiary:${key}`);
+    else localStorage.setItem(`obsidian-bestiary:${key}`, value);
   } catch {
-    /* ignore */
+    /* not remembered */
   }
 }
-
-export function loadParties(): PartiesPayload | null {
+function read<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(PARTIES_KEY);
-    return raw ? (JSON.parse(raw) as PartiesPayload) : null;
+    return JSON.parse(readText(key) ?? "null") as T | null;
   } catch {
     return null;
   }
 }
+const write = (key: string, value: unknown) => writeText(key, JSON.stringify(value));
 
-export function saveParties(parties: PartiesPayload) {
-  try {
-    localStorage.setItem(PARTIES_KEY, JSON.stringify(parties));
-  } catch {
-    /* ignore */
-  }
-}
+export const loadIndex = () => read<CachedIndex>("index");
+export const saveIndex = (index: CachedIndex) => write("index", index);
+export const loadParties = () => read<PartiesPayload>("parties");
+export const saveParties = (parties: PartiesPayload) => write("parties", parties);
+export const loadEncounters = () => read<EncountersPayload>("encounters");
+export const saveEncounters = (encounters: EncountersPayload) => write("encounters", encounters);
 
-export function getLastParty(): string | null {
-  try {
-    return localStorage.getItem(LAST_PARTY_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setLastParty(name: string | null) {
-  try {
-    if (name) localStorage.setItem(LAST_PARTY_KEY, name);
-    else localStorage.removeItem(LAST_PARTY_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-export function loadIndex(): CachedIndex | null {
-  try {
-    const raw = localStorage.getItem(INDEX_KEY);
-    return raw ? (JSON.parse(raw) as CachedIndex) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function saveIndex(index: CachedIndex) {
-  try {
-    localStorage.setItem(INDEX_KEY, JSON.stringify(index));
-  } catch {
-    /* storage unavailable: the background keeps it in memory */
-  }
-}
-
-const UNTICKED_KEY = "obsidian-bestiary:unticked-members";
+export const getLastParty = () => readText("last-party");
+export const setLastParty = (name: string | null) => writeText("last-party", name || null);
 
 /** Party members the GM has unticked (not at the table tonight), per party. */
 export function getUnticked(party: string): string[] {
-  try {
-    const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}") as Record<string, string[]>;
-    return Array.isArray(all[party]) ? all[party] : [];
-  } catch {
-    return [];
-  }
+  const members = read<Record<string, string[]>>("unticked-members")?.[party];
+  return Array.isArray(members) ? members : [];
 }
-
 export function setUnticked(party: string, members: string[]) {
-  try {
-    const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}") as Record<string, string[]>;
-    if (members.length) all[party] = members;
-    else delete all[party];
-    localStorage.setItem(UNTICKED_KEY, JSON.stringify(all));
-  } catch {
-    /* ignore */
-  }
+  const all = read<Record<string, string[]>>("unticked-members") ?? {};
+  if (members.length) all[party] = members;
+  else delete all[party];
+  write("unticked-members", all);
 }
 
 /** Which collapsible panel sections the GM left open (closed unless opened once). */
-export function getSectionOpen(id: string): boolean {
-  try {
-    return localStorage.getItem(`obsidian-bestiary:open:${id}`) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function setSectionOpen(id: string, open: boolean) {
-  try {
-    localStorage.setItem(`obsidian-bestiary:open:${id}`, open ? "1" : "0");
-  } catch {
-    /* ignore */
-  }
-}
-
-const MAX_HP_KEY = "obsidian-bestiary:max-hp";
+export const getSectionOpen = (id: string) => read(`open:${id}`) === 1;
+export const setSectionOpen = (id: string, open: boolean) => write(`open:${id}`, open ? 1 : 0);
 
 /** Whether new creatures start at their maximum HP instead of the average. */
-export function getUseMaxHp(): boolean {
-  try {
-    return localStorage.getItem(MAX_HP_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function setUseMaxHp(on: boolean) {
-  try {
-    localStorage.setItem(MAX_HP_KEY, on ? "1" : "0");
-  } catch {
-    /* ignore */
-  }
-}
+export const getUseMaxHp = () => read("max-hp") === 1;
+export const setUseMaxHp = (on: boolean) => write("max-hp", on ? 1 : 0);
 
 export function getPort(): number {
-  try {
-    const p = Number(localStorage.getItem(PORT_KEY));
-    return Number.isInteger(p) && p > 0 ? p : DEFAULT_PORT;
-  } catch {
-    return DEFAULT_PORT;
-  }
+  const port = Number(read("port"));
+  return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;
 }
-
-export function setPort(port: number) {
-  try {
-    localStorage.setItem(PORT_KEY, String(port));
-  } catch {
-    /* ignore */
-  }
-}
+export const setPort = (port: number) => write("port", port);
 
 // ------------------------------------------------------------ page <-> background messages
 

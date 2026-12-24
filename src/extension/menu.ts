@@ -2,7 +2,7 @@
 // - Unlinked tokens: search the bestiary (and party PCs) and link every selected token at once.
 // - Linked tokens: type damage / healing for every selected monster; change or unlink.
 
-import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import type { BestiaryEntry } from "../shared/bestiary";
 import { applyHp, describeHpOp, hpBand, parseHpInput } from "../shared/hp";
 import { matchKey, stripTokenSuffix } from "../shared/names";
@@ -11,6 +11,7 @@ import { BestiarySearch } from "../shared/search";
 import {
   PC_KEY,
   TOKEN_KEY,
+  changeCreatures,
   clean,
   creatureFromEntry,
   esc,
@@ -20,7 +21,7 @@ import {
   openChannel,
   readCreature,
   readPc,
-  setLabel,
+  unlinkToken,
   usedNumbers,
   type CachedIndex,
   type ChannelMessage,
@@ -178,10 +179,7 @@ async function assign(result: Result) {
   if (result.kind === "pc") {
     await OBR.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) {
-        // A creature's numbered name plate goes back to the token's own label.
-        const c = readCreature(d.metadata);
-        if (c?.label !== undefined && isImage(d) && d.text) setLabel(d.text, c.label);
-        delete d.metadata[TOKEN_KEY];
+        unlinkToken(d);
         d.metadata[PC_KEY] = { name: result.name };
       }
     });
@@ -267,18 +265,14 @@ function renderHp() {
   input?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") void applyInput(input.value);
   });
-  document.getElementById("change-temp")!.addEventListener("click", () => {
-    mode = "assign";
-    temporary = true;
-    message = "";
-    render();
-  });
-  document.getElementById("change")!.addEventListener("click", () => {
-    mode = "assign";
-    temporary = false;
-    message = "";
-    render();
-  });
+  for (const id of ["change", "change-temp"]) {
+    document.getElementById(id)!.addEventListener("click", () => {
+      mode = "assign";
+      temporary = id === "change-temp";
+      message = "";
+      render();
+    });
+  }
   document.getElementById("unlink")!.addEventListener("click", () => void unlink());
   input?.focus();
 }
@@ -290,27 +284,14 @@ async function applyInput(value: string) {
     render();
     return;
   }
-  await OBR.scene.items.updateItems(ids, (drafts) => {
-    for (const d of drafts) {
-      const c = readCreature(d.metadata);
-      if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
-    }
-  });
+  await changeCreatures(ids, (c) => ({ ...c, ...applyHp(c, op) }));
   message = describeHpOp(op);
   await refreshItems();
   render();
 }
 
 async function unlink() {
-  await OBR.scene.items.updateItems(ids, (drafts) => {
-    for (const d of drafts) {
-      // Give the token its own label back (without the "2").
-      const c = readCreature(d.metadata);
-      if (c?.label !== undefined && isImage(d) && d.text) setLabel(d.text, c.label);
-      delete d.metadata[TOKEN_KEY];
-      delete d.metadata[PC_KEY];
-    }
-  });
+  await OBR.scene.items.updateItems(ids, (drafts) => drafts.forEach(unlinkToken));
   await refreshItems();
   message = "";
   mode = "assign";

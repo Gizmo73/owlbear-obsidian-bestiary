@@ -325,6 +325,57 @@ async function variants() {
   await page.close();
 }
 
+// ------------------------------------------------------------ extending creatures; importing layouts
+async function inheritance() {
+  const creature = (yaml) => `---\nstatblock: inline\n---\n\`\`\`statblock\n${yaml}\n\`\`\`\n`;
+  const page = await start({
+    disk: { [FS_FILE]: JSON.stringify({ ...fsData, useDice: false }) },
+    notes: {
+      "Creatures/Elder.md": creature("name: Elder\nac: 10\nhp: 1\nspeed: 10 ft.\nactions:\n  - name: Bite\n    desc: Old bite."),
+      "Creatures/Parent.md": creature("name: Parent\nextends: Elder\nac: 15\nsaves:\n  - dexterity: 5"),
+      "Creatures/Child.md": creature("name: Child\nextends: Parent\nhp: 99\nactions+:\n  - name: Claw\n    desc: New claw.\nsaves+:\n  - wisdom: 3"),
+      "Creatures Old/Stale.md": note("Stale", 9),
+    },
+  });
+  const get = (name) => page.evaluate((n) => window.FantasyStatblocks.getCreatureFromBestiary(n), name);
+  const child = await get("Child");
+  check("a creature takes from its parent before its grandparent", child.ac === 15 && child.hp === 99 && child.speed === "10 ft.", child);
+  const count = (text, what) => text.split(what).length - 1;
+  const source = "monster: Child\nlayout: Basic 5e Layout\n";
+  const texts = [await draw(page, source), await draw(page, source)];
+  check('"actions+" and "saves+" add to what is inherited, once, however often it is drawn', texts.every((t) => ["+5", "+3", "Old bite.", "New claw."].every((what) => count(t, what) === 1)), texts);
+  await page.evaluate(() => window.__app.save("Creatures/Parent.md", window.__app.text.get("Creatures/Parent.md").replace("ac: 15", "ac: 17")));
+  await wait(page, 500);
+  const followed = await page.evaluate(() => document.querySelector("#out").innerText);
+  check("a statblock that's open follows a change to the creature it extends", /17/.test(followed) && /Child/.test(followed) && /99/.test(followed) && count(followed, "New claw.") === 1, followed);
+  check("a folder that only starts with the bestiary folder's name isn't in it", !(await page.evaluate(() => window.FantasyStatblocks.hasCreature("Stale"))));
+  await page.close();
+
+  const empty = await start({ notes: {}, disk: { [FS_FILE]: JSON.stringify({ ...fsData, monsters: [] }) } });
+  check("an empty bestiary folder still counts as read", await empty.evaluate(() => window.FantasyStatblocks.isResolved()));
+  await empty.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
+  await empty.getByRole("button", { name: "Statblocks", exact: true }).click();
+  const names = async () => (await ours(empty)).statblocks.layouts.map((l) => l.name).join();
+  const importLayout = async (layout) => {
+    await empty.locator(".statblock-file-upload input").setInputFiles({ name: "layout.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(layout)) });
+    await wait(empty);
+  };
+  const scripted = { id: "imp1", name: "Scripted", blocks: [{ type: "group", id: "g", properties: [], nested: [block("x", "property", ["ac"], { callback: "return 'made by a script'" })] }] };
+  const had = await names();
+  await importLayout(scripted);
+  await empty.locator(".modal").getByRole("button", { name: "Cancel" }).click();
+  await wait(empty);
+  check("a layout with a script in it isn't imported when that's refused", (await names()) === had, await names());
+  await importLayout(scripted);
+  await empty.locator(".modal").getByRole("button", { name: "Import", exact: true }).click();
+  await wait(empty);
+  check("...and is when it's allowed, ready to draw", (await names()) === `${had},Scripted` && /made by a script/.test(await draw(empty, "name: Wolf\nac: 1\nlayout: Scripted\n")), await names());
+  await importLayout({ id: "imp2", name: "Plain", blocks: [block("y", "property", ["ac"])] });
+  check("...one without comes straight in", (await names()) === `${had},Scripted,Plain`, await names());
+  check("no errors", empty.errors.length === 0, empty.errors);
+  await empty.close();
+}
+
 // ------------------------------------------------------------ the bundled server, in Node
 async function server() {
   const { WebSocket } = await import("ws");
@@ -961,7 +1012,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

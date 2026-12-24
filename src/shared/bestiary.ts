@@ -1,6 +1,6 @@
 // The compact bestiary index the plugin sends to Owlbear: just what's needed
 // to search, assign HP/AC and roll initiative. The full statblock stays in
-// Obsidian and is shown in Fantasy Statblocks' Creature pane.
+// Obsidian and is shown in the Creature pane.
 
 export interface BestiaryEntry {
   name: string;
@@ -56,7 +56,7 @@ function signedInt(value: unknown): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** Turn a Fantasy Statblocks creature (extends already resolved) into an index entry. */
+/** Turn a creature (extends already resolved) into an index entry. */
 export function toEntry(creature: Record<string, unknown>): BestiaryEntry | null {
   const name = typeof creature.name === "string" ? creature.name.trim() : "";
   if (!name || creature.player === true) return null;

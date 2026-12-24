@@ -3684,6 +3684,21 @@
     text.plainText = value;
     text.richText = [{ type: "paragraph", children: [{ text: value }] }];
   }
+  async function changeCreatures(ids2, change) {
+    if (!ids2.length) return;
+    await lib_default.scene.items.updateItems(ids2, (drafts) => {
+      for (const d of drafts) {
+        const c = readCreature(d.metadata);
+        if (c) d.metadata[TOKEN_KEY] = clean(change(c, d));
+      }
+    });
+  }
+  function unlinkToken(d) {
+    const c = readCreature(d.metadata);
+    if (c?.label !== void 0 && isImage(d) && d.text) setLabel(d.text, c.label);
+    delete d.metadata[TOKEN_KEY];
+    delete d.metadata[PC_KEY];
+  }
   function readPc(metadata) {
     const pc = metadata[PC_KEY];
     return pc && typeof pc.name === "string" ? pc.name : null;
@@ -3699,36 +3714,27 @@
     }
     return out;
   }
-  function creatureFromEntry(entry) {
-    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
-    return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
+  function creatureFromEntry(entry, own = {}) {
+    const max = own.hp ?? (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
+    return clean({ name: entry.name, hp: max, maxHp: max, ac: own.ac ?? entry.ac, init: own.mod ?? entry.init });
   }
-  var INDEX_KEY = "obsidian-bestiary:index";
-  var PARTIES_KEY = "obsidian-bestiary:parties";
-  function loadParties() {
+  function readText(key) {
     try {
-      const raw = localStorage.getItem(PARTIES_KEY);
-      return raw ? JSON.parse(raw) : null;
+      return localStorage.getItem(`obsidian-bestiary:${key}`);
     } catch {
       return null;
     }
   }
-  function loadIndex() {
+  function read(key) {
     try {
-      const raw = localStorage.getItem(INDEX_KEY);
-      return raw ? JSON.parse(raw) : null;
+      return JSON.parse(readText(key) ?? "null");
     } catch {
       return null;
     }
   }
-  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
-  function getUseMaxHp() {
-    try {
-      return localStorage.getItem(MAX_HP_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
+  var loadIndex = () => read("index");
+  var loadParties = () => read("parties");
+  var getUseMaxHp = () => read("max-hp") === 1;
   function openChannel(onMessage) {
     const channel2 = new BroadcastChannel("obsidian-bestiary");
     channel2.onmessage = (e) => onMessage(e.data);
@@ -3869,9 +3875,7 @@
     if (result.kind === "pc") {
       await lib_default.scene.items.updateItems(ids, (drafts) => {
         for (const d of drafts) {
-          const c = readCreature(d.metadata);
-          if (c?.label !== void 0 && isImage(d) && d.text) setLabel(d.text, c.label);
-          delete d.metadata[TOKEN_KEY];
+          unlinkToken(d);
           d.metadata[PC_KEY] = { name: result.name };
         }
       });
@@ -3939,18 +3943,14 @@
     input?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void applyInput(input.value);
     });
-    document.getElementById("change-temp").addEventListener("click", () => {
-      mode = "assign";
-      temporary = true;
-      message = "";
-      render();
-    });
-    document.getElementById("change").addEventListener("click", () => {
-      mode = "assign";
-      temporary = false;
-      message = "";
-      render();
-    });
+    for (const id of ["change", "change-temp"]) {
+      document.getElementById(id).addEventListener("click", () => {
+        mode = "assign";
+        temporary = id === "change-temp";
+        message = "";
+        render();
+      });
+    }
     document.getElementById("unlink").addEventListener("click", () => void unlink());
     input?.focus();
   }
@@ -3961,25 +3961,13 @@
       render();
       return;
     }
-    await lib_default.scene.items.updateItems(ids, (drafts) => {
-      for (const d of drafts) {
-        const c = readCreature(d.metadata);
-        if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
-      }
-    });
+    await changeCreatures(ids, (c) => ({ ...c, ...applyHp(c, op) }));
     message = describeHpOp(op);
     await refreshItems();
     render();
   }
   async function unlink() {
-    await lib_default.scene.items.updateItems(ids, (drafts) => {
-      for (const d of drafts) {
-        const c = readCreature(d.metadata);
-        if (c?.label !== void 0 && isImage(d) && d.text) setLabel(d.text, c.label);
-        delete d.metadata[TOKEN_KEY];
-        delete d.metadata[PC_KEY];
-      }
-    });
+    await lib_default.scene.items.updateItems(ids, (drafts) => drafts.forEach(unlinkToken));
     await refreshItems();
     message = "";
     mode = "assign";

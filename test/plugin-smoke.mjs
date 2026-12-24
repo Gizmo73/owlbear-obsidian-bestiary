@@ -103,7 +103,7 @@ await page.evaluate(async (itJson) => {
 // ------------------------------------------------------------ import
 let s = await page.evaluate(() => window.__plugin.settings);
 check("first load imports Initiative Tracker's parties, players and saved encounters", s.parties.length === 4 && s.players.length >= 7 && s.encounters.length === 7 && s.importedFromInitiativeTracker > 0, `${s.parties.length} parties, ${s.players.length} players, ${s.encounters.length} encounters`);
-check("...and says so", (await page.evaluate(() => window.__notices.some((n) => /imported from Initiative Tracker: 4 parties/.test(n)))));
+check("...and says so", (await page.evaluate(() => window.__notices.some((n) => /Imported from Initiative Tracker: 4 parties/.test(n)))));
 await page.evaluate(() => window.__plugin.importFromInitiativeTracker(true));
 s = await page.evaluate(() => window.__plugin.settings);
 check("importing again adds nothing twice", s.parties.length === 4 && s.encounters.length === 7);

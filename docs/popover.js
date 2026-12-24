@@ -4086,6 +4086,15 @@
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
   }
+  async function changeCreatures(ids, change) {
+    if (!ids.length) return;
+    await lib_default.scene.items.updateItems(ids, (drafts) => {
+      for (const d of drafts) {
+        const c = readCreature(d.metadata);
+        if (c) d.metadata[TOKEN_KEY] = clean(change(c, d));
+      }
+    });
+  }
   function readPc(metadata) {
     const pc = metadata[PC_KEY];
     return pc && typeof pc.name === "string" ? pc.name : null;
@@ -4128,112 +4137,56 @@
     }
     return out;
   }
-  function creatureFromEntry(entry) {
-    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
-    return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
+  function creatureFromEntry(entry, own = {}) {
+    const max = own.hp ?? (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
+    return clean({ name: entry.name, hp: max, maxHp: max, ac: own.ac ?? entry.ac, init: own.mod ?? entry.init });
   }
-  var INDEX_KEY = "obsidian-bestiary:index";
-  var PORT_KEY = "obsidian-bestiary:port";
-  var PARTIES_KEY = "obsidian-bestiary:parties";
-  var ENCOUNTERS_KEY = "obsidian-bestiary:encounters";
-  var LAST_PARTY_KEY = "obsidian-bestiary:last-party";
-  function loadEncounters() {
+  function readText(key) {
     try {
-      const raw = localStorage.getItem(ENCOUNTERS_KEY);
-      return raw ? JSON.parse(raw) : null;
+      return localStorage.getItem(`obsidian-bestiary:${key}`);
     } catch {
       return null;
     }
   }
-  function loadParties() {
+  function writeText(key, value) {
     try {
-      const raw = localStorage.getItem(PARTIES_KEY);
-      return raw ? JSON.parse(raw) : null;
+      if (value === null) localStorage.removeItem(`obsidian-bestiary:${key}`);
+      else localStorage.setItem(`obsidian-bestiary:${key}`, value);
+    } catch {
+    }
+  }
+  function read(key) {
+    try {
+      return JSON.parse(readText(key) ?? "null");
     } catch {
       return null;
     }
   }
-  function getLastParty() {
-    try {
-      return localStorage.getItem(LAST_PARTY_KEY);
-    } catch {
-      return null;
-    }
-  }
-  function setLastParty(name) {
-    try {
-      if (name) localStorage.setItem(LAST_PARTY_KEY, name);
-      else localStorage.removeItem(LAST_PARTY_KEY);
-    } catch {
-    }
-  }
-  function loadIndex() {
-    try {
-      const raw = localStorage.getItem(INDEX_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-  var UNTICKED_KEY = "obsidian-bestiary:unticked-members";
+  var write = (key, value) => writeText(key, JSON.stringify(value));
+  var loadIndex = () => read("index");
+  var loadParties = () => read("parties");
+  var loadEncounters = () => read("encounters");
+  var getLastParty = () => readText("last-party");
+  var setLastParty = (name) => writeText("last-party", name || null);
   function getUnticked(party) {
-    try {
-      const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}");
-      return Array.isArray(all[party]) ? all[party] : [];
-    } catch {
-      return [];
-    }
+    const members = read("unticked-members")?.[party];
+    return Array.isArray(members) ? members : [];
   }
   function setUnticked(party, members) {
-    try {
-      const all = JSON.parse(localStorage.getItem(UNTICKED_KEY) ?? "{}");
-      if (members.length) all[party] = members;
-      else delete all[party];
-      localStorage.setItem(UNTICKED_KEY, JSON.stringify(all));
-    } catch {
-    }
+    const all = read("unticked-members") ?? {};
+    if (members.length) all[party] = members;
+    else delete all[party];
+    write("unticked-members", all);
   }
-  function getSectionOpen(id) {
-    try {
-      return localStorage.getItem(`obsidian-bestiary:open:${id}`) === "1";
-    } catch {
-      return false;
-    }
-  }
-  function setSectionOpen(id, open) {
-    try {
-      localStorage.setItem(`obsidian-bestiary:open:${id}`, open ? "1" : "0");
-    } catch {
-    }
-  }
-  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
-  function getUseMaxHp() {
-    try {
-      return localStorage.getItem(MAX_HP_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
-  function setUseMaxHp(on2) {
-    try {
-      localStorage.setItem(MAX_HP_KEY, on2 ? "1" : "0");
-    } catch {
-    }
-  }
+  var getSectionOpen = (id) => read(`open:${id}`) === 1;
+  var setSectionOpen = (id, open) => write(`open:${id}`, open ? 1 : 0);
+  var getUseMaxHp = () => read("max-hp") === 1;
+  var setUseMaxHp = (on2) => write("max-hp", on2 ? 1 : 0);
   function getPort() {
-    try {
-      const p = Number(localStorage.getItem(PORT_KEY));
-      return Number.isInteger(p) && p > 0 ? p : DEFAULT_PORT;
-    } catch {
-      return DEFAULT_PORT;
-    }
+    const port = Number(read("port"));
+    return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;
   }
-  function setPort(port) {
-    try {
-      localStorage.setItem(PORT_KEY, String(port));
-    } catch {
-    }
-  }
+  var setPort = (port) => write("port", port);
   function openChannel(onMessage2) {
     const channel2 = new BroadcastChannel("obsidian-bestiary");
     channel2.onmessage = (e) => onMessage2(e.data);
@@ -4673,15 +4626,7 @@
       if (fullHp && c) ui.theatre = updateCombatant(ui.theatre, entry.id, { hp: c.maxHp });
     } else {
       if (fullHp) {
-        await lib_default.scene.items.updateItems(
-          entry.tokens.map((t) => t.id),
-          (drafts) => {
-            for (const d of drafts) {
-              const c = readCreature(d.metadata);
-              if (c) d.metadata[TOKEN_KEY] = clean({ ...c, hp: c.maxHp });
-            }
-          }
-        );
+        await changeCreatures(entry.tokens.map((t) => t.id), (c) => ({ ...c, hp: c.maxHp }));
       }
       await setVisible(entry, true);
     }
@@ -4729,13 +4674,7 @@
       ui.hpError = "";
       return true;
     }
-    const ids = entry.tokens.map((t) => t.id);
-    await lib_default.scene.items.updateItems(ids, (drafts) => {
-      for (const d of drafts) {
-        const c = readCreature(d.metadata);
-        if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
-      }
-    });
+    await changeCreatures(entry.tokens.map((t) => t.id), (c) => ({ ...c, ...applyHp(c, op) }));
     ui.hpError = "";
     return true;
   }
@@ -4873,17 +4812,7 @@
         const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
         let metadata = {};
         if (entry) {
-          const base = creatureFromEntry(entry);
-          const maxHp = spec.hp ?? base.maxHp;
-          const creature = {
-            ...base,
-            hp: maxHp,
-            maxHp,
-            ac: spec.ac ?? base.ac,
-            init: spec.mod ?? base.init,
-            n: numbers[k]
-          };
-          metadata = { [TOKEN_KEY]: clean(creature) };
+          metadata = { [TOKEN_KEY]: clean({ ...creatureFromEntry(entry, spec), n: numbers[k] }) };
         }
         const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
         if (entry) linkedIds.push(token.id);
@@ -4910,9 +4839,7 @@
         unknown.push(spec.name);
         continue;
       }
-      const base = creatureFromEntry(entry);
-      const maxHp = spec.hp ?? base.maxHp;
-      theatre = addCombatants(theatre, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+      theatre = addCombatants(theatre, creatureFromEntry(entry, spec), spec.count);
     }
     return { theatre, unknown };
   }

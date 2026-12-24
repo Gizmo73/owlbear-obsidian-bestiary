@@ -1,5 +1,5 @@
 import type { Monster } from "index";
-import type { CachedMetadata, FrontMatterInfo } from "obsidian";
+import type { FrontMatterInfo } from "obsidian";
 import { transformTraits } from "src/util/util";
 import YAML from "yaml";
 import { LinkStringifier } from "src/parser/stringifier";

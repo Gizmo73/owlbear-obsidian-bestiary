@@ -5,10 +5,10 @@
 
 import OBR, { buildText, type Item, type Text } from "@owlbear-rodeo/sdk";
 import { hpBand } from "../shared/hp";
-import { LABEL_KEY, readCreature } from "./common";
+import { LABEL_KEY, readCreature, tokensPerCreature } from "./common";
 
 /** Bright fills with a dark outline read well on most maps. */
-export const HP_COLORS = { healthy: "#7ee081", bloodied: "#ffc04d", down: "#ff6b6b" } as const;
+const HP_COLORS = { healthy: "#7ee081", bloodied: "#ffc04d", down: "#ff6b6b" } as const;
 /** Token names default to 24 on a 150 dpi grid; match that. */
 const FONT_PER_DPI = 24 / 150;
 
@@ -70,16 +70,12 @@ async function run() {
   }
 }
 
-export async function reconcile() {
+async function reconcile() {
   if (!(await OBR.scene.isReady())) return;
   const tokens = await OBR.scene.items.getItems((item) => readCreature(item.metadata) !== null);
   const labels = (await OBR.scene.local.getItems((item) => !!item.metadata[LABEL_KEY])) as Text[];
 
-  const siblings = new Map<string, number>();
-  for (const token of tokens) {
-    const name = readCreature(token.metadata)!.name;
-    siblings.set(name, (siblings.get(name) ?? 0) + 1);
-  }
+  const siblings = tokensPerCreature(tokens);
   const wanted = new Map<string, { token: Item; info: LabelInfo }>();
   for (const token of tokens) {
     const info = infoFor(token, siblings);

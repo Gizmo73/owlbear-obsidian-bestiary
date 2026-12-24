@@ -12,6 +12,7 @@
         "types": ["svelte", "node"],
         "allowJs": true,
         "skipLibCheck": true,
+        "noUnusedLocals": true,
         "useDefineForClassFields": false,
         "verbatimModuleSyntax": true
     },

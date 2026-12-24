@@ -160,7 +160,7 @@ export function encounterNamed(name: string): StagedEncounter | undefined {
 }
 
 /** Name box and button for saving the map's hidden tokens as an encounter. Map tab only. */
-export function saveHiddenHtml(): string {
+function saveHiddenHtml(): string {
   if (ui.theatre.active) return "";
   const ok = ui.status?.state === "connected" && (ui.status.protocol ?? 1) >= SAVE_PROTOCOL;
   const title = ok

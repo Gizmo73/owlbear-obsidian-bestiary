@@ -24,7 +24,7 @@ export function playerHtml(): string {
     }`;
 }
 
-export function connDot(): string {
+function connDot(): string {
   const s = ui.status;
   const cls = !s ? "pending" : s.state === "connected" ? (s.error ? "warn" : "ok") : s.state === "offline" ? "fail" : "pending";
   const title =
@@ -36,13 +36,13 @@ export function connDot(): string {
   return `<span class="conn ${cls}" title="${esc(title)}"></span>`;
 }
 
-export function partyOptions(): string {
+function partyOptions(): string {
   const list = ui.parties?.parties ?? [];
   const opt = (p: Party) => `<option value="${esc(p.name)}" ${p.name === ui.state.party ? "selected" : ""}>${esc(p.name)}</option>`;
   return `<option value="" ${ui.state.party ? "" : "selected"}>No party</option>` + list.map(opt).join("");
 }
 
-export function rowHtml(e: Entry, index: number, all: Entry[]): string {
+function rowHtml(e: Entry, index: number, all: Entry[]): string {
   const up = tiedWith(all, index, -1);
   const down = tiedWith(all, index, 1);
   const tie =
@@ -216,7 +216,7 @@ export function gmHtml(): string {
     ${optionsHtml()}`;
 }
 
-export function partyFormHtml(): string {
+function partyFormHtml(): string {
   const editing = ui.formOpen?.editing ? findParty(ui.formOpen.editing) : undefined;
   const members = new Set(ui.formDraft?.checked ?? editing?.members ?? []);
   const known = [...new Set([...(ui.parties?.pcs ?? []), ...members])].sort((a, b) => a.localeCompare(b));

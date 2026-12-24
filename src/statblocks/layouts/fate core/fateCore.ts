@@ -1,5 +1,5 @@
 import { nanoid } from "src/util/util";
-import type { DefaultLayout, Layout, StatblockItem } from "../layout.types";
+import type { DefaultLayout, StatblockItem } from "../layout.types";
 
 export const StatblockFateCore: StatblockItem[] = [
     {

@@ -6,33 +6,32 @@
 // - sends selected tokens to Obsidian's Creature pane
 
 import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
-import { BestiarySearch } from "../shared/search";
 import { matchKey, nameCandidates } from "../shared/names";
-import type { StagedEncounter } from "../shared/encounter";
-import type { EncountersPayload, PartiesPayload, TokenArt } from "../shared/protocol";
+import type { EncountersPayload, PartiesPayload, Request } from "../shared/protocol";
+import { BestiarySearch } from "../shared/search";
 import { readTheatre, theatreOrder } from "../shared/theatre";
 import { buildEntries, nameplate, nextNumbers, pruneGone, publicOrder, releaseRevealed, tokenEntryId, withoutNumber } from "../shared/turns";
+import { describeError } from "./assets";
 import { BridgeClient } from "./bridge";
+import { describeInsert, insertCreatures, listCreatures } from "./insert";
 import { startLabels } from "./labels";
 import { showRings } from "./rings";
-import { describeError } from "./assets";
-import { describeInsert, insertCreatures, listCreatures } from "./insert";
 import {
   COMBAT_KEY,
   MENU_ID,
+  ORDER_KEY,
   THEATRE_KEY,
   THEATRE_ORDER_KEY,
-  ORDER_KEY,
-  TOKEN_KEY,
   asset,
+  changeCreatures,
   clean,
-  makeWriteGuard,
   combatTokens,
   getPort,
   labelOf,
   loadEncounters,
   loadIndex,
   loadParties,
+  makeWriteGuard,
   openChannel,
   readCombat,
   readCreature,
@@ -40,8 +39,9 @@ import {
   readPc,
   saveEncounters,
   saveIndex,
-  setLabel,
   saveParties,
+  setLabel,
+  tokensPerCreature,
   type BridgeStatus,
   type CachedIndex,
   type ChannelMessage,
@@ -139,29 +139,24 @@ async function fetchParties() {
   }
 }
 
-async function partyRequest(
-  req:
-    | { kind: "saveParty"; name: string; members: string[] }
-    | { kind: "deleteParty"; name: string }
-    | { kind: "saveTokenArt"; art: Record<string, TokenArt | null> },
-  protocol = 2,
-) {
-  if (!bridgeHas(protocol)) {
-    const what = req.kind === "saveTokenArt" ? "remember party tokens" : "save parties";
-    channel.post({
-      type: "parties",
-      parties,
-      error: bridge?.connected ? `Update Owlbear Bestiary Bridge in Obsidian to ${what}` : `Connect to Obsidian to ${what}`,
-    });
-    return;
-  }
+/** Runs `ask`; returns what went wrong, for the panel. */
+async function problemWith(ask: () => Promise<void>, protocol: number, what: string): Promise<string | undefined> {
+  if (!bridge?.connected) return `Connect to Obsidian to ${what}`;
+  if (!bridgeHas(protocol)) return `Update Owlbear Bestiary Bridge in Obsidian to ${what}`;
   try {
+    await ask();
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
+async function partyRequest(req: Extract<Request, { kind: "saveParty" | "deleteParty" | "saveTokenArt" }>, protocol = 2) {
+  const ask = async () => {
     parties = await bridge!.request(req);
     saveParties(parties);
-    channel.post({ type: "parties", parties });
-  } catch (err) {
-    channel.post({ type: "parties", parties, error: (err as Error).message });
-  }
+  };
+  const error = await problemWith(ask, protocol, req.kind === "saveTokenArt" ? "remember party tokens" : "save parties");
+  channel.post({ type: "parties", parties, error });
 }
 
 // ------------------------------------------------------------ encounters
@@ -177,28 +172,13 @@ async function fetchEncounters() {
   }
 }
 
-async function encounterRequest(
-  req:
-    | { kind: "removeEncounter"; encounterId: string }
-    | { kind: "saveEncounter"; encounter: StagedEncounter }
-    | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> },
-  protocol = 4,
-) {
-  if (!bridgeHas(protocol)) {
-    channel.post({
-      type: "encounters",
-      payload: encounters,
-      error: bridge?.connected ? "Update Owlbear Bestiary Bridge in Obsidian to use encounters"  : "Connect to Obsidian to change the encounter list",
-    });
-    return;
-  }
-  try {
+async function encounterRequest(req: Extract<Request, { kind: "removeEncounter" | "saveEncounter" | "saveCreatureArt" }>, protocol = 4) {
+  const ask = async () => {
     encounters = await bridge!.request(req);
     saveEncounters(encounters);
-    channel.post({ type: "encounters", payload: encounters });
-  } catch (err) {
-    channel.post({ type: "encounters", payload: encounters, error: (err as Error).message });
-  }
+  };
+  const error = await problemWith(ask, protocol, "change the encounter list");
+  channel.post({ type: "encounters", payload: encounters, error });
 }
 
 /** One at a time: each add starts from the list the one before it saved. */
@@ -303,15 +283,15 @@ function queueCombatUpdate() {
   }, 80);
 }
 
+const numberGuard = makeWriteGuard();
+const plateGuard = makeWriteGuard();
+
 /**
  * Every linked token gets a unique number per creature ("Goblin 2"). Tokens linked before
  * numbering existed get one, and copy-pasted tokens (which carry their original's number)
  * get the next free one; the lower token in the stack keeps the original number.
  * Returns true if it changed anything (the change event will run us again).
  */
-const numberGuard = makeWriteGuard();
-const plateGuard = makeWriteGuard();
-
 async function fixNumbers(items: Item[]): Promise<boolean> {
   const byCreature = new Map<string, Item[]>();
   for (const item of items) {
@@ -333,9 +313,7 @@ async function fixNumbers(items: Item[]): Promise<boolean> {
     });
   }
   if (!updates.size) return false;
-  await OBR.scene.items.updateItems([...updates.keys()], (drafts) => {
-    for (const d of drafts) d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata)!, n: updates.get(d.id) });
-  });
+  await changeCreatures([...updates.keys()], (c, token) => ({ ...c, n: updates.get(token.id) }));
   return true;
 }
 
@@ -347,11 +325,7 @@ async function fixNumbers(items: Item[]): Promise<boolean> {
  * Returns true if it changed anything.
  */
 async function syncNameplates(items: Item[]): Promise<boolean> {
-  const siblings = new Map<string, number>();
-  for (const item of items) {
-    const c = readCreature(item.metadata);
-    if (c) siblings.set(c.name, (siblings.get(c.name) ?? 0) + 1);
-  }
+  const siblings = tokensPerCreature(items);
   const changes = new Map<string, { text: string; label: string }>();
   for (const item of items) {
     const c = readCreature(item.metadata);
@@ -363,12 +337,10 @@ async function syncNameplates(items: Item[]): Promise<boolean> {
     if ((text !== current || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
   }
   if (!changes.size) return false;
-  await OBR.scene.items.updateItems([...changes.keys()], (drafts) => {
-    for (const d of drafts) {
-      const change = changes.get(d.id)!;
-      if (isImage(d) && d.text) setLabel(d.text, change.text);
-      d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata)!, label: change.label, shown: change.text });
-    }
+  await changeCreatures([...changes.keys()], (c, token) => {
+    const { text, label } = changes.get(token.id)!;
+    if (isImage(token) && token.text) setLabel(token.text, text);
+    return { ...c, label, shown: text };
   });
   return true;
 }
@@ -433,7 +405,7 @@ function startGm() {
         vault: welcome.vault,
         creatures: index?.creatures.length ?? welcome.creatureCount,
         syncedAt: index?.savedAt,
-        error: welcome.statblocksPlugin ? undefined : "Fantasy Statblocks isn't enabled in Obsidian",
+        error: welcome.statblocksPlugin ? undefined : "statblocks are switched off in Obsidian",
       });
       if (!index || index.version !== welcome.bestiaryVersion || index.vault !== welcome.vault) void fetchBestiary();
       void fetchParties();

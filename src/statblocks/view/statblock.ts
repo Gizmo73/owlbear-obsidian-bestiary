@@ -236,17 +236,22 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
             );
         });
     }
+    /** Follow changes to this creature in the bestiary, and to what it extends. */
     watchExtensions() {
-        const extensionNames = Bestiary.getExtensionNames(this.monster);
         this.registerEvent(
             this.plugin.app.workspace.on(
                 "fantasy-statblocks:bestiary:creature-added",
-                async (creature) => {
-                    if (extensionNames.includes(creature.name)) {
-                        this.monster = fastCopy(creature);
-                        this.monster = await this.build();
-                        this.$ui.$set({ monster: this.monster });
-                    }
+                async ({ name }) => {
+                    if (!Bestiary.getExtensionNames(this.monster).includes(name))
+                        return;
+                    // From how it was written, or its inherited values would count as its own.
+                    this.setCreature(this.rendererParameters);
+                    if ("monster" in this.rendererParameters)
+                        this.monster = fastCopy(
+                            Bestiary.get(this.monster.name) ?? this.monster
+                        ) as Monster;
+                    this.monster = await this.build();
+                    this.$ui.$set({ monster: this.monster });
                 }
             )
         );

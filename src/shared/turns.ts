@@ -65,7 +65,7 @@ export interface PcToken {
   visible: boolean;
 }
 
-export interface EntryToken {
+interface EntryToken {
   id: string;
   hp?: number;
   maxHp?: number;
@@ -95,9 +95,9 @@ export interface Entry {
 }
 
 /** Shared-roll group for a creature (also accepted as an entry id from 0.2.0 scenes). */
-export const monsterId = (creature: string) => `m:${matchKey(creature)}`;
+const monsterId = (creature: string) => `m:${matchKey(creature)}`;
 /** The lair action row (at most one). */
-export const LAIR_ID = "x:lair";
+const LAIR_ID = "x:lair";
 export const tokenEntryId = (tokenId: string) => `t:${tokenId}`;
 export const pcId = (name: string) => `p:${matchKey(name)}`;
 
@@ -196,14 +196,14 @@ export function buildEntries(monsters: MonsterToken[], pcTokens: PcToken[], stat
   return [...byId.values()].sort(compareEntries);
 }
 
+/** On the same count: monsters, then characters, then the lair action (which loses ties). */
+const KIND_RANK = { monster: 0, pc: 1, event: 2 } as const;
+
 /**
  * Highest initiative first; unrolled last. Ties: the GM's hand-made order if set (entries
  * placed by hand before ones that weren't), then monsters first, higher modifier, name.
  */
-/** On the same count: monsters, then characters, then the lair action (which loses ties). */
-const KIND_RANK = { monster: 0, pc: 1, event: 2 } as const;
-
-export function compareEntries(a: Entry, b: Entry): number {
+function compareEntries(a: Entry, b: Entry): number {
   if (a.init === null || b.init === null) {
     if (a.init !== b.init) return a.init === null ? 1 : -1;
   } else if (a.init !== b.init) return b.init - a.init;

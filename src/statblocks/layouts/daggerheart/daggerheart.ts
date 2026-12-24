@@ -1,5 +1,4 @@
-import { nanoid } from "src/util/util";
-import type { DefaultLayout, Layout, StatblockItem } from "../layout.types";
+import type { DefaultLayout } from "../layout.types";
 
 export const LayoutDaggerheartAdversary: DefaultLayout = {
     blocks: [

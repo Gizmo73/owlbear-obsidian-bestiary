@@ -3,7 +3,7 @@
 import { applyHp, parseHpInput } from "../../shared/hp";
 import { EMPTY_THEATRE, removeEntry, theatreOrder, type TheatreState, updateCombatant } from "../../shared/theatre";
 import { type CombatState, type Entry, rerollMonsters as rerollMonstersInit, rollD20, rollMissing as rollMissingInit, step } from "../../shared/turns";
-import { clean, COMBAT_KEY, readCreature, THEATRE_KEY, THEATRE_ORDER_KEY, TOKEN_KEY } from "../common";
+import { changeCreatures, clean, COMBAT_KEY, readCreature, THEATRE_KEY, THEATRE_ORDER_KEY } from "../common";
 import OBR from "@owlbear-rodeo/sdk";
 import { combatantOf, entries, render, ui } from "./store";
 import { syncPartyMembers } from "./party";
@@ -125,7 +125,7 @@ export async function toggleHeld(entry: Entry) {
   );
 }
 
-export async function setVisible(entry: Entry, visible: boolean) {
+async function setVisible(entry: Entry, visible: boolean) {
   const ids = entry.tokens.map((t) => t.id);
   if (ids.length) await OBR.scene.items.updateItems(ids, (drafts) => void drafts.forEach((d) => (d.visible = visible)));
 }
@@ -149,15 +149,7 @@ export async function bringBack(entry: Entry, fullHp: boolean) {
     if (fullHp && c) ui.theatre = updateCombatant(ui.theatre, entry.id, { hp: c.maxHp });
   } else {
     if (fullHp) {
-      await OBR.scene.items.updateItems(
-        entry.tokens.map((t) => t.id),
-        (drafts) => {
-          for (const d of drafts) {
-            const c = readCreature(d.metadata);
-            if (c) d.metadata[TOKEN_KEY] = clean({ ...c, hp: c.maxHp });
-          }
-        },
-      );
+      await changeCreatures(entry.tokens.map((t) => t.id), (c) => ({ ...c, hp: c.maxHp }));
     }
     await setVisible(entry, true);
   }
@@ -218,13 +210,7 @@ export async function applyHpTo(entry: Entry, value: string) {
     ui.hpError = "";
     return true;
   }
-  const ids = entry.tokens.map((t) => t.id);
-  await OBR.scene.items.updateItems(ids, (drafts) => {
-    for (const d of drafts) {
-      const c = readCreature(d.metadata);
-      if (c) d.metadata[TOKEN_KEY] = clean({ ...c, ...applyHp(c, op) });
-    }
-  });
+  await changeCreatures(entry.tokens.map((t) => t.id), (c) => ({ ...c, ...applyHp(c, op) }));
   ui.hpError = "";
   return true;
 }

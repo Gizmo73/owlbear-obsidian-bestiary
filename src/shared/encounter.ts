@@ -101,7 +101,7 @@ function finish(name: string, count: number, nums: unknown[], hidden: boolean, a
 }
 
 /** Same creature with the same overrides listed twice adds up ("- 2: Goblin" + "- Goblin" = 3). */
-export function mergeCreatures(specs: CreatureSpec[]): CreatureSpec[] {
+function mergeCreatures(specs: CreatureSpec[]): CreatureSpec[] {
   const out: CreatureSpec[] = [];
   for (const s of specs) {
     const same = out.find(
@@ -157,7 +157,7 @@ export interface Player {
   name: string;
 }
 
-export interface ImportResult {
+interface ImportResult {
   players: Player[];
   parties: { name: string; members: string[] }[];
   encounters: StagedEncounter[];

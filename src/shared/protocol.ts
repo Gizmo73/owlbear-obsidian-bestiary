@@ -31,9 +31,6 @@ export type Request =
   /** Remember (or with null, forget) which Owlbear image is each creature's token. */
   | { kind: "saveCreatureArt"; art: Record<string, TokenArt | null> };
 
-/** `id` matches the reply to the request, so request fields must never be called `id`. */
-export type RequestEnvelope = { id: number } & Request;
-
 // ------------------------------------------------------------ responses (plugin -> extension)
 
 export interface Welcome {

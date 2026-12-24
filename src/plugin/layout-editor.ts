@@ -93,8 +93,6 @@ class LayoutEditorView extends ItemView {
   /** Parts of the panel that were folded open or shut. */
   private folds = new Map<string, boolean>();
   private codeBoxes: EditorView[] = [];
-  /** What went wrong in scripts, by block, when it was drawn last. */
-  private failures = new Map<string, string>();
   /** For scripts, which aren't run at every key. */
   private drawSoon = debounce(() => void (this.canvasEl.isConnected && this.draw()), 500, true);
   private selected: string | null = null;
@@ -348,7 +346,6 @@ class LayoutEditorView extends ItemView {
     holder.removeClass("is-loading");
     this.canvasEl.toggleClass("is-editing", !this.preview);
     this.canvasEl.toggleClass("hides-empty", !this.samples);
-    this.failures = failures;
     for (const [id, text] of failures) {
       const el = this.elementOf(id);
       el?.addClass("has-mistake");

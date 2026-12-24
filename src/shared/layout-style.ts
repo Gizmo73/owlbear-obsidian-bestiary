@@ -1,12 +1,12 @@
 // Colours, fonts and spacing of a layout: what there is to set and what a value comes to.
 // A value is CSS, or the name of another setting to be the same as that one ("ruleColor").
 
-export type Values = Record<string, string | null | undefined>;
+type Values = Record<string, string | null | undefined>;
 /** As stored in a layout (`cssProperties`), with separate values for light and dark mode in it. */
 export type Css = Record<string, unknown>;
 export type Mode = "none" | "moonstone" | "obsidian"; // both, light, dark
 
-export type Kind = "color" | "font" | "size" | "number" | "weight" | "style" | "variant";
+type Kind = "color" | "font" | "size" | "number" | "weight" | "style" | "variant";
 export interface StyleItem {
   key: string;
   label: string;
@@ -15,7 +15,7 @@ export interface StyleItem {
   max?: number;
   desc?: string;
 }
-export interface StyleGroup {
+interface StyleGroup {
   name: string;
   /** The kinds of element it's about. */
   types: string[];
@@ -103,7 +103,7 @@ export const STYLE_GROUPS: StyleGroup[] = [
 ];
 
 /** What spacing is unless a layout sets it (layouts don't store it then). Text follows the note's line height. */
-export const SPACING: Values = {
+const SPACING: Values = {
   blockSpacing: "0.25rem",
   ruleSpacing: "0.5em",
   sectionHeadingSpaceAbove: "0px",

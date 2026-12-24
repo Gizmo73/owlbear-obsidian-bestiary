@@ -4,7 +4,7 @@
 //   "=20"        -> set HP to exactly 20
 //   "max 30" / "m30" -> set max HP to 30 (current HP keeps the same damage taken)
 
-export type HpOp =
+type HpOp =
   | { kind: "damage"; amount: number }
   | { kind: "heal"; amount: number }
   | { kind: "set"; amount: number }
@@ -24,7 +24,7 @@ export function parseHpInput(input: string): HpOp | null {
   return null;
 }
 
-export interface HpState {
+interface HpState {
   hp: number;
   maxHp: number;
 }

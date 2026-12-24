@@ -11,9 +11,9 @@ import { addCombatants, type TheatreState } from "../shared/theatre";
 import { nextNumbers, tokenEntryId } from "../shared/turns";
 import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
 import { fitToSquares, sitsOnCorners } from "../shared/tokensize";
-import { COMBAT_KEY, TOKEN_KEY, clean, creatureFromEntry, readCombat, readCreature, usedNumbers, type TokenCreature } from "./common";
+import { COMBAT_KEY, TOKEN_KEY, clean, creatureFromEntry, readCombat, readCreature, usedNumbers } from "./common";
 
-export interface InsertOptions {
+interface InsertOptions {
   search: BestiarySearch | null;
   /** Saved images by creature name. */
   art: Record<string, TokenArt>;
@@ -22,7 +22,7 @@ export interface InsertOptions {
   hidden: boolean;
 }
 
-export interface InsertResult {
+interface InsertResult {
   /** "Goblin ×5", per creature placed. */
   placed: { name: string; count: number; linked: boolean }[];
   /** Creatures left out because no image was picked. */
@@ -92,17 +92,7 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
       const position = await OBR.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
       let metadata: Record<string, unknown> = {};
       if (entry) {
-        const base = creatureFromEntry(entry);
-        const maxHp = spec.hp ?? base.maxHp;
-        const creature: TokenCreature = {
-          ...base,
-          hp: maxHp,
-          maxHp,
-          ac: spec.ac ?? base.ac,
-          init: spec.mod ?? base.init,
-          n: numbers[k],
-        };
-        metadata = { [TOKEN_KEY]: clean(creature) };
+        metadata = { [TOKEN_KEY]: clean({ ...creatureFromEntry(entry, spec), n: numbers[k] }) };
       }
       const token = buildToken(fitted.get(key)!, position, metadata, !opts.hidden);
       if (entry) linkedIds.push(token.id);
@@ -132,15 +122,15 @@ export function listCreatures(theatre: TheatreState, specs: CreatureSpec[], sear
       unknown.push(spec.name);
       continue;
     }
-    const base = creatureFromEntry(entry);
-    const maxHp = spec.hp ?? base.maxHp;
-    theatre = addCombatants(theatre, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
+    theatre = addCombatants(theatre, creatureFromEntry(entry, spec), spec.count);
   }
   return { theatre, unknown };
 }
 
-/** "Added Goblin ×5, Hobgoblin (hidden); Mystery Beast unlinked (not in your bestiary)" */
-/** `withAdded` false leaves out what went well, for the panel: it only needs to say what didn't. */
+/**
+ * "Added Goblin ×5, Hobgoblin (hidden); Mystery Beast placed unlinked (not in your bestiary)".
+ * `withAdded` false leaves out what went well, for the panel: it only needs to say what didn't.
+ */
 export function describeInsert(r: InsertResult, hidden: boolean, withAdded = true): string {
   const parts: string[] = [];
   const linked = r.placed.filter((p) => p.linked);

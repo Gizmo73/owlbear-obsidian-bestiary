@@ -8,7 +8,7 @@ interface Art {
 }
 
 /** Squares across the token covers, as saved (image width ÷ its grid dpi × scale). */
-export function footprint(art: Art): number {
+function footprint(art: Art): number {
   return (art.image.width / art.grid.dpi) * Math.abs(art.scale.x);
 }
 

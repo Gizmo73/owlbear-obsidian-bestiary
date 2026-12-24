@@ -4167,6 +4167,75 @@
     return { active: t.active, ...publicOrder(buildEntries(monsters, pcs, t.combat), t.combat) };
   }
 
+  // src/extension/assets.ts
+  function describeError(err) {
+    if (err instanceof Error) return err.message;
+    if (typeof err === "string") return err;
+    const message = err?.message ?? err?.error;
+    if (typeof message === "string") return message;
+    try {
+      return JSON.stringify(err) ?? String(err);
+    } catch {
+      return String(err);
+    }
+  }
+  function toArt(d) {
+    return {
+      name: d.name,
+      image: { url: d.image.url, mime: d.image.mime, width: d.image.width, height: d.image.height },
+      grid: { dpi: d.grid.dpi, offset: { x: d.grid.offset.x, y: d.grid.offset.y } },
+      scale: { x: d.scale.x, y: d.scale.y },
+      rotation: d.rotation,
+      text: d.text,
+      textItemType: d.textItemType,
+      description: d.description
+    };
+  }
+  function artFromItem(item) {
+    return toArt({ ...item, type: "CHARACTER" });
+  }
+  async function pickImages(search2, multiple = true, prompt) {
+    let note = null;
+    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
+    try {
+      return await pickImagesInner(search2, multiple);
+    } finally {
+      if (note) await lib_default.notification.close(note).catch(() => void 0);
+    }
+  }
+  async function pickImagesInner(search2, multiple) {
+    const attempts = [
+      () => lib_default.assets.downloadImages(multiple, search2 || void 0, "CHARACTER"),
+      () => lib_default.assets.downloadImages(multiple),
+      () => lib_default.assets.downloadImages()
+    ];
+    let error = "";
+    for (const attempt of attempts) {
+      try {
+        return { picks: await attempt() ?? [] };
+      } catch (err) {
+        error = describeError(err);
+        console.warn("[obsidian-bestiary] asset picker failed:", err);
+      }
+    }
+    return { picks: [], error };
+  }
+  async function tokenSize(art) {
+    const dpi = await lib_default.scene.grid.getDpi();
+    return art.image.width / art.grid.dpi * dpi * Math.abs(art.scale.x);
+  }
+  async function viewCentre() {
+    const [w, h] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
+    return lib_default.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
+  }
+  function buildToken(art, position, metadata, visible = true) {
+    let b = buildImage(art.image, art.grid).name(art.name).scale(art.scale).rotation(art.rotation).layer("CHARACTER").position(position).visible(visible).metadata(metadata);
+    if (art.text) b = b.text(art.text);
+    if (art.textItemType) b = b.textItemType(art.textItemType);
+    if (art.description) b = b.description(art.description);
+    return b.build();
+  }
+
   // src/shared/protocol.ts
   var MIN_PROTOCOL_VERSION = 1;
   var DEFAULT_PORT = 27190;
@@ -4290,12 +4359,17 @@
     }
   };
 
-  // src/shared/hp.ts
-  function hpBand(state) {
-    if (state.hp <= 0) return "down";
-    if (state.hp <= state.maxHp / 2) return "bloodied";
-    return "healthy";
+  // src/shared/tokensize.ts
+  function footprint(art) {
+    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
   }
+  function fitToSquares(art, squares) {
+    const have = footprint(art);
+    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
+    const factor = squares / have;
+    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
+  }
+  var sitsOnCorners = (squares) => squares % 2 === 0;
 
   // src/extension/common.ts
   var EXT_ID = "com.gizmo73.obsidian-bestiary";
@@ -4342,6 +4416,15 @@
     text.plainText = value;
     text.richText = [{ type: "paragraph", children: [{ text: value }] }];
   }
+  async function changeCreatures(ids, change) {
+    if (!ids.length) return;
+    await lib_default.scene.items.updateItems(ids, (drafts) => {
+      for (const d of drafts) {
+        const c = readCreature(d.metadata);
+        if (c) d.metadata[TOKEN_KEY] = clean(change(c, d));
+      }
+    });
+  }
   function readPc(metadata) {
     const pc = metadata[PC_KEY];
     return pc && typeof pc.name === "string" ? pc.name : null;
@@ -4383,71 +4466,50 @@
     }
     return out;
   }
-  function creatureFromEntry(entry) {
-    const max = (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
-    return clean({ name: entry.name, hp: max, maxHp: max, ac: entry.ac, init: entry.init });
+  function tokensPerCreature(items) {
+    const out = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const name = readCreature(item.metadata)?.name;
+      if (name) out.set(name, (out.get(name) ?? 0) + 1);
+    }
+    return out;
   }
-  var INDEX_KEY = "obsidian-bestiary:index";
-  var PORT_KEY = "obsidian-bestiary:port";
-  var PARTIES_KEY = "obsidian-bestiary:parties";
-  var ENCOUNTERS_KEY = "obsidian-bestiary:encounters";
-  function loadEncounters() {
+  function creatureFromEntry(entry, own = {}) {
+    const max = own.hp ?? (getUseMaxHp() ? entry.maxHp : null) ?? entry.hp ?? 1;
+    return clean({ name: entry.name, hp: max, maxHp: max, ac: own.ac ?? entry.ac, init: own.mod ?? entry.init });
+  }
+  function readText(key) {
     try {
-      const raw = localStorage.getItem(ENCOUNTERS_KEY);
-      return raw ? JSON.parse(raw) : null;
+      return localStorage.getItem(`obsidian-bestiary:${key}`);
     } catch {
       return null;
     }
   }
-  function saveEncounters(payload) {
+  function writeText(key, value) {
     try {
-      localStorage.setItem(ENCOUNTERS_KEY, JSON.stringify(payload));
+      if (value === null) localStorage.removeItem(`obsidian-bestiary:${key}`);
+      else localStorage.setItem(`obsidian-bestiary:${key}`, value);
     } catch {
     }
   }
-  function loadParties() {
+  function read(key) {
     try {
-      const raw = localStorage.getItem(PARTIES_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-  function saveParties(parties2) {
-    try {
-      localStorage.setItem(PARTIES_KEY, JSON.stringify(parties2));
-    } catch {
-    }
-  }
-  function loadIndex() {
-    try {
-      const raw = localStorage.getItem(INDEX_KEY);
-      return raw ? JSON.parse(raw) : null;
+      return JSON.parse(readText(key) ?? "null");
     } catch {
       return null;
     }
   }
-  function saveIndex(index2) {
-    try {
-      localStorage.setItem(INDEX_KEY, JSON.stringify(index2));
-    } catch {
-    }
-  }
-  var MAX_HP_KEY = "obsidian-bestiary:max-hp";
-  function getUseMaxHp() {
-    try {
-      return localStorage.getItem(MAX_HP_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
+  var write = (key, value) => writeText(key, JSON.stringify(value));
+  var loadIndex = () => read("index");
+  var saveIndex = (index2) => write("index", index2);
+  var loadParties = () => read("parties");
+  var saveParties = (parties2) => write("parties", parties2);
+  var loadEncounters = () => read("encounters");
+  var saveEncounters = (encounters2) => write("encounters", encounters2);
+  var getUseMaxHp = () => read("max-hp") === 1;
   function getPort() {
-    try {
-      const p = Number(localStorage.getItem(PORT_KEY));
-      return Number.isInteger(p) && p > 0 ? p : DEFAULT_PORT;
-    } catch {
-      return DEFAULT_PORT;
-    }
+    const port = Number(read("port"));
+    return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;
   }
   function openChannel(onMessage) {
     const channel2 = new BroadcastChannel("obsidian-bestiary");
@@ -4456,6 +4518,105 @@
       post: (msg) => channel2.postMessage(msg),
       close: () => channel2.close()
     };
+  }
+
+  // src/extension/insert.ts
+  async function insertCreatures(specs, opts) {
+    const result = { placed: [], skipped: [], ids: [] };
+    const items = await lib_default.scene.items.getItems();
+    const art = { ...opts.art };
+    const learned = {};
+    const rows = specs.filter((s) => s.count > 0).map((s) => {
+      const entry = opts.search?.find(s.name) ?? null;
+      return { spec: s, entry, key: entry?.name ?? s.name };
+    });
+    for (const item of items) {
+      const c = readCreature(item.metadata);
+      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+    }
+    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
+    for (const [i, key] of toPick.entries()) {
+      if (art[key] || result.pickerError !== void 0) continue;
+      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
+      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
+      if (error) result.pickerError = error;
+      else if (picks[0]) {
+        learned[key] = art[key] = toArt(picks[0]);
+      }
+    }
+    if (Object.keys(learned).length) opts.saveArt(learned);
+    const placeable = rows.filter((r) => art[r.key]);
+    result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
+    if (!placeable.length) return result;
+    const dpi = await lib_default.scene.grid.getDpi();
+    const centre = await viewCentre();
+    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
+    const rowHeights = sizes.map((s) => Math.max(dpi, s));
+    const total = rowHeights.reduce((a, b) => a + b, 0);
+    let y = centre.y - total / 2;
+    const tokens = [];
+    const linkedIds = [];
+    for (const [i, { spec, entry, key }] of placeable.entries()) {
+      const spacing = rowHeights[i];
+      const rowY = y + spacing / 2;
+      y += spacing;
+      const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
+      for (let k = 0; k < spec.count; k++) {
+        const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
+        const corners = sitsOnCorners(entry?.size ?? 1);
+        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
+        let metadata = {};
+        if (entry) {
+          metadata = { [TOKEN_KEY]: clean({ ...creatureFromEntry(entry, spec), n: numbers[k] }) };
+        }
+        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
+        if (entry) linkedIds.push(token.id);
+        tokens.push(token);
+      }
+      result.placed.push({ name: key, count: spec.count, linked: !!entry });
+    }
+    await lib_default.scene.items.addItems(tokens);
+    result.ids = tokens.map((t) => t.id);
+    if (opts.hidden && linkedIds.length) {
+      const combat = readCombat(await lib_default.scene.getMetadata());
+      const ids = linkedIds.map(tokenEntryId);
+      await lib_default.scene.setMetadata({
+        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
+      });
+    }
+    return result;
+  }
+  function listCreatures(theatre, specs, search2) {
+    const unknown = [];
+    for (const spec of specs) {
+      const entry = search2?.find(spec.name);
+      if (!entry) {
+        unknown.push(spec.name);
+        continue;
+      }
+      theatre = addCombatants(theatre, creatureFromEntry(entry, spec), spec.count);
+    }
+    return { theatre, unknown };
+  }
+  function describeInsert(r, hidden, withAdded = true) {
+    const parts = [];
+    const linked = r.placed.filter((p) => p.linked);
+    const unlinked = r.placed.filter((p) => !p.linked);
+    const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
+    if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
+    if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
+    if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
+    else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
+    if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
+    return `${parts.join("; ")}.`;
+  }
+
+  // src/shared/hp.ts
+  function hpBand(state) {
+    if (state.hp <= 0) return "down";
+    if (state.hp <= state.maxHp / 2) return "bloodied";
+    return "healthy";
   }
 
   // src/extension/labels.ts
@@ -4509,11 +4670,7 @@
     if (!await lib_default.scene.isReady()) return;
     const tokens = await lib_default.scene.items.getItems((item) => readCreature(item.metadata) !== null);
     const labels = await lib_default.scene.local.getItems((item) => !!item.metadata[LABEL_KEY]);
-    const siblings = /* @__PURE__ */ new Map();
-    for (const token of tokens) {
-      const name = readCreature(token.metadata).name;
-      siblings.set(name, (siblings.get(name) ?? 0) + 1);
-    }
+    const siblings = tokensPerCreature(tokens);
     const wanted = /* @__PURE__ */ new Map();
     for (const token of tokens) {
       const info = infoFor(token, siblings);
@@ -4588,191 +4745,6 @@
       );
     }
     if (created.length) await lib_default.scene.local.addItems(created);
-  }
-
-  // src/extension/assets.ts
-  function describeError(err) {
-    if (err instanceof Error) return err.message;
-    if (typeof err === "string") return err;
-    const message = err?.message ?? err?.error;
-    if (typeof message === "string") return message;
-    try {
-      return JSON.stringify(err) ?? String(err);
-    } catch {
-      return String(err);
-    }
-  }
-  function toArt(d) {
-    return {
-      name: d.name,
-      image: { url: d.image.url, mime: d.image.mime, width: d.image.width, height: d.image.height },
-      grid: { dpi: d.grid.dpi, offset: { x: d.grid.offset.x, y: d.grid.offset.y } },
-      scale: { x: d.scale.x, y: d.scale.y },
-      rotation: d.rotation,
-      text: d.text,
-      textItemType: d.textItemType,
-      description: d.description
-    };
-  }
-  function artFromItem(item) {
-    return toArt({ ...item, type: "CHARACTER" });
-  }
-  async function pickImages(search2, multiple = true, prompt) {
-    let note = null;
-    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
-    try {
-      return await pickImagesInner(search2, multiple);
-    } finally {
-      if (note) await lib_default.notification.close(note).catch(() => void 0);
-    }
-  }
-  async function pickImagesInner(search2, multiple) {
-    const attempts = [
-      () => lib_default.assets.downloadImages(multiple, search2 || void 0, "CHARACTER"),
-      () => lib_default.assets.downloadImages(multiple),
-      () => lib_default.assets.downloadImages()
-    ];
-    let error = "";
-    for (const attempt of attempts) {
-      try {
-        return { picks: await attempt() ?? [] };
-      } catch (err) {
-        error = describeError(err);
-        console.warn("[obsidian-bestiary] asset picker failed:", err);
-      }
-    }
-    return { picks: [], error };
-  }
-  async function tokenSize(art) {
-    const dpi = await lib_default.scene.grid.getDpi();
-    return art.image.width / art.grid.dpi * dpi * Math.abs(art.scale.x);
-  }
-  async function viewCentre() {
-    const [w, h] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
-    return lib_default.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
-  }
-  function buildToken(art, position, metadata, visible = true) {
-    let b = buildImage(art.image, art.grid).name(art.name).scale(art.scale).rotation(art.rotation).layer("CHARACTER").position(position).visible(visible).metadata(metadata);
-    if (art.text) b = b.text(art.text);
-    if (art.textItemType) b = b.textItemType(art.textItemType);
-    if (art.description) b = b.description(art.description);
-    return b.build();
-  }
-
-  // src/shared/tokensize.ts
-  function footprint(art) {
-    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
-  }
-  function fitToSquares(art, squares) {
-    const have = footprint(art);
-    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
-    const factor = squares / have;
-    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
-  }
-  var sitsOnCorners = (squares) => squares % 2 === 0;
-
-  // src/extension/insert.ts
-  async function insertCreatures(specs, opts) {
-    const result = { placed: [], skipped: [], ids: [] };
-    const items = await lib_default.scene.items.getItems();
-    const art = { ...opts.art };
-    const learned = {};
-    const rows = specs.filter((s) => s.count > 0).map((s) => {
-      const entry = opts.search?.find(s.name) ?? null;
-      return { spec: s, entry, key: entry?.name ?? s.name };
-    });
-    for (const item of items) {
-      const c = readCreature(item.metadata);
-      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
-    }
-    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    for (const [i, key] of toPick.entries()) {
-      if (art[key] || result.pickerError !== void 0) continue;
-      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
-      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
-      if (error) result.pickerError = error;
-      else if (picks[0]) {
-        learned[key] = art[key] = toArt(picks[0]);
-      }
-    }
-    if (Object.keys(learned).length) opts.saveArt(learned);
-    const placeable = rows.filter((r) => art[r.key]);
-    result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    if (!placeable.length) return result;
-    const dpi = await lib_default.scene.grid.getDpi();
-    const centre = await viewCentre();
-    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
-    const rowHeights = sizes.map((s) => Math.max(dpi, s));
-    const total = rowHeights.reduce((a, b) => a + b, 0);
-    let y = centre.y - total / 2;
-    const tokens = [];
-    const linkedIds = [];
-    for (const [i, { spec, entry, key }] of placeable.entries()) {
-      const spacing = rowHeights[i];
-      const rowY = y + spacing / 2;
-      y += spacing;
-      const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
-      for (let k = 0; k < spec.count; k++) {
-        const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-        const corners = sitsOnCorners(entry?.size ?? 1);
-        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
-        let metadata = {};
-        if (entry) {
-          const base = creatureFromEntry(entry);
-          const maxHp = spec.hp ?? base.maxHp;
-          const creature = {
-            ...base,
-            hp: maxHp,
-            maxHp,
-            ac: spec.ac ?? base.ac,
-            init: spec.mod ?? base.init,
-            n: numbers[k]
-          };
-          metadata = { [TOKEN_KEY]: clean(creature) };
-        }
-        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
-        if (entry) linkedIds.push(token.id);
-        tokens.push(token);
-      }
-      result.placed.push({ name: key, count: spec.count, linked: !!entry });
-    }
-    await lib_default.scene.items.addItems(tokens);
-    result.ids = tokens.map((t) => t.id);
-    if (opts.hidden && linkedIds.length) {
-      const combat = readCombat(await lib_default.scene.getMetadata());
-      const ids = linkedIds.map(tokenEntryId);
-      await lib_default.scene.setMetadata({
-        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
-      });
-    }
-    return result;
-  }
-  function listCreatures(theatre, specs, search2) {
-    const unknown = [];
-    for (const spec of specs) {
-      const entry = search2?.find(spec.name);
-      if (!entry) {
-        unknown.push(spec.name);
-        continue;
-      }
-      const base = creatureFromEntry(entry);
-      const maxHp = spec.hp ?? base.maxHp;
-      theatre = addCombatants(theatre, { ...base, hp: maxHp, maxHp, ac: spec.ac ?? base.ac, init: spec.mod ?? base.init }, spec.count);
-    }
-    return { theatre, unknown };
-  }
-  function describeInsert(r, hidden, withAdded = true) {
-    const parts = [];
-    const linked = r.placed.filter((p) => p.linked);
-    const unlinked = r.placed.filter((p) => !p.linked);
-    const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
-    if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
-    if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
-    if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
-    else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
-    if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
-    return `${parts.join("; ")}.`;
   }
 
   // src/extension/background.ts
@@ -4858,23 +4830,22 @@
     } catch {
     }
   }
-  async function partyRequest(req, protocol = 2) {
-    if (!bridgeHas(protocol)) {
-      const what = req.kind === "saveTokenArt" ? "remember party tokens" : "save parties";
-      channel.post({
-        type: "parties",
-        parties,
-        error: bridge?.connected ? `Update Owlbear Bestiary Bridge in Obsidian to ${what}` : `Connect to Obsidian to ${what}`
-      });
-      return;
-    }
+  async function problemWith(ask, protocol, what) {
+    if (!bridge?.connected) return `Connect to Obsidian to ${what}`;
+    if (!bridgeHas(protocol)) return `Update Owlbear Bestiary Bridge in Obsidian to ${what}`;
     try {
+      await ask();
+    } catch (err) {
+      return err.message;
+    }
+  }
+  async function partyRequest(req, protocol = 2) {
+    const ask = async () => {
       parties = await bridge.request(req);
       saveParties(parties);
-      channel.post({ type: "parties", parties });
-    } catch (err) {
-      channel.post({ type: "parties", parties, error: err.message });
-    }
+    };
+    const error = await problemWith(ask, protocol, req.kind === "saveTokenArt" ? "remember party tokens" : "save parties");
+    channel.post({ type: "parties", parties, error });
   }
   async function fetchEncounters() {
     if (!bridgeHas(4)) return;
@@ -4886,21 +4857,12 @@
     }
   }
   async function encounterRequest(req, protocol = 4) {
-    if (!bridgeHas(protocol)) {
-      channel.post({
-        type: "encounters",
-        payload: encounters,
-        error: bridge?.connected ? "Update Owlbear Bestiary Bridge in Obsidian to use encounters" : "Connect to Obsidian to change the encounter list"
-      });
-      return;
-    }
-    try {
+    const ask = async () => {
       encounters = await bridge.request(req);
       saveEncounters(encounters);
-      channel.post({ type: "encounters", payload: encounters });
-    } catch (err) {
-      channel.post({ type: "encounters", payload: encounters, error: err.message });
-    }
+    };
+    const error = await problemWith(ask, protocol, "change the encounter list");
+    channel.post({ type: "encounters", payload: encounters, error });
   }
   var listing = Promise.resolve();
   function addToList(name, mapOpen) {
@@ -5000,17 +4962,11 @@
       });
     }
     if (!updates.size) return false;
-    await lib_default.scene.items.updateItems([...updates.keys()], (drafts) => {
-      for (const d of drafts) d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata), n: updates.get(d.id) });
-    });
+    await changeCreatures([...updates.keys()], (c, token) => ({ ...c, n: updates.get(token.id) }));
     return true;
   }
   async function syncNameplates(items) {
-    const siblings = /* @__PURE__ */ new Map();
-    for (const item of items) {
-      const c = readCreature(item.metadata);
-      if (c) siblings.set(c.name, (siblings.get(c.name) ?? 0) + 1);
-    }
+    const siblings = tokensPerCreature(items);
     const changes = /* @__PURE__ */ new Map();
     for (const item of items) {
       const c = readCreature(item.metadata);
@@ -5022,12 +4978,10 @@
       if ((text !== current2 || c.label !== label || c.shown !== text) && plateGuard(item.id)) changes.set(item.id, { text, label });
     }
     if (!changes.size) return false;
-    await lib_default.scene.items.updateItems([...changes.keys()], (drafts) => {
-      for (const d of drafts) {
-        const change = changes.get(d.id);
-        if (isImage(d) && d.text) setLabel(d.text, change.text);
-        d.metadata[TOKEN_KEY] = clean({ ...readCreature(d.metadata), label: change.label, shown: change.text });
-      }
+    await changeCreatures([...changes.keys()], (c, token) => {
+      const { text, label } = changes.get(token.id);
+      if (isImage(token) && token.text) setLabel(token.text, text);
+      return { ...c, label, shown: text };
     });
     return true;
   }
@@ -5082,7 +5036,7 @@
           vault: welcome.vault,
           creatures: index?.creatures.length ?? welcome.creatureCount,
           syncedAt: index?.savedAt,
-          error: welcome.statblocksPlugin ? void 0 : "Fantasy Statblocks isn't enabled in Obsidian"
+          error: welcome.statblocksPlugin ? void 0 : "statblocks are switched off in Obsidian"
         });
         if (!index || index.version !== welcome.bestiaryVersion || index.vault !== welcome.vault) void fetchBestiary();
         void fetchParties();

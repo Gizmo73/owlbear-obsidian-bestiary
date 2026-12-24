@@ -57,7 +57,7 @@ export function readTheatre(raw: unknown): TheatreState {
   };
 }
 
-export interface NewCreature {
+interface NewCreature {
   name: string;
   hp: number;
   maxHp: number;

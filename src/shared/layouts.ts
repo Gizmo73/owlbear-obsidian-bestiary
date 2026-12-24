@@ -1,7 +1,7 @@
 // Statblock layouts: keeping their IDs unique, and snapshots so an edit or delete can be undone.
 // No Obsidian imports, so test/unit.mjs can run it.
 
-export interface StoredLayout {
+interface StoredLayout {
   id: string;
   name: string;
   blocks: unknown[];
@@ -32,11 +32,11 @@ const REASONS: SnapshotReason[] = ["startup", "before-change", "before-import", 
 const UNNAMED = "New Layout";
 
 // Not crypto.randomUUID: it only exists in secure contexts, which a mobile web view may not be.
-export const newLayoutId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+const newLayoutId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-export function uniqueName(name: string, taken: Iterable<string>): string {
+function uniqueName(name: string, taken: Iterable<string>): string {
   const names = new Set(taken);
   if (!names.has(name)) return name;
   let n = 2;
