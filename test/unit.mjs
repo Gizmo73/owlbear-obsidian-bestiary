@@ -503,8 +503,12 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
   eq("...with what's left, or over", [rate(["4: Ogre"])[2], rate(["5: Ogre"])[2], rate(["6: Ogre"])[2], rate(["7: Ogre"])[2]], ["4 left to Hard", "2 CR left", "", "2 over Hard"]);
   eq("several minions count as one, by their CR", [rate(["10: Rat"])[1], rate(["10: Giant"])[1], rate(["3: Rat"])[1]], [1, 5, 0.3]);
   eq("allies don't count; unknown ones are named", rate(["4: Ogre", "2: Ogre, ally", "Odd", "Nobody"]), ["Standard", 8, "4 left to Hard", 0, "Odd,Nobody"]);
-  eq("a solo alone goes by the cap", [rate(["Dragon"]), rate(["Drake"]), rate(["Drake"], 6), rate(["Dragon"], 9)], [["Hard", 6, "", 0, ""], ["Easy", 3, "Hard is a solo of CR 5 to 6", 0, ""], ["Trivial", 3, "Hard is a solo of CR 6 to 6", 0, ""], ["Hard", 6, "", 0, ""]]);
-  eq("warnings: over the cap and alone, a solo with others, too many", [rate(["Wyrm"])[3], rate(["Dragon", "Ogre"])[3], rate(["13: Ogre"])[3]], [2, 1, 1]);
+  eq("a solo alone goes by the cap", [rate(["Dragon"]), rate(["Drake"]), rate(["Drake"], 6), rate(["Dragon"], 9)], [["Hard", 6, "", 0, ""], ["Easy", 3, "Hard is a solo of CR 5 to 6", 0, ""], ["Trivial", 3, "Hard is a solo of CR 6", 0, ""], ["Hard", 6, "", 0, ""]]);
+  eq("company doesn't make a solo easier, nor does a second one go unnoticed", [rate(["Dragon", "Rat"]).slice(0, 4), rate(["Dragon", "Nobody"])[0], rate(["2: Drake"])[3]], [["Hard", 6.1, "5.9 CR left", 1], "Hard", 1]);
+  const full = (list, players = 4) => S.rate(S.parseEncounterBlock({ creatures: list }).creatures, { players, level: 3 }, budgets, (n) => ({ ...beasts, Mage: { cr: 1, cr_role: "Controller" }, Chief: { cr: 1, cr_role: "Leader" }, Priest: { cr: 1, cr_role: "Support" } })[n] ?? null);
+  eq("above the cap is told apart, and isn't called easy", [full(["Wyrm"]).overCap, full(["Wyrm"]).warnings, full(["Ogre"]).overCap], [true, ["Wyrm is CR 9, above the cap of 6 for level 3"], false]);
+  eq("warnings: too many of a kind, or of everything", [["13: Ogre"], ["21: Rat"], ["Chief", "Priest"], ["3: Mage"], ["2: Mage", "Chief", "20: Rat"]].map((l) => full(l).warnings.length), [1, 1, 1, 1, 0]);
+  eq("one creature alone, only if it would count for something", [full(["Dragon"]).warnings.length, full(["Ogre"]).warnings.length, S.rate([{ name: "Ogre", count: 1 }], { players: 2, level: 3 }, budgets, () => ({ cr: 4 })).warnings.length], [0, 0, 1]);
   eq("no row for the level, or no players", [rate(["Ogre"], 4, 9), rate(["Ogre"], 0)], [null, null]);
 }
 

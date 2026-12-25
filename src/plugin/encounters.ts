@@ -143,9 +143,14 @@ function drawDifficulty(plugin: OwlbearBestiaryBridge, el: HTMLElement, encounte
   }
   if (rating.unknown.length) note(`Not counted, as they have no CR in the bestiary: ${rating.unknown.join(", ")}`);
   if (!rating.spent && rating.unknown.length) return;
-  line.createSpan({ cls: `obb-rating is-${rating.difficulty.toLowerCase()}`, text: rating.difficulty });
-  line.createSpan({ text: `CR ${crText(rating.spent)}${rating.budget ? ` of ${crText(rating.budget.hard)}` : ", solo"}` });
+  const label = rating.overCap ? "Over the CR cap" : rating.difficulty;
+  line.createSpan({ cls: `obb-rating is-${rating.overCap ? "extreme" : rating.difficulty.toLowerCase()}`, text: label });
+  line.createSpan({ text: `CR ${crText(rating.spent)}${rating.budget ? "" : ", solo"}` });
   if (rating.hint) line.createSpan({ cls: "obb-encounter-note", text: rating.hint });
+  if (rating.budget) {
+    const { easy, standard, hard } = rating.budget;
+    line.createSpan({ cls: "obb-encounter-note", text: `Easy ${crText(easy)} · Standard ${crText(standard)} · Hard ${crText(hard)}` });
+  }
   for (const warning of rating.warnings) el.createDiv({ cls: "obb-encounter-warning", text: warning });
 }
 

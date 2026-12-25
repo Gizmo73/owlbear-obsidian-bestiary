@@ -164,13 +164,13 @@ check("...once, for every block", (await page.locator(".block-19 select").inputV
 await page.locator(".block-12 .obb-level").fill("5");
 await page.locator(".block-12 .obb-level").blur();
 await page.waitForTimeout(50);
-check("...then its level gives the difficulty, everywhere", /Extreme\s*CR 16 of 12\s*4 over Hard/.test(await words(".block-12")) && /Trivial\s*CR 2 of 12\s*10 left to Hard/.test(await words(".block-19")), [await words(".block-12"), await words(".block-19")].join(" | "));
+check("...then its level gives the difficulty, everywhere", /Extreme\s*CR 16\s*4 over Hard\s*Easy 4 · Standard 8 · Hard 12/.test(await words(".block-12")) && /Trivial\s*CR 2\s*10 left to Hard/.test(await words(".block-19")), [await words(".block-12"), await words(".block-19")].join(" | "));
 await page.evaluate(async () => { window.FantasyStatblocks.isResolved = () => false; await window.__plugin.saveForEncounters(); });
 check("...but not before the bestiary has been read", /Reading the bestiary/.test(await words(".block-12")) && (await page.locator(".obb-rating").count()) === 0, await words(".block-12"));
 await page.evaluate(async () => { window.FantasyStatblocks.isResolved = () => true; await window.__plugin.saveForEncounters(); });
 check("creatures without a CR are named", /Not counted[^:]*: Mystery Beast/.test(await words(".block-12")), await words(".block-12"));
 await page.evaluate((name) => window.__plugin.saveParty(name, ["A", "B"]), names[0]);
-check("...and follows the party when Owlbear changes it, keeping its level", /CR 2 of 6/.test(await words(".block-19")) && (await page.evaluate(() => window.__plugin.settings.parties[0].level)) === 5, await words(".block-19"));
+check("...and follows the party when Owlbear changes it, keeping its level", /Hard 6/.test(await words(".block-19")) && (await page.evaluate(() => window.__plugin.settings.parties[0].level)) === 5, await words(".block-19"));
 await page.locator(".block-12 button", { hasText: "Remove" }).click();
 await page.waitForTimeout(50);
 check("Remove takes it off the list", !(await page.evaluate(() => window.__plugin.settings.encounters.some((e) => e.name === "Castle Never › 2. Kitchen"))));
