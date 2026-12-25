@@ -484,5 +484,12 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
   eq("the old field name still works", S.renameSkills({ skillsaves: [1], "skillsaves+": [2], ac: 3 }), { ac: 3, skillprof: [1], "skillprof+": [2] });
 }
 
+{
+  const fields = "name: New Monster\ncr: 0\ntraits:\n#  - name:\n";
+  eq("a template's plain block becomes a statblock", S.markStatblock(`Text\n\`\`\`js\nname: x\ncr: 1\n\`\`\`\n\`\`\`\nname: only\n\`\`\`\n\`\`\`\n${fields}\`\`\`\nAfter`), `Text\n\`\`\`js\nname: x\ncr: 1\n\`\`\`\n\`\`\`\nname: only\n\`\`\`\n\`\`\`statblock\n${fields}\`\`\`\nAfter`);
+  eq("...with Windows line ends", S.markStatblock("```\r\nname: A\r\nac: 1\r\n```\r\n"), "```statblock\r\nname: A\r\nac: 1\r\n```\r\n");
+  eq("...but not if there's a statblock, no creature, or no end", [`\`\`\`\n${fields}\`\`\`\n\`\`\`statblock\nname: B\n\`\`\``, "```\nls\n```", `\`\`\`\n${fields}`, `\`\`\`\`\n\`\`\`\n${fields}\`\`\`\n\`\`\`\``].map(S.markStatblock), [null, null, null, null]);
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

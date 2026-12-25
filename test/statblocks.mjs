@@ -417,13 +417,15 @@ async function proficiencies() {
 // ------------------------------------------------------------ the button that puts a note in the bestiary
 async function button() {
   const npc = (own) => `---\ntags:\n  - NPC\n${own}---\n\`\`\`statblock-button\n\`\`\`\n\n\`\`\`statblock\nname: Iarno\ncr: 5\n\`\`\`\n`;
-  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/NPCs/Iarno.md": npc("statblock: no\n"), "Creatures/NPCs/Halia.md": "Only text.\n" } });
+  const plain = (own) => `---\n${own}---\n\`\`\`statblock-button\n\`\`\`\n\n\`\`\`\nname: ${/no/.test(own) ? "Sildar" : "Gundren"}\ncr: 1\ntraits:\n#  - name:\n\`\`\`\nEnd.\n`;
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/NPCs/Iarno.md": npc("statblock: no\n"), "Creatures/NPCs/Halia.md": "Only text.\n", "Creatures/NPCs/Sildar.md": plain("statblock: no\n"), "Creatures/NPCs/Gundren.md": plain("statblock: inline\n") } });
   const show = async (path, source = "") => {
     await page.evaluate(([path, source]) => {
       document.querySelector("#out")?.remove();
       const el = document.body.createDiv({ attr: { id: "out" } });
       window.__plugin.processors["statblock-button"](source, el, { sourcePath: path, addChild: (c) => window.__plugin.addChild(c) });
     }, [path, source]);
+    await wait(page, 100);
     return page.locator("#out button");
   };
   const names = () => page.evaluate(() => window.FantasyStatblocks.getBestiaryNames());
@@ -438,6 +440,13 @@ async function button() {
   await page.evaluate((t) => window.__app.save("Creatures/NPCs/Iarno.md", t), npc("statblock: no\n"));
   await wait(page, 800);
   check('...and back to "no" takes it out again', !(await names()).includes("Iarno") && (await b.count()) === 1, await names());
+  for (const [name, was] of [["Sildar", "statblock: no\n"], ["Gundren", "statblock: inline\n"]]) {
+    b = await show(`Creatures/NPCs/${name}.md`);
+    await b.click();
+    await wait(page, 800);
+    const now = await text(`Creatures/NPCs/${name}.md`);
+    check(`one press also makes the plain block a statblock (${was.trim()})`, now === plain(was).replace(was, "statblock: inline\n").replace("```\nname", "```statblock\nname") && (await names()).includes(name) && (await b.count()) === 0, [now, await names()]);
+  }
   b = await show("Creatures/NPCs/Halia.md", "Make a statblock\n");
   check("the button takes its label from the block", (await b.innerText()) === "Make a statblock");
   await b.click();

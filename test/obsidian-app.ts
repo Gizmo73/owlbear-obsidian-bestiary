@@ -142,7 +142,7 @@ export class App {
       const info = getFrontMatterInfo(text);
       const properties: Any = (info.exists && yamlLoad(info.frontmatter)) || {};
       fn(properties);
-      this.save(f.path, `---\n${stringifyYaml(properties)}---\n${text.slice(info.contentStart)}`);
+      this.save(f.path, `---\n${stringifyYaml(properties)}---\n${text.slice(info.contentStart).replace(/^\n/, info.exists ? "" : "\n")}`);
     },
   };
   workspace: Any = Object.assign(new Events(), {

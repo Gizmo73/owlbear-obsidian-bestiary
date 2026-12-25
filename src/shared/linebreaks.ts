@@ -152,3 +152,27 @@ export function realLineBreaks(source: string): { text: string; count: number; k
 export function mapStatblocks(note: string, change: (source: string) => string): string {
   return note.replace(/^(```+)([^\S\r\n]*statblock[^\S\r\n]*\r?\n)([\s\S]*?)(?=^\1)/gm, (_all, fence: string, head: string, source: string) => fence + head + change(source));
 }
+
+/**
+ * Templates leave the word `statblock` off the code block until there's a creature in it. Add it to the
+ * first plain block with a creature's fields; null if there is none, or the note has a statblock already.
+ */
+export function markStatblock(note: string): string | null {
+  const lines = note.split("\n");
+  let plain = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^(`{3,})\s*(.*?)\s*$/.exec(lines[i]);
+    if (!open) continue;
+    const [, fence, language] = open;
+    const start = i;
+    do i++;
+    while (i < lines.length && !(/^`{3,}\s*$/.test(lines[i]) && lines[i].trim().length >= fence.length));
+    if (fence.length > 3) continue;
+    if (language === "statblock") return null;
+    const has = (field: RegExp) => lines.slice(start + 1, i).some((line) => field.test(line));
+    if (!language && plain < 0 && i < lines.length && has(/^name:/) && has(/^(stats|cr|ac|hp):/)) plain = start;
+  }
+  if (plain < 0) return null;
+  lines[plain] = lines[plain].replace("```", "```statblock");
+  return lines.join("\n");
+}
