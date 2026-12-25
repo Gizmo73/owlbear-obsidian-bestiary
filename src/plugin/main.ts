@@ -36,6 +36,7 @@ import {
   type Player,
   type StagedEncounter,
 } from "../shared/encounter";
+import { classLevel, noteFor, type CharacterNote } from "../shared/levels";
 import { matchKey } from "../shared/names";
 import { folderNames } from "../shared/npc";
 import { toCandidate, type Candidate } from "../shared/suggest";
@@ -73,7 +74,7 @@ interface Settings {
   port: number;
   showOnSelect: boolean;
   players: Player[];
-  /** `level` is the average of its members, for the difficulty of encounters. */
+  /** `level`: of members without one of their own. */
   parties: { name: string; members: string[]; level?: number }[];
   /** For encounter blocks that don't name a party. */
   encounterParty: string;
@@ -159,6 +160,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     for (const event of [...BESTIARY_EVENTS, "fantasy-statblocks:loaded"]) this.registerEvent(onWorkspace(this.app, event, rebuild));
 
     await this.startStatblocks();
+    this.watchCharacters();
     registerEncounters(this);
     registerBestiaryView(this);
     registerStatblockButton(this);
@@ -510,6 +512,101 @@ export default class OwlbearBestiaryBridge extends Plugin {
     };
   }
 
+  /** Notes with a class and level; read again after one of them changes. */
+  private characters: CharacterNote[] | null = null;
+  characterNotes(): CharacterNote[] {
+    return (this.characters ??= this.app.vault.getMarkdownFiles().flatMap((file) => {
+      const own = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      const level = classLevel(own?.class);
+      if (level === undefined) return [];
+      const aliases = [own?.aliases].flat().filter((a): a is string => typeof a === "string");
+      return [{ path: file.path, name: file.basename, aliases, className: [own?.class].flat().join("/"), level }];
+    }));
+  }
+
+  /** A character's level: typed in the settings, else from their note. */
+  levelOf(name: string): { level?: number; typed?: number; note?: CharacterNote | "several" } {
+    const player = this.settings.players.find((p) => p.name === name) ?? { name };
+    const note = noteFor(player, this.characterNotes());
+    return { typed: player.level, note, level: player.level ?? (note === "several" ? undefined : note?.level) };
+  }
+
+  private watchCharacters() {
+    const changed = debounce(() => {
+      this.characters = null;
+      for (const redraw of this.encounterRedraws) redraw();
+    }, 500, true);
+    const { metadataCache, vault } = this.app;
+    const known = (path: string) => !!this.characters?.some((c) => c.path === path);
+    this.registerEvent(metadataCache.on("changed", (file, _text, cache) => {
+      const own = (cache ?? metadataCache.getFileCache(file))?.frontmatter;
+      if (known(file.path) || classLevel(own?.class) !== undefined) changed();
+    }));
+    this.registerEvent(vault.on("rename", (file, old) => {
+      const linked = this.settings.players.filter((p) => p.note === old);
+      for (const player of linked) player.note = file.path;
+      if (linked.length) void this.saveSettings();
+      if (linked.length || known(old)) changed();
+    }));
+    this.registerEvent(vault.on("delete", (file) => {
+      if (known(file.path)) changed();
+    }));
+    // Notes may have been read before Obsidian knew them all.
+    const first = metadataCache.on("resolved", () => {
+      metadataCache.offref(first);
+      changed();
+    });
+    this.registerEvent(first);
+  }
+
+  /** Saves the parties, and tells Owlbear and the encounter blocks. */
+  async saveParties() {
+    await this.saveForEncounters();
+    this.push({ push: "partiesChanged" });
+  }
+
+  async addParty(name: string) {
+    this.freeName(name);
+    await this.saveParty(name, []);
+  }
+
+  private freeName(name: string) {
+    if (!name.trim()) throw new Error("The party needs a name.");
+    if (this.settings.parties.some((p) => p.name === name.trim())) throw new Error(`There's a party called “${name.trim()}” already.`);
+  }
+
+  async renameParty(old: string, name: string) {
+    this.freeName(name);
+    const party = this.settings.parties.find((p) => p.name === old);
+    if (!party) return;
+    party.name = name.trim();
+    if (this.settings.encounterParty === old) this.settings.encounterParty = party.name;
+    for (const encounter of this.settings.encounters) if (encounter.party === old) encounter.party = party.name;
+    await this.saveParties();
+    this.push({ push: "encountersChanged" });
+    new Notice(`Encounter blocks with “party: ${old}” need the new name.`, 8000);
+  }
+
+  async removeParty(name: string) {
+    await this.deleteParty(name);
+  }
+
+  async setMembers(party: string, members: string[]) {
+    await this.saveParty(party, members);
+  }
+
+  async changePlayer(name: string, change: { level?: number } | { note?: string }) {
+    let player = this.settings.players.find((p) => p.name === name);
+    if (!player) this.settings.players.push((player = { name }));
+    Object.assign(player, change);
+    await this.saveParties();
+  }
+
+  async deletePlayer(name: string) {
+    this.settings.players = this.settings.players.filter((p) => p.name !== name);
+    await this.saveParties();
+  }
+
   private async saveParty(name: string, members: string[]): Promise<PartiesPayload> {
     const clean = name.trim();
     if (!clean) throw new Error("the party needs a name");
@@ -520,15 +617,13 @@ export default class OwlbearBestiaryBridge extends Plugin {
     for (const member of list) {
       if (!this.settings.players.some((p) => p.name === member)) this.settings.players.push({ name: member });
     }
-    await this.saveForEncounters();
-    this.push({ push: "partiesChanged" });
+    await this.saveParties();
     return this.parties();
   }
 
   private async deleteParty(name: string): Promise<PartiesPayload> {
     this.settings.parties = this.settings.parties.filter((p) => p.name !== name);
-    await this.saveForEncounters();
-    this.push({ push: "partiesChanged" });
+    await this.saveParties();
     return this.parties();
   }
 

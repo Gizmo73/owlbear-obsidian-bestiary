@@ -5,12 +5,13 @@
 import { MarkdownRenderChild, MarkdownView, Notice, parseYaml, type Editor, type MarkdownPostProcessorContext } from "obsidian";
 import { crText, parseBudgets, rate } from "../shared/difficulty";
 import { parseEncounterBlock, type CreatureSpec, type StagedEncounter } from "../shared/encounter";
+import { attend, crew, isAbsent, toLevel, type Attendance } from "../shared/levels";
 import { EncounterBuilder } from "./encounter-builder";
 import type OwlbearBestiaryBridge from "./main";
 
 interface BlockInfo {
   encounter: StagedEncounter;
-  present?: number;
+  who: Attendance;
   parsedOk: boolean;
 }
 
@@ -58,7 +59,7 @@ function describe(
   const name = ordinal > 1 ? `${label} (${ordinal})` : label;
   return {
     parsedOk,
-    present: block.present,
+    who: { present: block.present, absent: block.absent },
     encounter: {
       id: `block:${path}::${name}`,
       name,
@@ -90,12 +91,12 @@ export function partyFor({ settings }: OwlbearBestiaryBridge, named: string | un
   return settings.parties.find((p) => p.name === wanted) ?? (named || settings.parties.length > 1 ? undefined : settings.parties[0]);
 }
 
-/** How hard it is for its party, or what's missing to say so. `setPresent`: how many are there can be changed. */
+/** How hard it is for its party, or what's missing to say so. `setWho`: who's there can be changed. */
 export function drawDifficulty(
   plugin: OwlbearBestiaryBridge,
   el: HTMLElement,
-  encounter: { party?: string; creatures: CreatureSpec[]; present?: number },
-  setPresent?: (present: number | undefined) => void,
+  encounter: { party?: string; creatures: CreatureSpec[] } & Attendance,
+  setWho?: (who: Attendance) => void,
 ) {
   const { settings } = plugin;
   el.empty();
@@ -127,33 +128,43 @@ export function drawDifficulty(
     });
   }
   if (!party) return;
-  const players = encounter.present ?? party.members.length;
-  if (setPresent) {
-    const here = who.createEl("input", { cls: "obb-level" });
-    here.type = "number";
-    here.min = "1";
-    here.value = String(players);
-    here.setAttribute("aria-label", "Players present");
-    here.addEventListener("change", () => {
-      const n = Math.trunc(Number(here.value));
-      setPresent(n >= 1 && n !== party.members.length ? n : undefined);
-    });
-    who.createSpan({ text: "players, level" });
-  } else {
-    who.createSpan({ text: `${players}${players < party.members.length ? ` of ${party.members.length}` : ""} players, level` });
+  const levelOf = (name: string) => plugin.levelOf(name).level;
+  const { players, level, lowest, highest, without } = crew(party, encounter, levelOf);
+  const all = party.members.length;
+  if (setWho && all) {
+    const members = el.createDiv({ cls: "obb-who" });
+    for (const name of party.members) {
+      const label = members.createEl("label");
+      const box = label.createEl("input", { type: "checkbox" });
+      box.setAttribute("aria-label", name);
+      box.checked = !isAbsent(name, encounter);
+      box.addEventListener("change", () => setWho(attend(encounter, name, box.checked)));
+      label.createSpan({ text: name });
+      const own = levelOf(name) ?? party.level;
+      if (own) label.createSpan({ cls: "obb-encounter-note", text: String(own) });
+    }
   }
-  const level = who.createEl("input", { cls: "obb-level" });
-  level.type = "number";
-  level.min = "1";
-  level.max = "20";
-  level.value = String(party.level ?? "");
-  level.setAttribute("aria-label", `Level of ${party.name}`);
-  level.addEventListener("change", () => {
-    const n = Math.trunc(Number(level.value));
-    party.level = n >= 1 && n <= 20 ? n : undefined;
-    void plugin.saveForEncounters();
-  });
-  if (!party.level) {
+  const missing = party.members.filter((name) => isAbsent(name, encounter));
+  const range = lowest !== highest ? ` (${lowest} to ${highest})` : "";
+  // One field sets the level of everyone who has none of their own.
+  const some = without.length > 0 && without.length < all - missing.length;
+  const shown = without.length && !some ? "" : ` ${level ?? "unknown"}${range}`;
+  who.createSpan({ text: `${players}${players < all ? ` of ${all}` : ""} players, level${all ? shown : ""}` });
+  if (without.length || !all) {
+    if (some) who.createSpan({ text: `· Level of ${without.join(", ")}` });
+    const field = who.createEl("input", { cls: "obb-level" });
+    field.type = "number";
+    field.min = "1";
+    field.max = "20";
+    field.value = String(party.level ?? "");
+    field.setAttribute("aria-label", some ? `Level of ${without.join(", ")}` : `Level of ${party.name}`);
+    field.addEventListener("change", () => {
+      party.level = toLevel(field.value);
+      void plugin.saveParties();
+    });
+  }
+  if (missing.length && !setWho) who.createSpan({ text: `· Without ${missing.join(", ")}` });
+  if (!level) {
     who.createSpan({ text: "Fill in their level to see the difficulty." });
     return;
   }
@@ -164,9 +175,9 @@ export function drawDifficulty(
   }
 
   if (!encounter.creatures.length) return;
-  const rating = rate(encounter.creatures, { players, level: party.level }, budgets, (name) => plugin.creature(name));
+  const rating = rate(encounter.creatures, { players, level }, budgets, (name) => plugin.creature(name));
   if (!rating) {
-    note(players ? `The encounter budgets have no row for level ${party.level}.` : `${party.name} has no members.`);
+    note(players ? `The encounter budgets have no row for level ${level}.` : all ? "Nobody is there." : `${party.name} has no members.`);
     return;
   }
   if (rating.unknown.length) note(`Not counted, as they have no CR in the bestiary: ${rating.unknown.join(", ")}`);
@@ -204,7 +215,7 @@ class EncounterBlock extends MarkdownRenderChild {
 
 function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
   const section = ctx.getSectionInfo(el);
-  const { encounter, present, parsedOk } = describe(plugin, source, ctx.sourcePath, section?.text, section?.lineStart);
+  const { encounter, who, parsedOk } = describe(plugin, source, ctx.sourcePath, section?.text, section?.lineStart);
   el.empty();
   const box = el.createDiv({ cls: "obb-encounter" });
   const head = box.createDiv({ cls: "obb-encounter-head" });
@@ -237,7 +248,7 @@ function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, 
 
   const difficulty = box.createDiv();
   if (encounter.creatures.length) {
-    const shown = { ...encounter, present };
+    const shown = { ...encounter, ...who };
     drawDifficulty(plugin, difficulty, shown);
     const redraw = () => {
       drawList();

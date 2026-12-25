@@ -6,6 +6,7 @@ import type OwlbearBestiaryBridge from "./main";
 import { BUDGET_HELP, parseBudgets } from "../shared/difficulty";
 import { DEFAULT_PORT } from "../shared/protocol";
 import { NamedCharactersModal } from "./convert-notes";
+import { drawParties } from "./party-settings";
 
 const LAYOUT_CALLBACK = "try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}";
 
@@ -72,7 +73,9 @@ export class BridgeSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl).setName("Encounters and parties").setHeading();
+    drawParties(this.plugin, containerEl.createDiv());
+
+    new Setting(containerEl).setName("Encounters").setHeading();
     new Setting(containerEl)
       .setName("Encounter blocks")
       .setDesc(
@@ -105,19 +108,6 @@ export class BridgeSettingTab extends PluginSettingTab {
           await this.plugin.saveForEncounters();
         });
     });
-    for (const party of s.parties) {
-      new Setting(containerEl)
-        .setName(`Level of ${party.name}`)
-        .setDesc(party.members.join(", "))
-        .addText((t) => {
-          t.inputEl.type = "number";
-          t.setValue(String(party.level ?? "")).onChange(async (v) => {
-            const level = Math.trunc(Number(v));
-            party.level = level >= 1 && level <= 20 ? level : undefined;
-            await this.plugin.saveForEncounters();
-          });
-        });
-    }
     new Setting(containerEl)
       .setName("Folders with NPCs")
       .setDesc("Creatures in a folder with one of these names are never suggested for an encounter. You can still pick them yourself. Separate the names with commas.")

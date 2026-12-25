@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts"; export * from "../src/shared/difficulty.ts"; export * from "../src/shared/encounter-text.ts"; export * from "../src/shared/npc.ts"; export * from "../src/shared/suggest.ts"; export * from "../src/shared/proficiency.ts";
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts"; export * from "../src/shared/difficulty.ts"; export * from "../src/shared/encounter-text.ts"; export * from "../src/shared/npc.ts"; export * from "../src/shared/levels.ts"; export * from "../src/shared/suggest.ts"; export * from "../src/shared/proficiency.ts";
 export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts"; export * as P from "../src/shared/layout-scripts.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
@@ -496,12 +496,16 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
   {
     const parse = (t) => require("js-yaml").load(t);
     const source = 'name: Kitchen\n# mine\ncreatures:\n  - 2: Goblin, 10, 15 # tough\n  # a note\n  - "Wolf, hidden"\n  - 5:Bat\nparty: LiS';
-    const change = (edit, present, from = source) => { const picks = S.readPicks(from, parse); return S.writeEncounter(from, edit(picks) ?? picks, present, parse); };
+    const change = (edit, present, from = source) => { const picks = S.readPicks(from, parse); return S.writeEncounter(from, edit(picks) ?? picks, typeof present === "number" ? { present } : (present ?? {}), parse); };
     eq("an encounter that isn't changed stays as it is", change((p) => p), source);
     eq("counts change, and nothing else on the line", change((p) => { p.forEach((x) => x.count++); }), source.replace("- 2: Goblin", "- 3: Goblin").replace('"Wolf', '"2: Wolf').replace("5:Bat", "6: Bat"));
     eq("creatures are added at the end and removed", change((p) => [p[0], p[2], { name: "Mordanyss, the Worldburner", count: 1 }, { name: "Ogre", count: 3 }], 5), 'name: Kitchen\n# mine\npresent: 5\ncreatures:\n  - 2: Goblin, 10, 15 # tough\n  # a note\n  - 5:Bat\n  - 1: ["Mordanyss, the Worldburner"]\n  - 3: Ogre\nparty: LiS');
     eq("...also to an empty one", ["", "creatures:", "creatures: []\nname: X"].map((t) => change(() => [{ name: "Ogre", count: 1 }], undefined, t)), ["creatures:\n  - 1: Ogre", "creatures:\n  - 1: Ogre", "creatures:\n  - 1: Ogre\nname: X"]);
     eq("everyone's there again", change((p) => p, undefined, `present: 5\n${source}`), source);
+    const away = change((p) => p, { absent: ["Ann", "Bo, the 2nd"] });
+    eq("who's absent is a line of its own", away, source.replace("creatures:", 'absent: [Ann, "Bo, the 2nd"]\ncreatures:'));
+    eq("...that replaces a count, or a list, and goes again", [change((p) => p, { absent: ["Cy"] }, "present: 2\ncreatures:\n  - Bat"), change((p) => p, { absent: ["Cy"] }, "absent:\n  - Ann\n  - Bo\ncreatures:\n  - Bat"), change((p) => p, {}, away)], ["absent: [Cy]\ncreatures:\n  - Bat", "absent: [Cy]\ncreatures:\n  - Bat", source]);
+    eq("...read as a list or with commas", ["absent: Ann, Bo", "absent: [Ann, Bo]", "absent:"].map((t) => S.parseEncounterBlock(parse(t)).absent), [["Ann", "Bo"], ["Ann", "Bo"], undefined]);
     const fails = (f) => { try { f(); return "no"; } catch (e) { return e.message.slice(0, 18); } };
     eq("what it can't change safely is left alone", ["creatures: [Goblin]", "creatures:\n  - creature: Goblin\n    hp: 3"].map((t) => fails(() => change((p) => p, undefined, t))), ["This block's creat", "This block's creat"]);
     const block = (p, body) => [`${p}\`\`\`encounter`, ...body.split("\n").map((l) => p + l), `${p}\`\`\``].join("\n");
@@ -535,6 +539,20 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
     eq("random ones never have NPCs", [anything.every((r) => r.options.length), anything.flatMap(members).some((n) => /King|Lady/.test(n)), members(ask([], { environment: "swamp" })).every((n) => /Troll/.test(n))], [true, false, true]);
     eq("...or more creatures than asked", ask([], { most: 4 }).options.every((o) => o.add.reduce((n, a) => n + a.count, 0) <= 4), true);
     eq("it says so if something is above the cap, or enough already", [ask(["Old Wyrm", "Cave Troll"]).notes[0], S.suggest([...all, beast("Titan", 9, "Brute", "Giant")], { players: 4, level: 3, target: "hard", picked: [{ name: "Titan", count: 1 }] }, made).notes[0]], ["What's picked is Hard or more already.", "Titan is CR 9, above the cap of 6 for level 3."]);
+  }
+
+  // Characters' levels.
+  {
+    eq("a class says the level", ["Bard 9", "Rogue 4/Paladin 5", "Fighter (Battle Master) 3 / Wizard 2", ["Druid 1", "Monk 2"], "Bard", "", null, 7, "Fighter 15/Bard 15", "Wizard 5 (2014)"].map(S.classLevel), [9, 9, 5, 3, undefined, undefined, undefined, undefined, undefined, 5]);
+    const note = (path, level, aliases = []) => ({ path, name: path.split("/").pop(), aliases, className: "", level });
+    const notes = [note("PCs/Berald Barclay", 9), note("PCs/Valco Stone", 9, ["Shadow"]), note("Old/Valco Stone", 3), note("PCs/Annabel", 4)];
+    const found = (name, chosen) => { const n = S.noteFor({ name, note: chosen }, notes); return n?.path ?? n; };
+    eq("a character's note goes by name, alias or first name", ["berald barclay", "Berald", "Shadow", "Ann", "Nobody", ""].map((n) => found(n)), ["PCs/Berald Barclay", "PCs/Berald Barclay", "PCs/Valco Stone", undefined, undefined, undefined]);
+    eq("...several take a choice, which is dropped if it's gone", [found("Valco"), found("Valco", "Old/Valco Stone"), found("Berald", "Gone")], ["several", "Old/Valco Stone", "PCs/Berald Barclay"]);
+    const level = (n) => ({ A: 9, B: 9, C: 16, D: undefined })[n];
+    const crew = (members, who = {}, own) => { const c = S.crew({ members, level: own }, who, level); return [c.players, c.level, c.without.join()]; };
+    eq("a party's level is the average of who's there", [crew(["A", "B", "C"]), crew(["A", "B", "C"], { absent: ["c"] }), crew(["A", "B", "C"], { present: 2 }), crew(["A", "D"]), crew(["A", "D"], {}, 5), crew([], {}, 5), crew(["A"], { absent: ["A"] })], [[3, 11, ""], [2, 9, ""], [2, 11, ""], [2, undefined, "D"], [2, 7, "D"], [0, 5, ""], [0, undefined, ""]]);
+    eq("someone leaves and comes back", [S.attend({ present: 3 }, "A", false), S.attend({ absent: ["a", "Z"] }, "A", true), S.attend({ absent: ["A"] }, "A", true)], [{ absent: ["A"] }, { absent: ["Z"] }, {}]);
   }
 
   // Made-up budgets: for 4 at level 3 that's easy 4, standard 8, hard 12, cap 6.

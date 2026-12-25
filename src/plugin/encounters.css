@@ -130,3 +130,20 @@
   padding: var(--size-4-2) 0;
   background: var(--modal-background, var(--background-primary));
 }
+.obb-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1) var(--size-4-4);
+  margin-top: var(--size-4-2);
+}
+.obb-who label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+.obb-party-member {
+  padding-inline-start: var(--size-4-4);
+}
+.setting-item input.obb-level {
+  width: 4em;
+}

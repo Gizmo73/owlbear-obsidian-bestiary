@@ -5,6 +5,7 @@ import { Modal, Notice, TFile, parseYaml } from "obsidian";
 import { crText, parseBudgets } from "../shared/difficulty";
 import { parseEncounterBlock } from "../shared/encounter";
 import { readPicks, renameEncounter, replaceBlock, writeEncounter, type Pick } from "../shared/encounter-text";
+import { crew, type Attendance } from "../shared/levels";
 import { suggest, type Option, type Target } from "../shared/suggest";
 import { drawDifficulty, partyFor } from "./encounters";
 import type OwlbearBestiaryBridge from "./main";
@@ -25,7 +26,7 @@ const last = { target: "hard" as Target, environment: "", type: "", most: "" };
 
 export class EncounterBuilder extends Modal {
   private picks: Pick[] = [];
-  private present: number | undefined;
+  private who: Attendance = {};
   private party: string | undefined;
   private side = "";
   private options: Option[] = [];
@@ -52,7 +53,7 @@ export class EncounterBuilder extends Modal {
     try {
       const block = parseEncounterBlock(parseYaml(place.source));
       builder.party = block.party;
-      builder.present = block.present;
+      builder.who = { present: block.present, absent: block.absent };
       builder.picks = readPicks(place.source, parseYaml);
     } catch (err) {
       new Notice(`This encounter can't be opened: ${(err as Error).message}`, 10000);
@@ -173,8 +174,8 @@ export class EncounterBuilder extends Modal {
 
   private drawRating() {
     const creatures = this.picks.map((p) => ({ ...p.spec, name: p.name, count: p.count }));
-    drawDifficulty(this.plugin, this.ratingEl, { party: this.party, creatures, present: this.present }, (present) => {
-      this.present = present;
+    drawDifficulty(this.plugin, this.ratingEl, { party: this.party, creatures, ...this.who }, (who) => {
+      this.who = who;
       this.drawRating();
     });
   }
@@ -207,14 +208,15 @@ export class EncounterBuilder extends Modal {
   private suggest() {
     const budgets = parseBudgets(this.plugin.settings.budgets);
     const party = partyFor(this.plugin, this.party);
+    const there = party && crew(party, this.who, (name) => this.plugin.levelOf(name).level);
     this.options = [];
     if (!budgets || typeof budgets === "string") this.notes = ["Fill in the encounter budgets in the settings first."];
-    else if (!party?.level) this.notes = ["Choose a party and fill in its level first."];
+    else if (!party || !there?.level) this.notes = ["Choose a party and fill in its level first."];
     else {
       const picked = this.picks.filter((p) => !p.spec?.ally);
       const wishes = {
-        players: this.present ?? party.members.length,
-        level: party.level,
+        players: there.players,
+        level: there.level,
         target: last.target,
         picked,
         side: this.side,
@@ -275,8 +277,8 @@ export class EncounterBuilder extends Modal {
     try {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) throw new Error("The note isn't there any more.");
-      const change = picks ? writeEncounter(source, picks, this.present, parseYaml) : null;
-      const copy = below && writeEncounter(source, below, this.present, parseYaml);
+      const change = picks ? writeEncounter(source, picks, this.who, parseYaml) : null;
+      const copy = below && writeEncounter(source, below, this.who, parseYaml);
       await this.plugin.saveOpenNote(path);
       await this.app.vault.process(file, (text) => {
         const name = parseEncounterBlock(parseYaml(source)).name;

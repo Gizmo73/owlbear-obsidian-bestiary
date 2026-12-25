@@ -48,7 +48,9 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
   each one is for a party. *Edit* opens the encounter builder: search and count creatures, or press *Suggest* to
   fill the rest of the budget with ones that go with those picked, or for a random encounter with none picked. It
   goes by shared words in names and types, then type and environment, all read from the statblocks. NPCs are never
-  suggested: those in the folders named in the settings, and any statblock with `npc: true`. The commands *New
+  suggested: those in the folders named in the settings, and any statblock with `npc: true`. *Parties* in the settings has each
+  character's level, read from the `class` property of their note (`Rogue 4/Paladin 5`) unless you type one;
+  a block goes by the average of who's there (`absent: [Ann]`). The commands *New
   encounter at cursor* and *Edit encounter under cursor* open it too.
 - **Writing statblocks**: type a field's name, with or without its colon, to add it with default text.
   A field that's there but empty is filled in where it is. Shift+Enter inside quotes is a

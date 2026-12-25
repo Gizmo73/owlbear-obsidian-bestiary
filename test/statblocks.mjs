@@ -526,15 +526,14 @@ async function builder() {
   await modal.locator(".obb-builder-choice", { hasText: "Troll Hexer" }).click();
   check("a tap adds one, and the difficulty follows", /CR 7/.test(await modal.locator(".obb-difficulty").innerText()) && (await text()) === session, await modal.innerText());
   await modal.getByRole("button", { name: "One Troll Hexer fewer" }).click();
-  await modal.getByLabel("Players present").fill("3");
-  await modal.getByLabel("Players present").blur();
+  await modal.getByLabel("B", { exact: true }).uncheck();
   check("fewer players make it harder", /Hard 9/.test(await modal.locator(".obb-difficulty").innerText()), await modal.innerText());
   await modal.getByRole("button", { name: "Save" }).click();
   await wait(page, 200);
-  check("Save writes the block and leaves the rest of the note alone", (await text()) === session.replace("> creatures:", "> present: 3\n> creatures:").replace("# wounded\n", "# wounded\n>   - 1: Troll Hexer\n") && (await modal.count()) === 0, await text());
+  check("Save writes the block and leaves the rest of the note alone", (await text()) === session.replace("> creatures:", "> absent: [B]\n> creatures:").replace("# wounded\n", "# wounded\n>   - 1: Troll Hexer\n") && (await modal.count()) === 0, await text());
 
-  await draw("name: Bridge\npresent: 3\ncreatures:\n  - 1: Rot Troll, 50 # wounded\n  - 1: Troll Hexer\n");
-  check("the block shows how many are there", /3 of 4\s*players/.test(await page.locator(".test-block").innerText()), await page.locator(".test-block").innerText());
+  await draw("name: Bridge\nabsent: [B]\ncreatures:\n  - 1: Rot Troll, 50 # wounded\n  - 1: Troll Hexer\n");
+  check("the block shows how many are there", /3 of 4\s*players[^]*Without B/.test(await page.locator(".test-block").innerText()), await page.locator(".test-block").innerText());
   await page.locator(".test-block").getByRole("button", { name: "Edit" }).click();
   await modal.getByRole("button", { name: "Suggest" }).click();
   const offered = await modal.locator(".obb-builder-options").innerText();
@@ -543,7 +542,7 @@ async function builder() {
   await modal.getByRole("button", { name: "Insert below" }).first().click();
   await wait(page, 200);
   const after = await text();
-  check("Insert below puts an option under the block, in the same callout", after.startsWith(before) && /> ```encounter\n> name: Bridge \(2\)\n> present: 3\n> creatures:\n>   - 1: Rot Troll, 50/.test(after.slice(before.length)), after);
+  check("Insert below puts an option under the block, in the same callout", after.startsWith(before) && /> ```encounter\n> name: Bridge \(2\)\n> absent: \[B\]\n> creatures:\n>   - 1: Rot Troll, 50/.test(after.slice(before.length)), after);
   await modal.getByRole("button", { name: "Use this" }).first().click();
   check("Use this adds an option to the encounter", /Hard/.test(await modal.locator(".obb-rating").innerText()) && (await modal.locator(".obb-builder-option").count()) === 0, await modal.innerText());
   check("it fits on a phone", await page.evaluate(() => document.querySelector(".obb-builder").scrollWidth <= 390));
@@ -562,6 +561,71 @@ async function builder() {
   await page.getByRole("button", { name: "Convert", exact: true }).click();
   await wait(page, 600);
   check("...then adds npc: true, which the builder goes by", /name: Troll Bo\nnpc: true\ncr/.test(await text("Statblocks/Troll Bo.md")) && (await page.evaluate(async () => { await new Promise((r) => setTimeout(r, 2000)); return window.__plugin.candidate("Troll Bo").npc; })), await text("Statblocks/Troll Bo.md"));
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
+// ------------------------------------------------------------ parties in the settings
+async function parties() {
+  const pc = (cls, more = "") => `---\nclass: ${cls}\n${more}---\nHi\n`;
+  const notes = { "PCs/Berald Barclay.md": pc("Bard 9"), "PCs/Valco Stone.md": pc("Rogue 4/Paladin 5"), "Old/Valco Stone.md": pc("Rogue 3"), "PCs/Dogg.md": pc("Druid"), "Troll.md": "---\nstatblock: inline\n---\n```statblock\nname: Troll\ncr: 5\n```\n" };
+  const saved = JSON.stringify({ parties: [{ name: "LiS", members: ["Berald"], level: 4 }], players: [{ name: "Berald" }, { name: "Tpyo" }], encounterParty: "LiS", encounters: [{ id: "x", name: "X", party: "LiS", creatures: [], addedAt: 1 }], budgets: "8 1 2 3 9\n9 1 2 4 9\n10 1 2 5 9\n20 1 2 6 9", statblocks: { ...fsData, monsters: [], paths: ["/"] }, importedFromFantasyStatblocks: 1, importedFromInitiativeTracker: 1 });
+  const page = await start({ mobile: true, disk: { [OUR_FILE]: saved }, notes });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.evaluate(() => {
+    window.__pushed = []; window.__plugin.push = (p) => window.__pushed.push(p.push);
+    const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display();
+    const el = document.body.createDiv({ cls: "test-block" });
+    window.__plugin.processors.encounter("creatures:\n  - Troll", el, { sourcePath: "A.md", getSectionInfo: () => null, addChild: (c) => window.__plugin.addChild(c) });
+  });
+  const row = (name) => page.locator(".obb-party-member").filter({ has: page.locator(".setting-item-name", { hasText: new RegExp(`^${name}$`) }) });
+  const label = (name) => page.getByLabel(name, { exact: true });
+  const block = async () => (await page.locator(".test-block").innerText()).replace(/\s+/g, " ");
+  const data = async () => { await wait(page, 60); return ours(page); };
+  check("a character's level comes from their note", /Bard 9, from PCs\/Berald Barclay/.test(await row("Berald").innerText()) && (await label("Level of Berald").getAttribute("placeholder")) === "9" && /1 players?, level 9/.test(await block()), [await row("Berald").innerText(), await block()]);
+  await label("Add a character to LiS").fill("Valco, Dogg");
+  await label("Add a character to LiS").press("Enter");
+  await wait(page, 60);
+  check("characters are added, and Owlbear is told", (await data()).parties[0].members.join() === "Berald,Valco,Dogg" && (await page.evaluate(() => window.__pushed)).includes("partiesChanged"), await data());
+  check("two notes with the name ask which", /Several notes/.test(await row("Valco").innerText()));
+  await label("Choose the note of Valco").click();
+  await page.locator(".suggestion-item", { hasText: "PCs/Valco Stone (Rogue 4/Paladin 5)" }).click();
+  await wait(page, 60);
+  check("...and the one chosen counts", /from PCs\/Valco/.test(await row("Valco").innerText()) && (await data()).players.find((p) => p.name === "Valco").note === "PCs/Valco Stone.md");
+  check("without a level, the party's is used", /level 7 \(4 to 9\) · Level of Dogg/.test(await block()) && /Level of the others/.test(await page.locator(".test-block ~ *, body").first().innerText()), await block());
+  await label("Level of Dogg").and(page.locator(".setting-item input")).fill("12");
+  await label("Level of Dogg").and(page.locator(".setting-item input")).blur();
+  await wait(page, 60);
+  check("a typed level counts, and the average is rounded", /3 players, level 10 \(9 to 12\)/.test(await block()) && /Typed here/.test(await row("Dogg").innerText()), await block());
+  await page.evaluate(() => window.__app.save("PCs/Berald Barclay.md", "---\nclass: Bard 10/Cleric 6\n---\nHi\n"));
+  await wait(page, 700);
+  check("levelling up in the note changes encounters", /level 12 \(9 to 16\)/.test(await block()), await block());
+  await page.evaluate(() => { const a = window.__app; const f = a.notes.get("PCs/Valco Stone.md"); a.vault.trigger("rename", Object.assign(f, { path: "PCs/V.md" }), "PCs/Valco Stone.md"); });
+  check("a chosen note is followed when it's renamed", (await data()).players.find((p) => p.name === "Valco").note === "PCs/V.md");
+  await label("Name of LiS").fill("Shadow");
+  await label("Name of LiS").blur();
+  const renamed = await data();
+  check("a party is renamed everywhere, keeping its members", renamed.parties[0].name === "Shadow" && renamed.parties[0].members.length === 3 && renamed.encounterParty === "Shadow" && renamed.encounters[0].party === "Shadow", renamed);
+  await label("Name of the new party").fill("Shadow");
+  await label("Name of the new party").press("Enter");
+  check("two parties can't have one name", (await data()).parties.length === 1 && /already/.test((await page.evaluate(() => window.__notices)).at(-1)));
+  await label("Name of the new party").fill("CoS");
+  await label("Name of the new party").press("Enter");
+  await wait(page, 60);
+  await label("Take Dogg out of Shadow").click();
+  await wait(page, 60);
+  await label("Add a character to CoS").fill("Dogg");
+  await label("Add a character to CoS").press("Enter");
+  await wait(page, 60);
+  check("a character keeps their level in another party", (await label("Level of Dogg").and(page.locator(".setting-item input")).inputValue()) === "12");
+  await page.evaluate(() => window.__plugin.saveParty("Shadow", ["Berald", "New"]));
+  check("Owlbear can still change a party, and levels stay", (await data()).players.find((p) => p.name === "Dogg").level === 12 && (await data()).parties[0].members.join() === "Berald,New");
+  await label("Delete Tpyo").click();
+  check("names in no party can be deleted", !(await data()).players.some((p) => p.name === "Tpyo"));
+  await label("Delete CoS").click();
+  check("deleting a party asks first", (await data()).parties.length === 2);
+  await label("Delete CoS").click();
+  check("...then does it, but keeps the characters", (await data()).parties.length === 1 && (await data()).players.some((p) => p.name === "Dogg"));
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }
@@ -1218,7 +1282,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), builder(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), builder(), parties(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

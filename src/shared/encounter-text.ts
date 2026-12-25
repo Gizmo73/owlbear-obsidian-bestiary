@@ -2,6 +2,7 @@
 // comments and the rest stay as they were written.
 
 import { mergeCreatures, parseCreature, parseEncounterBlock, type CreatureSpec } from "./encounter";
+import type { Attendance } from "./levels";
 
 type Parse = (source: string) => unknown;
 
@@ -50,8 +51,8 @@ const plain = (text: string) => /^[\p{L}\d][^,:#[\]{}]*$/u.test(text) && !/^(tru
 /** (A comma in a line starts the overrides, so a name with one is a list of its own.) */
 const written = (name: string) => (plain(name) ? name : `[${JSON.stringify(name)}]`);
 
-/** The block with these creatures and nothing else changed. `present`: undefined removes it. */
-export function writeEncounter(source: string, picks: Pick[], present: number | undefined, parse: Parse): string {
+/** The block with these creatures and nothing else changed. `who`: is there, if not everyone. */
+export function writeEncounter(source: string, picks: Pick[], who: Attendance, parse: Parse): string {
   const { lines, head, items } = creatureLines(source, parse);
   const out: (string | null)[] = [...lines];
   for (const { line, spec } of items) {
@@ -69,14 +70,26 @@ export function writeEncounter(source: string, picks: Pick[], present: number | 
     if (added.length && !items.length) out[head] = "creatures:";
     out.splice(last + 1, 0, ...added);
   }
-  const at = out.findIndex((l) => /^present\s*:/.test(l ?? ""));
-  if (at >= 0) out[at] = present === undefined ? null : `present: ${present}`;
-  else if (present !== undefined) out.splice(out.findIndex((l) => /^creatures\s*:/.test(l ?? "")), 0, `present: ${present}`);
+  const name = (n: string) => (plain(n) ? n : JSON.stringify(n));
+  setLine(out, "present", who.present === undefined ? null : String(who.present));
+  setLine(out, "absent", who.absent?.length ? `[${who.absent.map(name).join(", ")}]` : null);
 
   const text = out.filter((l) => l !== null).join("\n");
+  if (JSON.stringify(parseEncounterBlock(parse(text)).absent ?? []) !== JSON.stringify(who.absent ?? [])) throw new Error("Who's absent can only be changed by hand in this block.");
   const wanted = mergeCreatures(picks.map((p) => ({ ...(p.spec ?? { name: p.name }), count: p.count })));
   if (JSON.stringify(sorted(parseEncounterBlock(parse(text)).creatures)) !== JSON.stringify(sorted(wanted))) throw new Error(BY_HAND);
   return text;
+}
+/** A field of its own line above the creatures; null removes it, with a list below it. */
+function setLine(out: (string | null)[], field: string, value: string | null) {
+  const at = out.findIndex((l) => l?.startsWith(field) && /^\s*:/.test(l.slice(field.length)));
+  const line = value === null ? null : `${field}: ${value}`;
+  if (at < 0) {
+    if (line) out.splice(out.findIndex((l) => /^creatures\s*:/.test(l ?? "")), 0, line);
+    return;
+  }
+  out[at] = line;
+  for (let i = at + 1; i < out.length && /^\s*-\s/.test(out[i] ?? ""); i++) out[i] = null;
 }
 const sorted = (creatures: CreatureSpec[]) => creatures.map((c) => JSON.stringify([c.name, c.count, c.hp, c.ac, c.mod, !!c.hidden, !!c.ally])).sort();
 

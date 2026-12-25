@@ -130,8 +130,8 @@ export function encounterFromTokens(names: string[], name: string, now = Date.no
   };
 }
 
-/** A parsed `encounter` block (already YAML-decoded). `present`: how many of the party are there, if not all. */
-export function parseEncounterBlock(data: unknown): { name?: string; party?: string; creatures: CreatureSpec[]; present?: number } {
+/** A parsed `encounter` block (already YAML-decoded). `present`: how many of the party are there, if not all; `absent`: who isn't. */
+export function parseEncounterBlock(data: unknown): { name?: string; party?: string; creatures: CreatureSpec[]; present?: number; absent?: string[] } {
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const list = Array.isArray(d.creatures) ? d.creatures : d.creatures ? [d.creatures] : [];
   const creatures = mergeCreatures(list.map(parseCreature).filter((c): c is CreatureSpec => c !== null));
@@ -139,7 +139,8 @@ export function parseEncounterBlock(data: unknown): { name?: string; party?: str
   const party = typeof d.party === "string" && d.party.trim() ? d.party.trim() : undefined;
   const here = num(d.present);
   const present = here !== undefined && here >= 1 ? Math.trunc(here) : undefined;
-  return { name, party, creatures, present };
+  const missing = (Array.isArray(d.absent) ? d.absent : typeof d.absent === "string" ? d.absent.split(",") : []).map((n) => String(n ?? "").trim()).filter(Boolean);
+  return { name, party, creatures, present, ...(missing.length ? { absent: missing } : {}) };
 }
 
 /** "Goblin ×12, Hobgoblin Regular ×4, Iron Chaplain" */
@@ -157,6 +158,10 @@ export interface InitiativeTrackerData {
 
 export interface Player {
   name: string;
+  /** Typed in the settings; otherwise it comes from their note. */
+  level?: number;
+  /** The path of their note, if it was chosen. */
+  note?: string;
 }
 
 interface ImportResult {

@@ -79,8 +79,8 @@ await page.evaluate(async (itJson) => {
   };
   window.__pane = pane;
   const app = {
-    vault: { getName: () => "Campaign Master", configDir: ".obsidian", adapter: { read: async (p) => (p.endsWith("initiative-tracker/data.json") ? itJson : Promise.reject(new Error("nope"))) } },
-    metadataCache: { getCache: (p) => ({ headings: headings[p] ?? [] }) },
+    vault: { on: () => ({}), getMarkdownFiles: () => [], getName: () => "Campaign Master", configDir: ".obsidian", adapter: { read: async (p) => (p.endsWith("initiative-tracker/data.json") ? itJson : Promise.reject(new Error("nope"))) } },
+    metadataCache: { on: () => ({}), offref: () => {}, getCache: (p) => ({ headings: headings[p] ?? [] }) },
     workspace: { on: () => ({}), onLayoutReady: (fn) => fn(), getActiveViewOfType: () => null },
     plugins: {
       enabledPlugins: new Set(["obsidian-5e-statblocks"]),
