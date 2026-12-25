@@ -138,3 +138,7 @@ export const getIconIds = () => [];
 export class ItemView {}
 export class FuzzySuggestModal {}
 export class Menu {}
+
+/** Only so that the plugin builds: covered by test/statblocks.mjs. */
+export class TFile {}
+export class MarkdownRenderChild {}

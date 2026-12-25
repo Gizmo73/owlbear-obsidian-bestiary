@@ -64,7 +64,7 @@ class WatcherClass extends Component {
         this.registerEvent(
             this.metadataCache.on("changed", (file) => {
                 if (!this.plugin.settings.autoParse) return;
-                if (!this.metadataCache.getFileCache(file)?.frontmatter?.statblock) {
+                if (!this.isCreature(file)) {
                     if (this.watchPaths.has(file.path)) this.delete(file.path);
                     return;
                 }
@@ -217,6 +217,12 @@ class WatcherClass extends Component {
         });
         this.index = (this.index + 1) % this.workers.length;
     }
+    /** Any other value, such as "no", means it has no statblock. */
+    private isCreature(file: TFile): boolean {
+        const statblock =
+            this.metadataCache.getFileCache(file)?.frontmatter?.statblock;
+        return [true, "true", "inline"].includes(statblock);
+    }
     async getFileInformation(file: TFile): Promise<FileCacheMessage | null> {
         if (this.watchPaths.has(file.path)) {
             const monster = Bestiary.get(this.watchPaths.get(file.path));
@@ -224,9 +230,8 @@ class WatcherClass extends Component {
             if (monster?.mtime == file.stat.mtime) return null;
         }
 
-        const statblock =
-            this.metadataCache.getFileCache(file)?.frontmatter?.statblock;
-        if (![true, "true", "inline"].includes(statblock)) return null;
+        if (!this.isCreature(file)) return null;
+        const { statblock } = this.metadataCache.getFileCache(file).frontmatter;
         const content = await this.vault.cachedRead(file);
 
         return {

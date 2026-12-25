@@ -414,6 +414,40 @@ async function proficiencies() {
   await page.close();
 }
 
+// ------------------------------------------------------------ the button that puts a note in the bestiary
+async function button() {
+  const npc = (own) => `---\ntags:\n  - NPC\n${own}---\n\`\`\`statblock-button\n\`\`\`\n\n\`\`\`statblock\nname: Iarno\ncr: 5\n\`\`\`\n`;
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/NPCs/Iarno.md": npc("statblock: no\n"), "Creatures/NPCs/Halia.md": "Only text.\n" } });
+  const show = async (path, source = "") => {
+    await page.evaluate(([path, source]) => {
+      document.querySelector("#out")?.remove();
+      const el = document.body.createDiv({ attr: { id: "out" } });
+      window.__plugin.processors["statblock-button"](source, el, { sourcePath: path, addChild: (c) => window.__plugin.addChild(c) });
+    }, [path, source]);
+    return page.locator("#out button");
+  };
+  const names = () => page.evaluate(() => window.FantasyStatblocks.getBestiaryNames());
+  check('an NPC with "statblock: no" isn\'t in the bestiary', !(await names()).includes("Iarno"));
+  let b = await show("Creatures/NPCs/Iarno.md");
+  check("...and shows the button", (await b.innerText()) === "Add to bestiary");
+  await b.click();
+  await wait(page, 800);
+  const text = (path) => page.evaluate((p) => window.__app.text.get(p), path);
+  check("pressing it sets the property and nothing else", (await text("Creatures/NPCs/Iarno.md")).includes("statblock: inline") && /- NPC\n/.test(await text("Creatures/NPCs/Iarno.md")) && (await text("Creatures/NPCs/Iarno.md")).endsWith(npc("").split("---\n")[2]), await text("Creatures/NPCs/Iarno.md"));
+  check("...puts it in the bestiary and hides the button", (await names()).includes("Iarno") && (await b.count()) === 0, await names());
+  await page.evaluate((t) => window.__app.save("Creatures/NPCs/Iarno.md", t), npc("statblock: no\n"));
+  await wait(page, 800);
+  check('...and back to "no" takes it out again', !(await names()).includes("Iarno") && (await b.count()) === 1, await names());
+  b = await show("Creatures/NPCs/Halia.md", "Make a statblock\n");
+  check("the button takes its label from the block", (await b.innerText()) === "Make a statblock");
+  await b.click();
+  await wait(page);
+  const notices = await page.evaluate(() => window.__notices.join("|"));
+  check("...adds the property if there is none, and says a statblock is missing", (await text("Creatures/NPCs/Halia.md")) === "---\nstatblock: inline\n---\nOnly text.\n" && /Halia will be in the bestiary once/.test(notices), [await text("Creatures/NPCs/Halia.md"), notices]);
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ environments from the frontmatter
 async function environments() {
   const creature = (name, own = "") => `---\nstatblock: inline\nenvironment:\n  - "[[Places/Forest|Forest]]"\n  - Hills\n---\n# Note\n\`\`\`statblock\nname: ${name}\ntype: beast\n${own}\`\`\`\nAfter.\n`;
@@ -1047,7 +1081,7 @@ async function writing() {
     page.evaluate(([lines, field, line]) => {
       const s = window.__suggest;
       const editor = {
-        lines: [...lines], getValue() { return this.lines.join("\n"); }, getLine(n) { return this.lines[n]; },
+        lines: [...lines], lineCount() { return this.lines.length; }, getValue() { return this.lines.join("\n"); }, getLine(n) { return this.lines[n]; },
         getRange(a, b) { return [...this.lines.slice(0, b.line), this.lines[b.line].slice(0, b.ch)].join("\n"); },
         replaceRange(t, a, b) { this.lines.splice(a.line, b.line - a.line + 1, ...(this.lines[a.line].slice(0, a.ch) + t + this.lines[b.line].slice(b.ch)).split("\n")); },
         setCursor(l, c) { this.cursor = [l, c]; },
@@ -1068,6 +1102,17 @@ async function writing() {
   check("picking actions leaves the cursor on the name", actions.lines.slice(4).join("|") === 'actions:|  - name: |    desc: ""' && actions.cursor.join() === "5,10", actions);
   check("nothing is suggested in the middle of quoted text", (await pick([...top, 'tactics: "Runs.', "act"], "actions")) === null);
 
+  const colon = await pick([...top, "actions:"], "actions");
+  check("typing a field with its colon offers its default too", colon.offered.join() === "actions" && colon.lines.slice(4).join("|") === 'actions:|  - name: |    desc: ""' && colon.cursor.join() === "5,10", colon);
+  check("...unless it has nothing to add, or has a value", (await pick([...top, "type:"], "")).offered.length === 0 && (await pick([...top, "actions:", "  - name: Bite"], "", 4)) === null);
+  const template = ["```statblock", "name: Imp", "type:", "saves:", "#  - strength: 0", "actions:", "#  - name:", "reactions:", "  - name: Parry", "", "```"];
+  const after = await pick([...template.slice(0, 9), "act", "```"], "actions", 9);
+  check("picking a field that's there but empty fills it in there", after.lines.join("|") === '```statblock|name: Imp|type:|saves:|#  - strength: 0|actions:|  - name: |    desc: ""|#  - name:|reactions:|  - name: Parry|```' && after.cursor.join() === "6,10" && !after.offered.includes("reactions"), after);
+  const above = await pick([...template.slice(0, 2), "sav", ...template.slice(2)], "saves", 2);
+  check("...also below the cursor", above.lines.slice(0, 5).join("|") === "```statblock|name: Imp|type:|saves: []|#  - strength: 0" && above.cursor.join() === "3,8", above);
+  const inPlace = await pick(template, "actions", 5);
+  check("...and with the cursor on it", inPlace.offered.join() === "actions" && inPlace.lines.slice(5, 9).join("|") === 'actions:|  - name: |    desc: ""|#  - name:', inPlace);
+
   const saves = await pick([...top, "saves: [dex, c"], "con");
   check("inside saves, the abilities not yet in it are suggested", saves.lines.at(-1) === "saves: [dex, con" && saves.offered.join() === "con,cha" && (await pick([...top, "saves: [dex+1, "], "")).offered.join() === "str,con,int,wis,cha,all+1", saves);
   const skills = await pick([...top, "skillprof: [stealth, p"], "perception x2");
@@ -1087,7 +1132,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

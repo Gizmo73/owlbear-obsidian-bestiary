@@ -40,6 +40,10 @@ const STANDARD_FIELDS = [
 export class StatblockSuggester extends EditorSuggest<string> {
     private _context: SuggestContext = SuggestContext.None;
     private _keys: string[];
+    /** The field's name, if it was typed with its colon. */
+    private _typed: string | null = null;
+    /** Lines with a field that has no value yet, by its name. */
+    private _empty: Map<string, number> = new Map();
     private _choices: string[] = [];
     private _layout: string;
     private _fields: Map<string, string | undefined> = new Map();
@@ -77,6 +81,14 @@ export class StatblockSuggester extends EditorSuggest<string> {
                         ...Object.keys(this.plugin.settings.fieldDefaults)
                     ])
                 ].filter((k) => !this._keys.includes(k));
+                // Enter after "type:" should still be a new line, so only if there's something to add.
+                if (this._typed !== null) {
+                    return suggestions.filter(
+                        (k) =>
+                            k === this._typed &&
+                            this.#default(k).trim() !== `${k}:`
+                    );
+                }
                 break;
             }
             case SuggestContext.None:
@@ -91,6 +103,13 @@ export class StatblockSuggester extends EditorSuggest<string> {
                   p.toLowerCase().contains(ctx.query.toLowerCase())
               );
     }
+    #default(field: string) {
+        return fieldDefault(
+            field,
+            this.plugin.settings.fieldDefaults,
+            this._fields.get(field)
+        );
+    }
     renderSuggestion(text: string, el: HTMLElement) {
         el.createSpan({ text });
     }
@@ -102,15 +121,31 @@ export class StatblockSuggester extends EditorSuggest<string> {
                 editor.getLine(end.line).slice(end.ch).match(/^\] ?/)) || [""];
         const insert =
             this._context === SuggestContext.Property
-                ? fillDefault(
-                      fieldDefault(
-                          value,
-                          this.plugin.settings.fieldDefaults,
-                          this._fields.get(value)
-                      ),
-                      this._creature
-                  )
+                ? fillDefault(this.#default(value), this._creature)
                 : { text: value, line: 0, ch: value.length };
+        const empty = this._empty.get(value);
+        if (this._context === SuggestContext.Property && empty !== undefined) {
+            // Already in the block without a value: fill it in there, and take out what was typed.
+            const from = Math.min(empty, start.line);
+            const to = Math.max(empty, start.line);
+            const lines: string[] = [];
+            for (let i = from; i <= to; i++) {
+                if (i === empty) lines.push(insert.text);
+                else if (i !== start.line) lines.push(editor.getLine(i));
+            }
+            editor.replaceRange(
+                lines.join("\n"),
+                { line: from, ch: 0 },
+                { line: to, ch: editor.getLine(to).length },
+                "statblocks"
+            );
+            editor.setCursor(
+                empty - (start.line < empty ? 1 : 0) + insert.line,
+                insert.ch
+            );
+            this.close();
+            return;
+        }
         editor.replaceRange(
             insert.text,
             start,
@@ -140,7 +175,7 @@ export class StatblockSuggester extends EditorSuggest<string> {
         for (let i = split.length - 1; i >= 0; i--) {
             let line = split[i];
             if (/^\`\`\`$/.test(line)) return null;
-            if (/^\`\`\`statblock/.test(line)) {
+            if (/^\`\`\`statblock\s*$/.test(line)) {
                 inStatblock = true;
                 start = i;
                 break;
@@ -247,6 +282,25 @@ export class StatblockSuggester extends EditorSuggest<string> {
             return matchData;
         }
 
+        // Its value is on the lines below it.
+        const hasValue = (n: number) => {
+            for (let i = n + 1; i < editor.lineCount(); i++) {
+                const next = editor.getLine(i);
+                if (next.trim() && !/^\s*#/.test(next)) return /^[\s-]/.test(next);
+            }
+            return false;
+        };
+        this._typed = /^([\w-]+):\s*$/.exec(line)?.[1] ?? null;
+        if (this._typed && hasValue(cursor.line)) return null;
+
+        this._empty = new Map();
+        for (let i = start + 1; i < editor.lineCount(); i++) {
+            const other = editor.getLine(i);
+            if (/^```\s*$/.test(other)) break;
+            const name = /^([\w-]+):\s*$/.exec(other)?.[1];
+            if (name && i !== cursor.line && !hasValue(i)) this._empty.set(name, i);
+        }
+
         /**
          * get all the keys in the encounter block
          * only do this if not already in layout/creature suggester
@@ -265,7 +319,9 @@ export class StatblockSuggester extends EditorSuggest<string> {
             const obj = parseYaml(
                 escapeLineBreaks(doc.slice(0, end).join("\n"))
             );
-            this._keys = Object.keys(obj);
+            this._keys = Object.keys(obj).filter(
+                (key) => !this._empty.has(key)
+            );
             this._creature = obj;
 
             this._layout =
@@ -284,7 +340,7 @@ export class StatblockSuggester extends EditorSuggest<string> {
                 ch: 0,
                 line: cursor.line
             },
-            query: line
+            query: this._typed ?? line
         };
     }
 }

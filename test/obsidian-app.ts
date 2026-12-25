@@ -136,6 +136,15 @@ export class App {
       list: async (p: string) => ({ files: [...this.disk.keys()].filter((f) => f.startsWith(`${p}/`)), folders: [] }),
     },
   });
+  fileManager: Any = {
+    processFrontMatter: async (f: TFile, fn: Any) => {
+      const text = this.text.get(f.path) ?? "";
+      const info = getFrontMatterInfo(text);
+      const properties: Any = (info.exists && yamlLoad(info.frontmatter)) || {};
+      fn(properties);
+      this.save(f.path, `---\n${stringifyYaml(properties)}---\n${text.slice(info.contentStart)}`);
+    },
+  };
   workspace: Any = Object.assign(new Events(), {
     onLayoutReady: (fn: () => void) => void setTimeout(fn, 0),
     getActiveViewOfType: () => null,

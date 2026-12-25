@@ -45,12 +45,15 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
 
 - **Encounters**: `encounter` blocks use Initiative Tracker's syntax (`- 5: Gargoyle`) and have a *Send
   to Owlbear* button.
-- **Writing statblocks**: type a field's name to add it with default text. Shift+Enter inside quotes is a
+- **Writing statblocks**: type a field's name, with or without its colon, to add it with default text.
+  A field that's there but empty is filled in where it is. Shift+Enter inside quotes is a
   line break. Mistakes are shown in the note, with their line.
 - **Layout editor** (desktop): Settings → Statblocks → the pencil beside a layout. Click an element to
   change, move or style it; nothing changes in your notes until you save.
 - **Bestiary view**: in a Base, choose *Bestiary* as the view's layout. It sorts and filters by what's in the
-  statblocks (needs Obsidian 1.10).
+  statblocks (needs Obsidian 1.10). To pick its notes, filter on `statblock` is `inline`; no tag needed.
+- **Statblock button**: a `statblock-button` code block is a button that sets `statblock: inline` on its note, for
+  NPCs that start without one. Text in the block is its label.
 - **Saves and skills**: list what a creature is proficient in, `saves: [dex, con]` and
   `skillprof: [perception, stealth x2]` (`x2` is expertise). The bonuses follow its CR and stats.
   `dex+1` adds a point, `all+1` adds one to every save, and a number is used as it is: `- dex: 9`.
