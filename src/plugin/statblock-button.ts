@@ -1,6 +1,6 @@
-// A `statblock-button` code block: a button that puts its note in the bestiary. It sets the property
-// `statblock: inline`, and makes the template's plain code block a statblock. Text in the block is the
-// button's label.
+// A `statblock-button` code block: says whether its note is in the bestiary, with a button to change
+// that. On sets the property `statblock: inline` and makes the template's plain code block a statblock;
+// off sets `statblock: no`. Text in the block is the first button's label.
 
 import { type App, MarkdownRenderChild, Notice, TFile, type Plugin } from "obsidian";
 import { markStatblock } from "../shared/linebreaks";
@@ -26,32 +26,44 @@ class StatblockButton extends MarkdownRenderChild {
     );
   }
 
-  /** Nothing once there's nothing left to do. */
   private async draw() {
     const text = await this.app.vault.cachedRead(this.file);
+    const on = isOn(this.app, this.file);
+    const ready = on && markStatblock(text) === null;
     this.containerEl.empty();
-    if (isOn(this.app, this.file) && markStatblock(text) === null) return;
-    const button = this.containerEl.createEl("button", { text: this.label, cls: "mod-cta" });
+    const row = this.containerEl.createDiv({ cls: "obb-actions" });
+    row.createEl("strong", { text: ready ? "Using custom statblock" : on ? "Statblock not started" : "Excluding statblock" });
+    const button = row.createEl("button", { text: ready ? "Exclude" : this.label });
+    button.toggleClass("mod-cta", !ready);
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        await this.app.fileManager.processFrontMatter(this.file, (properties) => {
-          properties.statblock = "inline";
-        });
-        const text = await this.app.vault.process(this.file, (text) => markStatblock(text) ?? text);
-        const hasBlock = /^```[^\S\r\n]*statblock\s?\n/m.test(text);
-        new Notice(hasBlock ? `${this.file.basename} now uses its own statblock.` : `${this.file.basename} will be in the bestiary once it has a statblock code block with a name.`);
+        await (ready ? this.set("no") : this.use());
       } catch (err) {
         button.disabled = false;
         new Notice(`Couldn't change the note: ${(err as Error).message}`, 10000);
       }
     });
   }
+
+  private set(statblock: "inline" | "no") {
+    return this.app.fileManager.processFrontMatter(this.file, (properties) => {
+      properties.statblock = statblock;
+    });
+  }
+
+  private async use() {
+    await this.set("inline");
+    const text = await this.app.vault.process(this.file, (text) => markStatblock(text) ?? text);
+    if (!/^```[^\S\r\n]*statblock\s?\n/m.test(text)) {
+      new Notice(`${this.file.basename} will be in the bestiary once it has a statblock code block with a name.`);
+    }
+  }
 }
 
 export function registerStatblockButton(plugin: Plugin) {
   plugin.registerMarkdownCodeBlockProcessor("statblock-button", (source, el, ctx) => {
     const file = plugin.app.vault.getAbstractFileByPath(ctx.sourcePath);
-    if (file instanceof TFile) ctx.addChild(new StatblockButton(el, plugin.app, file, source.trim() || "Add to bestiary"));
+    if (file instanceof TFile) ctx.addChild(new StatblockButton(el, plugin.app, file, source.trim() || "Use statblock"));
   });
 }

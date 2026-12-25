@@ -428,24 +428,33 @@ async function button() {
     await wait(page, 100);
     return page.locator("#out button");
   };
+  const state = () => page.locator("#out").innerText().then((s) => s.replace(/\s+/g, " ").trim());
   const names = () => page.evaluate(() => window.FantasyStatblocks.getBestiaryNames());
   check('an NPC with "statblock: no" isn\'t in the bestiary', !(await names()).includes("Iarno"));
   let b = await show("Creatures/NPCs/Iarno.md");
-  check("...and shows the button", (await b.innerText()) === "Add to bestiary");
+  check("...and says so, with a button", (await state()) === "Excluding statblock Use statblock", await state());
   await b.click();
   await wait(page, 800);
   const text = (path) => page.evaluate((p) => window.__app.text.get(p), path);
   check("pressing it sets the property and nothing else", (await text("Creatures/NPCs/Iarno.md")).includes("statblock: inline") && /- NPC\n/.test(await text("Creatures/NPCs/Iarno.md")) && (await text("Creatures/NPCs/Iarno.md")).endsWith(npc("").split("---\n")[2]), await text("Creatures/NPCs/Iarno.md"));
-  check("...puts it in the bestiary and hides the button", (await names()).includes("Iarno") && (await b.count()) === 0, await names());
+  check("...puts it in the bestiary and offers to exclude it", (await names()).includes("Iarno") && (await state()) === "Using custom statblock Exclude", [await names(), await state()]);
+  const used = await text("Creatures/NPCs/Iarno.md");
+  await b.click();
+  await wait(page, 800);
+  check("excluding it only changes the property back", (await text("Creatures/NPCs/Iarno.md")).replace(/statblock: '?no'?\n/, "statblock: inline\n") === used && !(await names()).includes("Iarno") && (await state()) === "Excluding statblock Use statblock", [await text("Creatures/NPCs/Iarno.md"), await state()]);
+  await b.click();
+  await wait(page, 800);
+  check("...and it can be used again", (await text("Creatures/NPCs/Iarno.md")) === used && (await names()).includes("Iarno"));
   await page.evaluate((t) => window.__app.save("Creatures/NPCs/Iarno.md", t), npc("statblock: no\n"));
   await wait(page, 800);
-  check('...and back to "no" takes it out again', !(await names()).includes("Iarno") && (await b.count()) === 1, await names());
+  check('...and back to "no" takes it out again', !(await names()).includes("Iarno") && /^Excluding/.test(await state()), await names());
   for (const [name, was] of [["Sildar", "statblock: no\n"], ["Gundren", "statblock: inline\n"]]) {
     b = await show(`Creatures/NPCs/${name}.md`);
+    check("...a plain block isn't in use yet", (await state()) === (/no/.test(was) ? "Excluding statblock Use statblock" : "Statblock not started Use statblock"), await state());
     await b.click();
     await wait(page, 800);
     const now = await text(`Creatures/NPCs/${name}.md`);
-    check(`one press also makes the plain block a statblock (${was.trim()})`, now === plain(was).replace(was, "statblock: inline\n").replace("```\nname", "```statblock\nname") && (await names()).includes(name) && (await b.count()) === 0, [now, await names()]);
+    check(`one press also makes the plain block a statblock (${was.trim()})`, now === plain(was).replace(was, "statblock: inline\n").replace("```\nname", "```statblock\nname") && (await names()).includes(name) && /^Using/.test(await state()), [now, await names()]);
   }
   b = await show("Creatures/NPCs/Halia.md", "Make a statblock\n");
   check("the button takes its label from the block", (await b.innerText()) === "Make a statblock");
