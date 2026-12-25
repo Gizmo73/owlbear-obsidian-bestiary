@@ -2,7 +2,8 @@
 // and a command that sends the block under the cursor (works even while Initiative
 // Tracker still owns the code block).
 
-import { MarkdownView, Notice, parseYaml, type Editor, type MarkdownPostProcessorContext } from "obsidian";
+import { MarkdownRenderChild, MarkdownView, Notice, parseYaml, type Editor, type MarkdownPostProcessorContext } from "obsidian";
+import { crText, parseBudgets, rate } from "../shared/difficulty";
 import { parseEncounterBlock, type StagedEncounter } from "../shared/encounter";
 import type OwlbearBestiaryBridge from "./main";
 
@@ -71,13 +72,101 @@ async function send(plugin: OwlbearBestiaryBridge, encounter: StagedEncounter) {
     new Notice("This encounter has no creatures to send.");
     return false;
   }
-  const updating = plugin.isStaged(encounter.id);
+  const updating = !!plugin.staged(encounter.id);
   await plugin.stageEncounter({ ...encounter, addedAt: Date.now() });
   new Notice(
     `${updating ? "Updated" : "Sent"} “${encounter.name}” ${updating ? "in" : "to"} Owlbear's encounter list` +
       (plugin.connected ? "." : ". It'll be there when Owlbear connects."),
   );
   return true;
+}
+
+/** How hard it is for its party, or what's missing to say so. */
+function drawDifficulty(plugin: OwlbearBestiaryBridge, el: HTMLElement, encounter: StagedEncounter) {
+  const { settings } = plugin;
+  el.empty();
+  const budgets = parseBudgets(settings.budgets);
+  if (!budgets) return; // not in use
+  const line = el.createDiv({ cls: "obb-difficulty" });
+  const note = (text: string) => el.createDiv({ cls: "obb-encounter-note", text });
+  if (typeof budgets === "string") {
+    line.remove();
+    note(`Encounter budgets in the settings: ${budgets}`);
+    return;
+  }
+
+  const wanted = encounter.party ?? settings.encounterParty;
+  const party = settings.parties.find((p) => p.name === wanted) ?? (encounter.party || settings.parties.length > 1 ? undefined : settings.parties[0]);
+  const who = el.createDiv({ cls: "obb-actions obb-encounter-note" });
+  if (encounter.party) {
+    if (!party) who.createSpan({ text: `There's no party called “${encounter.party}”, so no difficulty.` });
+  } else if (settings.parties.length > 1) {
+    const select = who.createEl("select", { cls: "dropdown" });
+    if (!party) select.createEl("option", { text: "Choose a party…" }).value = "";
+    for (const { name } of settings.parties) {
+      const option = select.createEl("option", { text: name });
+      option.value = name;
+      option.selected = name === party?.name;
+    }
+    select.addEventListener("change", () => {
+      settings.encounterParty = select.value;
+      void plugin.saveForEncounters();
+    });
+  }
+  if (!party) return;
+  who.createSpan({ text: `${party.members.length} players, level` });
+  const level = who.createEl("input", { cls: "obb-level" });
+  level.type = "number";
+  level.min = "1";
+  level.max = "20";
+  level.value = String(party.level ?? "");
+  level.setAttribute("aria-label", `Level of ${party.name}`);
+  level.addEventListener("change", () => {
+    const n = Math.trunc(Number(level.value));
+    party.level = n >= 1 && n <= 20 ? n : undefined;
+    void plugin.saveForEncounters();
+  });
+  if (!party.level) {
+    who.createSpan({ text: "Fill in their level to see the difficulty." });
+    return;
+  }
+
+  if (!window.FantasyStatblocks?.isResolved()) {
+    note("Reading the bestiary…");
+    return;
+  }
+
+  const rating = rate(encounter.creatures, { players: party.members.length, level: party.level }, budgets, (name) => plugin.creature(name));
+  if (!rating) {
+    note(party.members.length ? `The encounter budgets have no row for level ${party.level}.` : `${party.name} has no members.`);
+    return;
+  }
+  if (rating.unknown.length) note(`Not counted, as they have no CR in the bestiary: ${rating.unknown.join(", ")}`);
+  if (!rating.spent && rating.unknown.length) return;
+  line.createSpan({ cls: `obb-rating is-${rating.difficulty.toLowerCase()}`, text: rating.difficulty });
+  line.createSpan({ text: `CR ${crText(rating.spent)}${rating.budget ? ` of ${crText(rating.budget.hard)}` : ", solo"}` });
+  if (rating.hint) line.createSpan({ cls: "obb-encounter-note", text: rating.hint });
+  for (const warning of rating.warnings) el.createDiv({ cls: "obb-encounter-warning", text: warning });
+}
+
+/** What Owlbear has isn't what the block says any more. */
+const changedSince = (sent: StagedEncounter, now: StagedEncounter) =>
+  JSON.stringify([sent.party ?? "", sent.creatures]) !== JSON.stringify([now.party ?? "", now.creatures]);
+
+class EncounterBlock extends MarkdownRenderChild {
+  constructor(
+    el: HTMLElement,
+    private plugin: OwlbearBestiaryBridge,
+    private redraw: () => void,
+  ) {
+    super(el);
+  }
+  onload() {
+    this.plugin.encounterRedraws.add(this.redraw);
+  }
+  onunload() {
+    this.plugin.encounterRedraws.delete(this.redraw);
+  }
 }
 
 function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
@@ -91,29 +180,45 @@ function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, 
 
   if (!parsedOk) box.createDiv({ cls: "obb-encounter-note", text: "This encounter block isn't valid YAML." });
   const list = box.createEl("ul", { cls: "obb-creatures" });
-  for (const c of encounter.creatures) {
-    const li = list.createEl("li");
-    if (c.count > 1) li.createSpan({ cls: "obb-count", text: `${c.count} ×` });
-    const known = plugin.bestiaryName(c.name);
-    if (known) {
-      const a = li.createEl("a", { text: c.name, href: "#", title: "Show in the Creature pane" });
-      a.addEventListener("click", (e) => {
-        e.preventDefault();
-        void plugin.showCreature(known);
-      });
-    } else {
-      li.createSpan({ cls: "obb-unknown", text: c.name, title: "Not in your bestiary: it will be placed as an unlinked token" });
+  const drawList = () => {
+    list.empty();
+    for (const c of encounter.creatures) {
+      const li = list.createEl("li");
+      if (c.count > 1) li.createSpan({ cls: "obb-count", text: `${c.count} ×` });
+      const known = plugin.bestiaryName(c.name);
+      if (known) {
+        const a = li.createEl("a", { text: c.name, href: "#", title: "Show in the Creature pane" });
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          void plugin.showCreature(known);
+        });
+      } else {
+        li.createSpan({ cls: "obb-unknown", text: c.name, title: "Not in your bestiary: it will be placed as an unlinked token" });
+      }
+      const extras = [c.hp !== undefined ? `HP ${c.hp}` : "", c.ac !== undefined ? `AC ${c.ac}` : "", c.ally ? "ally" : ""].filter(Boolean);
+      if (extras.length) li.createSpan({ cls: "obb-encounter-note", text: ` (${extras.join(", ")})` });
     }
-    const extras = [c.hp !== undefined ? `HP ${c.hp}` : "", c.ac !== undefined ? `AC ${c.ac}` : "", c.ally ? "ally" : ""].filter(Boolean);
-    if (extras.length) li.createSpan({ cls: "obb-encounter-note", text: ` (${extras.join(", ")})` });
-  }
+  };
+  drawList();
   if (!encounter.creatures.length) box.createDiv({ cls: "obb-encounter-note", text: "No creatures yet." });
+
+  const difficulty = box.createDiv();
+  if (encounter.creatures.length) {
+    drawDifficulty(plugin, difficulty, encounter);
+    const redraw = () => {
+      drawList();
+      drawDifficulty(plugin, difficulty, encounter);
+    };
+    ctx.addChild(new EncounterBlock(el, plugin, redraw));
+  }
 
   const actions = box.createDiv({ cls: "obb-actions" });
   const draw = () => {
     actions.empty();
-    if (plugin.isStaged(encounter.id)) {
-      actions.createSpan({ cls: "obb-sent", text: "✓ In Owlbear's list" });
+    const sent = plugin.staged(encounter.id);
+    if (sent) {
+      if (changedSince(sent, encounter)) actions.createSpan({ cls: "obb-encounter-warning", text: "Changed since it was sent" });
+      else actions.createSpan({ cls: "obb-sent", text: "✓ In Owlbear's list" });
       actions.createEl("button", { text: "Update" }).addEventListener("click", async () => {
         await send(plugin, encounter);
         draw();

@@ -3,6 +3,7 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import StatblockSettingTab from "#statblocks/settings";
 import type OwlbearBestiaryBridge from "./main";
+import { BUDGET_HELP, parseBudgets } from "../shared/difficulty";
 import { DEFAULT_PORT } from "../shared/protocol";
 
 const LAYOUT_CALLBACK = "try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}";
@@ -80,6 +81,42 @@ export class BridgeSettingTab extends PluginSettingTab {
             ? "Initiative Tracker is still enabled, so it draws `encounter` blocks. Disable it and restart Obsidian to get Send to Owlbear buttons. Meanwhile use the command “Send encounter under cursor to Owlbear”."
             : "Restart Obsidian to show `encounter` blocks with a Send to Owlbear button.",
       );
+    const budgets = new Setting(containerEl).setName("Encounter budgets");
+    const describe = () => {
+      const parsed = parseBudgets(s.budgets);
+      budgets.setDesc(
+        typeof parsed === "string"
+          ? parsed
+          : parsed
+            ? `In use: ${parsed.levels.size} levels. Encounter blocks show their difficulty for a party.`
+            : "Fill these in from your book to show the difficulty of encounter blocks: a line for each level, then for minions and solo creatures.",
+      );
+    };
+    describe();
+    budgets.addTextArea((t) => {
+      t.inputEl.rows = 8;
+      t.inputEl.style.width = "100%";
+      t.setPlaceholder(BUDGET_HELP)
+        .setValue(s.budgets)
+        .onChange(async (v) => {
+          s.budgets = v;
+          describe();
+          await this.plugin.saveForEncounters();
+        });
+    });
+    for (const party of s.parties) {
+      new Setting(containerEl)
+        .setName(`Level of ${party.name}`)
+        .setDesc(party.members.join(", "))
+        .addText((t) => {
+          t.inputEl.type = "number";
+          t.setValue(String(party.level ?? "")).onChange(async (v) => {
+            const level = Math.trunc(Number(v));
+            party.level = level >= 1 && level <= 20 ? level : undefined;
+            await this.plugin.saveForEncounters();
+          });
+        });
+    }
     new Setting(containerEl)
       .setName("Import from Initiative Tracker")
       .setDesc(

@@ -90,7 +90,7 @@ await page.evaluate(async (itJson) => {
   window.FantasyStatblocks = {
     isResolved: () => true,
     getBestiaryNames: () => ["Gargoyle", "Swarm of Bats", "Goblin"],
-    getCreatureFromBestiary: (n) => ({ name: n, hp: 52, ac: 15, stats: [15, 11, 16, 6, 11, 7], cr: 2 }),
+    getCreatureFromBestiary: (n) => (n === "Mystery Beast" ? null : { name: n, hp: 52, ac: 15, stats: [15, 11, 16, 6, 11, 7], cr: 2 }),
     getBestiary: () => new Map([["Gargoyle", { name: "Gargoyle" }], ["Goblin", { name: "Goblin" }]]),
   };
   const Plugin = window.PluginModule.default;
@@ -116,7 +116,7 @@ const fileText = ["# Castle Never", "", "", "", "", "", "", "", "", "", "## 2. K
 await page.evaluate((text) => {
   const render = (lineStart, source) => {
     const el = document.body.createDiv({ cls: `block-${lineStart}` });
-    window.__plugin.processors.encounter(source, el, { sourcePath: "Castle Never.md", getSectionInfo: () => ({ text, lineStart, lineEnd: lineStart + 4 }) });
+    window.__plugin.processors.encounter(source, el, { sourcePath: "Castle Never.md", getSectionInfo: () => ({ text, lineStart, lineEnd: lineStart + 4 }), addChild: (c) => c.onload() });
   };
   render(12, "creatures:\n  - 5:Gargoyle\n  - 3: Swarm of Bats\n  - 2: Mystery Beast, 30\n");
   render(19, "creatures:\n  - Goblin\n");
@@ -140,6 +140,37 @@ const sent = s.encounters.find((e) => e.name === "Castle Never › 2. Kitchen");
 check("Send to Owlbear stores the encounter in the vault", sent && sent.creatures.length === 3 && sent.creatures[2].hp === 30 && sent.from === "Castle Never");
 check("...tells Owlbear the list changed", await page.evaluate(() => window.__pushes.some((p) => p.push === "encountersChanged")));
 check("...and the block now offers Update / Remove", /In Owlbear's list/.test(await page.locator(".block-12").innerText()));
+check("...as it is now", !/Changed since/.test(await page.locator(".block-12").innerText()));
+await page.evaluate((text) => {
+  const el = document.body.createDiv({ cls: "block-edited" });
+  window.__plugin.processors.encounter("creatures:\n  - 6:Gargoyle\n", el, { sourcePath: "Castle Never.md", getSectionInfo: () => ({ text, lineStart: 12, lineEnd: 16 }), addChild: (c) => c.onload() });
+}, fileText);
+check("a block edited after sending says so", /Changed since it was sent/.test(await page.locator(".block-edited").innerText()));
+
+// ------------------------------------------------------------ difficulty
+const words = async (block) => (await page.locator(block).innerText()).replace(/\s+/g, " ");
+check("without budgets there's no difficulty", (await page.locator(".obb-rating, .obb-level").count()) === 0);
+const names = await page.evaluate(async () => {
+  const { settings } = window.__plugin;
+  settings.budgets = "5 1 2 3 4\nminions 0 5";
+  settings.parties[0].members = ["A", "B", "C", "D"];
+  await window.__plugin.saveForEncounters();
+  return settings.parties.map((p) => p.name);
+});
+check("with several parties you choose one", (await page.locator(".block-12 select option").count()) === names.length + 1 && (await page.locator(".block-12 .obb-level").count()) === 0);
+await page.locator(".block-12 select").selectOption(names[0]);
+await page.waitForTimeout(50);
+check("...once, for every block", (await page.locator(".block-19 select").inputValue()) === names[0] && /4 players, level\s*Fill in their level/.test(await words(".block-19")), await words(".block-19"));
+await page.locator(".block-12 .obb-level").fill("5");
+await page.locator(".block-12 .obb-level").blur();
+await page.waitForTimeout(50);
+check("...then its level gives the difficulty, everywhere", /Extreme\s*CR 16 of 12\s*4 over Hard/.test(await words(".block-12")) && /Trivial\s*CR 2 of 12\s*10 left to Hard/.test(await words(".block-19")), [await words(".block-12"), await words(".block-19")].join(" | "));
+await page.evaluate(async () => { window.FantasyStatblocks.isResolved = () => false; await window.__plugin.saveForEncounters(); });
+check("...but not before the bestiary has been read", /Reading the bestiary/.test(await words(".block-12")) && (await page.locator(".obb-rating").count()) === 0, await words(".block-12"));
+await page.evaluate(async () => { window.FantasyStatblocks.isResolved = () => true; await window.__plugin.saveForEncounters(); });
+check("creatures without a CR are named", /Not counted[^:]*: Mystery Beast/.test(await words(".block-12")), await words(".block-12"));
+await page.evaluate((name) => window.__plugin.saveParty(name, ["A", "B"]), names[0]);
+check("...and follows the party when Owlbear changes it, keeping its level", /CR 2 of 6/.test(await words(".block-19")) && (await page.evaluate(() => window.__plugin.settings.parties[0].level)) === 5, await words(".block-19"));
 await page.locator(".block-12 button", { hasText: "Remove" }).click();
 await page.waitForTimeout(50);
 check("Remove takes it off the list", !(await page.evaluate(() => window.__plugin.settings.encounters.some((e) => e.name === "Castle Never › 2. Kitchen"))));

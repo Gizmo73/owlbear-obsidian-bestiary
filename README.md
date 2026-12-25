@@ -44,7 +44,8 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
 ## In Obsidian
 
 - **Encounters**: `encounter` blocks use Initiative Tracker's syntax (`- 5: Gargoyle`) and have a *Send
-  to Owlbear* button.
+  to Owlbear* button. Fill in *Encounter budgets* in the settings, from a book that adds up CRs, to show how hard
+  each one is for a party.
 - **Writing statblocks**: type a field's name, with or without its colon, to add it with default text.
   A field that's there but empty is filled in where it is. Shift+Enter inside quotes is a
   line break. Mistakes are shown in the note, with their line.

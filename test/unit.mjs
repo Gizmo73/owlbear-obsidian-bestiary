@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts"; export * from "../src/shared/proficiency.ts";
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts"; export * from "../src/shared/difficulty.ts"; export * from "../src/shared/proficiency.ts";
 export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts"; export * as P from "../src/shared/layout-scripts.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
@@ -489,6 +489,23 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
   eq("a template's plain block becomes a statblock", S.markStatblock(`Text\n\`\`\`js\nname: x\ncr: 1\n\`\`\`\n\`\`\`\nname: only\n\`\`\`\n\`\`\`\n${fields}\`\`\`\nAfter`), `Text\n\`\`\`js\nname: x\ncr: 1\n\`\`\`\n\`\`\`\nname: only\n\`\`\`\n\`\`\`statblock\n${fields}\`\`\`\nAfter`);
   eq("...with Windows line ends", S.markStatblock("```\r\nname: A\r\nac: 1\r\n```\r\n"), "```statblock\r\nname: A\r\nac: 1\r\n```\r\n");
   eq("...but not if there's a statblock, no creature, or no end", [`\`\`\`\n${fields}\`\`\`\n\`\`\`statblock\nname: B\n\`\`\``, "```\nls\n```", `\`\`\`\n${fields}`, `\`\`\`\`\n\`\`\`\n${fields}\`\`\`\n\`\`\`\``].map(S.markStatblock), [null, null, null, null]);
+}
+
+{
+  // Made-up budgets: for 4 at level 3 that's easy 4, standard 8, hard 12, cap 6.
+  const text = "# mine\n3 1 2 3 6\nminions 4 10 # big ones\nminions 0 5\nsolo 5 1 2 3\nsolo 7 0 1 2\n";
+  const budgets = S.parseBudgets(text);
+  eq("encounter budgets are read, in order", [budgets.levels.get(3), budgets.minions.map((m) => m.count), budgets.solo.length], [{ easy: 1, standard: 2, hard: 3, cap: 6 }, [5, 10], 2]);
+  eq("...and a wrong line is named; none is null", [S.parseBudgets("3 1 2 3 6\n4 1 2 x 6"), S.parseBudgets("3 1 2 3"), S.parseBudgets("# no\n\n"), S.parseBudgets(S.BUDGET_HELP)], ['Line 2 isn\'t right: "4 1 2 x 6"', 'Line 1 isn\'t right: "3 1 2 3"', null, null]);
+  const beasts = { Ogre: { cr: 2 }, Rat: { cr: "1/2", cr_role: "Minion" }, Giant: { cr: 5, cr_role: "Brute Minion" }, Dragon: { cr: 6, cr_role: "Solo" }, Wyrm: { cr: 9 }, Odd: { cr: "" }, Drake: { cr: 3, cr_role: "Solo" } };
+  const rate = (list, players = 4, level = 3) => { const x = S.rate(S.parseEncounterBlock({ creatures: list }).creatures, { players, level }, budgets, (n) => beasts[n] ?? null); return x && [x.difficulty, x.spent, x.hint, x.warnings.length, x.unknown.join()]; };
+  eq("CRs add up to a difficulty", ["1", "2", "3", "4", "5", "6", "7"].map((n) => rate([`${n}: Ogre`]).slice(0, 2).join(" ")), ["Trivial 2", "Easy 4", "Standard 6", "Standard 8", "Hard 10", "Hard 12", "Extreme 14"]);
+  eq("...with what's left, or over", [rate(["4: Ogre"])[2], rate(["5: Ogre"])[2], rate(["6: Ogre"])[2], rate(["7: Ogre"])[2]], ["4 left to Hard", "2 CR left", "", "2 over Hard"]);
+  eq("several minions count as one, by their CR", [rate(["10: Rat"])[1], rate(["10: Giant"])[1], rate(["3: Rat"])[1]], [1, 5, 0.3]);
+  eq("allies don't count; unknown ones are named", rate(["4: Ogre", "2: Ogre, ally", "Odd", "Nobody"]), ["Standard", 8, "4 left to Hard", 0, "Odd,Nobody"]);
+  eq("a solo alone goes by the cap", [rate(["Dragon"]), rate(["Drake"]), rate(["Drake"], 6), rate(["Dragon"], 9)], [["Hard", 6, "", 0, ""], ["Easy", 3, "Hard is a solo of CR 5 to 6", 0, ""], ["Trivial", 3, "Hard is a solo of CR 6 to 6", 0, ""], ["Hard", 6, "", 0, ""]]);
+  eq("warnings: over the cap and alone, a solo with others, too many", [rate(["Wyrm"])[3], rate(["Dragon", "Ogre"])[3], rate(["13: Ogre"])[3]], [2, 1, 1]);
+  eq("no row for the level, or no players", [rate(["Ogre"], 4, 9), rate(["Ogre"], 0)], [null, null]);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

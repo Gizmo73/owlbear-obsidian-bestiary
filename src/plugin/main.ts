@@ -71,7 +71,12 @@ interface Settings {
   port: number;
   showOnSelect: boolean;
   players: Player[];
-  parties: { name: string; members: string[] }[];
+  /** `level` is the average of its members, for the difficulty of encounters. */
+  parties: { name: string; members: string[]; level?: number }[];
+  /** For encounter blocks that don't name a party. */
+  encounterParty: string;
+  /** The encounter budgets, as text (src/shared/difficulty.ts). */
+  budgets: string;
   /** Each PC's token image in the GM's Owlbear library, for "Insert party". */
   tokenArt: Record<string, TokenArt>;
   /** Each creature's token image, for "Insert encounter" and "Add to Owlbear". */
@@ -95,6 +100,8 @@ const freshSettings = (): Settings => ({
   showOnSelect: true,
   players: [],
   parties: [],
+  encounterParty: "",
+  budgets: "",
   tokenArt: {},
   creatureArt: {},
   encounters: [],
@@ -118,6 +125,8 @@ export default class OwlbearBestiaryBridge extends Plugin {
   private byKey = new Map<string, string>();
   /** Whether this plugin draws `encounter` blocks (only when Initiative Tracker is off). */
   encounterBlocks = false;
+  /** Draws the encounter blocks on screen again: a party, the budgets or a creature changed. */
+  readonly encounterRedraws = new Set<() => void>();
   /** The statblock half; null while Fantasy Statblocks is still enabled and doing that job. */
   statblocks: Statblocks | null = null;
   private settingTab!: BridgeSettingTab;
@@ -399,6 +408,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
       }
     }
     const version = indexVersion(entries);
+    for (const redraw of this.encounterRedraws) redraw(); // (the version leaves out CR and role)
     if (version === this.version) return;
     this.index = entries;
     this.version = version;
@@ -411,6 +421,15 @@ export default class OwlbearBestiaryBridge extends Plugin {
   /** Exact bestiary name for a loosely written one ("kuo toa" -> "Kuo-Toa"). */
   bestiaryName(name: string): string | null {
     return this.byKey.get(matchKey(name)) ?? null;
+  }
+
+  /** A creature with everything it inherits; null if there's none, or the bestiary is still being read. */
+  creature(name: string): Record<string, unknown> | null {
+    try {
+      return window.FantasyStatblocks?.getCreatureFromBestiary(this.bestiaryName(name) ?? name) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** Show a creature in the Creature pane, opening the pane if there isn't one. `reveal`: also bring it to the front. */
@@ -469,7 +488,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     for (const member of list) {
       if (!this.settings.players.some((p) => p.name === member)) this.settings.players.push({ name: member });
     }
-    await this.saveSettings();
+    await this.saveForEncounters();
     this.push({ push: "partiesChanged" });
     return this.parties();
   }
@@ -506,11 +525,17 @@ export default class OwlbearBestiaryBridge extends Plugin {
     };
   }
 
-  isStaged(id: string): boolean {
-    return this.settings.encounters.some((e) => e.id === id);
+  staged(id: string): StagedEncounter | undefined {
+    return this.settings.encounters.find((e) => e.id === id);
   }
 
   /** Add or update an encounter in Owlbear's list. */
+  /** Save settings the encounter blocks show. */
+  async saveForEncounters() {
+    await this.saveSettings();
+    for (const redraw of this.encounterRedraws) redraw();
+  }
+
   async stageEncounter(encounter: StagedEncounter) {
     this.settings.encounters = [...this.settings.encounters.filter((e) => e.id !== encounter.id), encounter];
     await this.saveSettings();

@@ -41,3 +41,31 @@
   color: var(--text-success);
   font-size: var(--font-ui-small);
 }
+.obb-difficulty {
+  display: flex;
+  gap: var(--size-4-2);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.obb-rating {
+  font-weight: var(--font-semibold);
+}
+.obb-rating.is-standard {
+  color: var(--text-success);
+}
+.obb-rating.is-hard,
+.obb-encounter-warning {
+  color: var(--text-warning);
+}
+.obb-rating.is-extreme {
+  color: var(--text-error);
+}
+.obb-encounter-warning {
+  font-size: var(--font-ui-small);
+}
+.obb-encounter input.obb-level {
+  width: 4em;
+}
+.obb-encounter .obb-actions {
+  margin-top: var(--size-4-1);
+}

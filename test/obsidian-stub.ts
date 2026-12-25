@@ -141,4 +141,6 @@ export class Menu {}
 
 /** Only so that the plugin builds: covered by test/statblocks.mjs. */
 export class TFile {}
-export class MarkdownRenderChild {}
+export class MarkdownRenderChild {
+  constructor(public containerEl: HTMLElement) {}
+}

@@ -1,0 +1,111 @@
+// How hard an encounter is, by adding up challenge ratings: each character brings a budget for its level,
+// no creature should be above a cap, several minions count as one creature, and a solo creature on its own
+// goes by how far it is below the cap. The numbers come from the user's own book, kept in the settings.
+
+import type { CreatureSpec } from "./encounter";
+import { crNumber, isBlank } from "./creature";
+
+export const DIFFICULTIES = ["Trivial", "Easy", "Standard", "Hard", "Extreme"] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+
+export interface Budgets {
+  /** Per character, by average level. */
+  levels: Map<number, { easy: number; standard: number; hard: number; cap: number }>;
+  /** From this CR on, how many minions count as one creature; lowest CR first. */
+  minions: { cr: number; count: number }[];
+  /** For up to this many characters, how far below the cap a solo creature still is this hard. */
+  solo: { players: number; hard: number; standard: number; easy: number }[];
+}
+
+export const BUDGET_HELP = `# level  easy  standard  hard  CR cap
+# minions  from CR  how many count as one
+# solo  up to players  hard  standard  easy (how far below the cap)`;
+
+/** One line for each row, as in BUDGET_HELP. Says which line is wrong; null if there are no rows. */
+export function parseBudgets(text: string): Budgets | string | null {
+  const budgets: Budgets = { levels: new Map(), minions: [], solo: [] };
+  for (const [i, line] of text.split("\n").entries()) {
+    const words = line.replace(/#.*/, "").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    const kind = /^[a-z]+$/i.test(words[0]) ? words.shift()!.toLowerCase() : "level";
+    const numbers = words.map((w) => (/^\d+(\.\d+)?(\/\d+)?$/.test(w) ? crNumber(w) : NaN));
+    const size = { level: 5, minions: 2, solo: 4 }[kind];
+    if (numbers.length !== size || numbers.some(Number.isNaN)) return `Line ${i + 1} isn't right: "${line.trim()}"`;
+    const [a, b, c, d, e] = numbers;
+    if (kind === "minions") budgets.minions.push({ cr: a, count: Math.max(1, b) });
+    else if (kind === "solo") budgets.solo.push({ players: a, hard: b, standard: c, easy: d });
+    else budgets.levels.set(a, { easy: b, standard: c, hard: d, cap: e });
+  }
+  budgets.minions.sort((a, b) => a.cr - b.cr);
+  budgets.solo.sort((a, b) => a.players - b.players);
+  return budgets.levels.size ? budgets : null;
+}
+
+export interface Rating {
+  difficulty: Difficulty;
+  /** What the creatures add up to. */
+  spent: number;
+  /** For the whole party; null for a solo creature, which has no budget. */
+  budget: { easy: number; standard: number; hard: number } | null;
+  /** "9 left to Hard" */
+  hint: string;
+  warnings: string[];
+  /** Left out: not in the bestiary, or no CR. */
+  unknown: string[];
+}
+
+/** 17.5, 0.13 */
+export const crText = (n: number) => String(Math.round(n * 100) / 100);
+const hasRole = (creature: Record<string, unknown>, role: string) => new RegExp(`\\b${role}s?\\b`, "i").test(String(creature.cr_role ?? ""));
+
+/** `find` gives a creature from the bestiary. null if the budgets have no row for this level. */
+export function rate(
+  creatures: CreatureSpec[],
+  party: { players: number; level: number },
+  budgets: Budgets,
+  find: (name: string) => Record<string, unknown> | null,
+): Rating | null {
+  const row = budgets.levels.get(party.level);
+  if (!row || !party.players) return null;
+  const unknown: string[] = [];
+  const foes: { name: string; count: number; cr: number; minion: boolean; solo: boolean }[] = [];
+  for (const { name, count, ally } of creatures) {
+    if (ally) continue;
+    const creature = find(name);
+    if (!creature || isBlank(creature.cr) || !/^\s*\d/.test(String(creature.cr))) unknown.push(name);
+    else foes.push({ name, count, cr: crNumber(creature.cr), minion: hasRole(creature, "minion"), solo: hasRole(creature, "solo") });
+  }
+
+  const warnings = foes.filter((f) => f.cr > row.cap).map((f) => `${f.name} is CR ${crText(f.cr)}, above the cap of ${crText(row.cap)} for level ${party.level}`);
+  const total = foes.reduce((sum, f) => {
+    const asOne = f.minion ? (budgets.minions.filter((m) => m.cr <= f.cr).at(-1)?.count ?? 1) : 1;
+    return sum + (f.cr * f.count) / asOne;
+  }, 0);
+  const spent = Math.round(total * 1e6) / 1e6; // ten tenths are one
+
+  const [only] = foes;
+  const alone = foes.length === 1 && only.count === 1 && !unknown.length;
+  const solo = budgets.solo.find((s) => party.players <= s.players) ?? budgets.solo.at(-1);
+  if (alone && only.solo && solo) {
+    const below = row.cap - only.cr;
+    const difficulty = below < 0 ? "Extreme" : below <= solo.hard ? "Hard" : below <= solo.standard ? "Standard" : below <= solo.easy ? "Easy" : "Trivial";
+    const hint = below > solo.hard ? `Hard is a solo of CR ${crText(row.cap - solo.hard)} to ${crText(row.cap)}` : "";
+    return { difficulty, spent, budget: null, hint, warnings, unknown };
+  }
+
+  const budget = { easy: row.easy * party.players, standard: row.standard * party.players, hard: row.hard * party.players };
+  // Between two budgets it's whichever is nearer.
+  const difficulty: Difficulty =
+    spent < budget.easy ? "Trivial"
+    : spent > budget.hard ? "Extreme"
+    : spent >= (budget.standard + budget.hard) / 2 ? "Hard"
+    : spent >= (budget.easy + budget.standard) / 2 ? "Standard"
+    : "Easy";
+  const left = budget.hard - spent;
+  const hint = left > 0 ? `${crText(left)} ${difficulty === "Hard" ? "CR left" : "left to Hard"}` : left < 0 ? `${crText(-left)} over Hard` : "";
+  if (alone && party.players > 1) warnings.push(`One creature against ${party.players}, and it isn't a Solo: likely easier than it looks`);
+  const standing = foes.filter((f) => !f.minion).reduce((n, f) => n + f.count, 0);
+  if (standing > 3 * party.players) warnings.push(`${standing} creatures, not counting minions: more than three for each player`);
+  if (foes.length > 1 && foes.some((f) => f.solo)) warnings.push(`${foes.find((f) => f.solo)!.name} is a Solo, meant to be fought on its own`);
+  return { difficulty, spent, budget, hint, warnings, unknown };
+}
