@@ -16,7 +16,7 @@ await build({
   stdin: {
     contents: `export * from "../src/shared/names.ts"; export * from "../src/shared/hp.ts";
 export * from "../src/shared/search.ts"; export * from "../src/shared/bestiary.ts"; export * from "../src/shared/turns.ts";
-export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts"; export * from "../src/shared/difficulty.ts"; export * from "../src/shared/proficiency.ts";
+export * from "../src/shared/party.ts"; export * from "../src/shared/encounter.ts"; export * from "../src/shared/tokensize.ts"; export * from "../src/shared/theatre.ts"; export * from "../src/shared/layouts.ts"; export * from "../src/shared/linebreaks.ts"; export * from "../src/shared/environment.ts"; export * from "../src/shared/difficulty.ts"; export * from "../src/shared/encounter-text.ts"; export * from "../src/shared/npc.ts"; export * from "../src/shared/suggest.ts"; export * from "../src/shared/proficiency.ts";
 export * from "../src/shared/creature.ts"; export * from "../src/shared/bestiary-view.ts"; export * as T from "../src/shared/layout-tree.ts"; export * as Y from "../src/shared/layout-style.ts"; export * from "../src/shared/fields.ts"; export * from "../src/shared/problems.ts"; export * as P from "../src/shared/layout-scripts.ts";`,
     resolveDir: join(root, "test"),
     loader: "ts",
@@ -492,6 +492,51 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
 }
 
 {
+  // The encounter builder: only the lines that have to change do.
+  {
+    const parse = (t) => require("js-yaml").load(t);
+    const source = 'name: Kitchen\n# mine\ncreatures:\n  - 2: Goblin, 10, 15 # tough\n  # a note\n  - "Wolf, hidden"\n  - 5:Bat\nparty: LiS';
+    const change = (edit, present, from = source) => { const picks = S.readPicks(from, parse); return S.writeEncounter(from, edit(picks) ?? picks, present, parse); };
+    eq("an encounter that isn't changed stays as it is", change((p) => p), source);
+    eq("counts change, and nothing else on the line", change((p) => { p.forEach((x) => x.count++); }), source.replace("- 2: Goblin", "- 3: Goblin").replace('"Wolf', '"2: Wolf').replace("5:Bat", "6: Bat"));
+    eq("creatures are added at the end and removed", change((p) => [p[0], p[2], { name: "Mordanyss, the Worldburner", count: 1 }, { name: "Ogre", count: 3 }], 5), 'name: Kitchen\n# mine\npresent: 5\ncreatures:\n  - 2: Goblin, 10, 15 # tough\n  # a note\n  - 5:Bat\n  - 1: ["Mordanyss, the Worldburner"]\n  - 3: Ogre\nparty: LiS');
+    eq("...also to an empty one", ["", "creatures:", "creatures: []\nname: X"].map((t) => change(() => [{ name: "Ogre", count: 1 }], undefined, t)), ["creatures:\n  - 1: Ogre", "creatures:\n  - 1: Ogre", "creatures:\n  - 1: Ogre\nname: X"]);
+    eq("everyone's there again", change((p) => p, undefined, `present: 5\n${source}`), source);
+    const fails = (f) => { try { f(); return "no"; } catch (e) { return e.message.slice(0, 18); } };
+    eq("what it can't change safely is left alone", ["creatures: [Goblin]", "creatures:\n  - creature: Goblin\n    hp: 3"].map((t) => fails(() => change((p) => p, undefined, t))), ["This block's creat", "This block's creat"]);
+    const block = (p, body) => [`${p}\`\`\`encounter`, ...body.split("\n").map((l) => p + l), `${p}\`\`\``].join("\n");
+    const quoted = `# A\n> [!note] Hi\n${block("> ", "creatures:\n  - Bat")}\n\n${block("", "creatures:\n  - Bat")}\n`;
+    eq("a block in a callout keeps its quotes", S.replaceBlock(quoted, "creatures:\n  - Bat", { from: 1, to: 5 }, "creatures:\n  - 2: Bat", "creatures:\n  - Rat"), quoted.replace("> ```encounter\n> creatures:\n>   - Bat\n> ```", "> ```encounter\n> creatures:\n>   - 2: Bat\n> ```\n>\n> ```encounter\n> creatures:\n>   - Rat\n> ```"));
+    eq("...and one that changed, or can't be told apart, isn't touched", [fails(() => S.replaceBlock(quoted, "creatures:", null, "x")), fails(() => S.replaceBlock(quoted, "creatures:\n  - Bat", null, "x"))], ["The block has chan", "There are several "]);
+
+    eq("line endings stay as they are, also where a note has both", S.replaceBlock("A\r\nB\n```encounter\r\ncreatures:\r\n```", "creatures:", null, "creatures:\n  - 1: Bat", "creatures:"), "A\r\nB\n```encounter\r\ncreatures:\r\n  - 1: Bat\r\n```\r\n\r\n```encounter\r\ncreatures:\r\n```");
+    const names = new Set(['- "Strahd von Zarovich"', "bob"].map(S.nameKey));
+    eq("named characters are marked by name", ["name: Strahd von Zarovich\ncr: 15", 'name: "Bob"\nnpc: false', "name: Ogre", "name: Bob\n cr: : 1"].map((t) => S.markNpc(t, names, parse)), ["name: Strahd von Zarovich\nnpc: true\ncr: 15", null, null, false]);
+    eq("NPCs go by the statblock, then the folder", [[{}, "Campaign/NPCs/A.md"], [{ npc: false }, "Campaign/NPCs/A.md"], [{ npc: true }, "A.md"], [{}, "Campaign/Statblocks/NPCs.md"]].map(([c, p]) => S.isNpc(c, p, S.folderNames("npcs, Deities"))), [true, false, true, false]);
+
+    const made = S.parseBudgets("3 1 2 3 6\nminions 0 5\nsolo 7 1 2 3");
+    const beast = (name, cr, cr_role, type, environment, more = {}) => S.toCandidate({ name, cr, cr_role, type, environment, ...more }, "Statblocks/x.md", []);
+    const all = [
+      beast("Cave Troll", 5, "Brute", "Giant", "Underdark"), beast("Rot Troll", 3, "Skirmisher", "Giant", "Swamp"), beast("Troll Hexer", 2, "Controller", "Giant", "Swamp"), beast("Troll Whelp", 1, "Minion", "Giant", "Swamp"),
+      beast("Knight", 3, "Soldier", "Humanoid", "Urban"), beast("Thief", 2, "Ambusher", "Humanoid (any race)", "Urban"), beast("Hermit", 2, "Support", "Humanoid", "Forest"),
+      beast("Troll King Bo", 4, "Leader", "Giant", "Swamp", { npc: true }), beast("Lady Ash", 3, "Leader", "Humanoid", undefined, { npc: true }), beast("Old Wyrm", 6, "Solo", "Dragon", "Hills"),
+    ];
+    let seed = 1;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const ask = (picked, more = {}) => S.suggest(all, { players: 4, level: 3, target: "hard", picked: picked.map((name) => ({ name, count: 1 })), ...more }, made, new Set(), random);
+    const members = (r) => [...new Set(r.options.flatMap((o) => o.add.map((a) => a.name)))].sort();
+    const difficulty = (r, picked) => [...new Set(r.options.map((o) => S.rate([...picked.map((name) => ({ name, count: 1 })), ...o.add], { players: 4, level: 3 }, made, (n) => { const c = all.find((x) => x.name === n); return { cr: c.cr, cr_role: c.role }; }).difficulty))];
+    const trolls = ask(["Troll King Bo"]);
+    eq("suggestions around an NPC are its own kind, and as hard as asked", [trolls.options.length > 1, members(trolls).every((n) => /Troll/.test(n) && n !== "Troll King Bo"), difficulty(trolls, ["Troll King Bo"]), trolls.options[0].link], [true, true, ["Hard"], "troll"]);
+    const lost = ask(["Lady Ash"]);
+    eq("without anything in common nothing is slipped in", [lost.options, /goes with Lady Ash.*whose side/.test(lost.notes.join())], [[], true]);
+    eq("...until it's said where it is, or whose side it's on", [members(ask(["Lady Ash"], { environment: "urban" })), members(ask(["Lady Ash"], { side: "Trolls" })).every((n) => /Troll/.test(n))], [["Knight", "Thief"], true]);
+    const anything = Array.from({ length: 20 }, () => ask([]));
+    eq("random ones never have NPCs", [anything.every((r) => r.options.length), anything.flatMap(members).some((n) => /King|Lady/.test(n)), members(ask([], { environment: "swamp" })).every((n) => /Troll/.test(n))], [true, false, true]);
+    eq("...or more creatures than asked", ask([], { most: 4 }).options.every((o) => o.add.reduce((n, a) => n + a.count, 0) <= 4), true);
+    eq("it says so if something is above the cap, or enough already", [ask(["Old Wyrm", "Cave Troll"]).notes[0], S.suggest([...all, beast("Titan", 9, "Brute", "Giant")], { players: 4, level: 3, target: "hard", picked: [{ name: "Titan", count: 1 }] }, made).notes[0]], ["What's picked is Hard or more already.", "Titan is CR 9, above the cap of 6 for level 3."]);
+  }
+
   // Made-up budgets: for 4 at level 3 that's easy 4, standard 8, hard 12, cap 6.
   const text = "# mine\n3 1 2 3 6\nminions 4 10 # big ones\nminions 0 5\nsolo 5 1 2 3\nsolo 7 0 1 2\n";
   const budgets = S.parseBudgets(text);

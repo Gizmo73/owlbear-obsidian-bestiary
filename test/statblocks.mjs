@@ -498,6 +498,74 @@ async function environments() {
   await page.close();
 }
 
+// ------------------------------------------------------------ the encounter builder
+async function builder() {
+  const creature = (name, cr, role, type, more = "") => `---\nstatblock: inline\nenvironment: Hills\n---\n\`\`\`statblock\nname: ${name}\ncr: ${cr}\ncr_role: ${role}\ntype: ${type}\n${more}\`\`\`\n`;
+  const session = '# Fight\n\n> [!danger] Now\n> ```encounter\n> name: Bridge\n> creatures:\n>   - 1: Rot Troll, 50 # wounded\n> ```\n';
+  const notes = {
+    "Statblocks/Rot Troll.md": creature("Rot Troll", 3, "Skirmisher", "Giant", "environment: Swamp\n"), "Statblocks/Cave Troll.md": creature("Cave Troll", 4, "Brute", "Giant"),
+    "Statblocks/Troll Hexer.md": creature("Troll Hexer", 2, "Controller", "Giant"), "Statblocks/Troll Bo.md": creature("Troll Bo", 2, "Brute", "Giant"),
+    "Campaign/NPCs/Troll Ma.md": creature("Troll Ma", 2, "Brute", "Giant"), "Session.md": session,
+  };
+  const fresh = JSON.stringify({ parties: [{ name: "LiS", members: ["A", "B", "C", "D"], level: 3 }], budgets: "3 1 2 3 6\nminions 0 5\nsolo 7 1 2 3", statblocks: { ...fsData, monsters: [], paths: ["/"] }, importedFromFantasyStatblocks: 1, importedFromInitiativeTracker: 1 });
+  const page = await start({ mobile: true, disk: { [OUR_FILE]: fresh }, notes });
+  await page.setViewportSize({ width: 390, height: 800 });
+  const text = (path = "Session.md") => page.evaluate((p) => window.__app.text.get(p), path);
+  const draw = (source) => page.evaluate((source) => {
+    document.querySelector(".test-block")?.remove();
+    const el = document.body.createDiv({ cls: "test-block" });
+    window.__plugin.processors.encounter(source, el, { sourcePath: "Session.md", getSectionInfo: () => ({ text: window.__app.text.get("Session.md"), lineStart: 2, lineEnd: 7 }), addChild: (c) => window.__plugin.addChild(c) });
+  }, source);
+  await draw("name: Bridge\ncreatures:\n  - 1: Rot Troll, 50 # wounded\n");
+  const modal = page.locator(".obb-builder");
+  await page.locator(".test-block").getByRole("button", { name: "Edit" }).click();
+  check("Edit on a block opens the builder with what's in it", /Rot Troll/.test(await modal.innerText()) && /HP 50/.test(await modal.innerText()) && /CR 3/.test(await modal.locator(".obb-difficulty").innerText()), await modal.innerText());
+  await modal.getByPlaceholder("Search your bestiary").fill("troll");
+  check("the search has every creature, NPCs too, and only what's in statblocks counts as environment", (await modal.locator(".obb-builder-choice").count()) === 5 && (await modal.getByLabel("Environment").locator("option").allInnerTexts()).join() === "Any environment,Swamp" && /Troll Ma[^]*NPC/.test(await modal.locator(".obb-builder-found").innerText()), await modal.locator(".obb-builder-found").innerText());
+  await modal.locator(".obb-builder-choice", { hasText: "Troll Hexer" }).click();
+  await modal.locator(".obb-builder-choice", { hasText: "Troll Hexer" }).click();
+  check("a tap adds one, and the difficulty follows", /CR 7/.test(await modal.locator(".obb-difficulty").innerText()) && (await text()) === session, await modal.innerText());
+  await modal.getByRole("button", { name: "One Troll Hexer fewer" }).click();
+  await modal.getByLabel("Players present").fill("3");
+  await modal.getByLabel("Players present").blur();
+  check("fewer players make it harder", /Hard 9/.test(await modal.locator(".obb-difficulty").innerText()), await modal.innerText());
+  await modal.getByRole("button", { name: "Save" }).click();
+  await wait(page, 200);
+  check("Save writes the block and leaves the rest of the note alone", (await text()) === session.replace("> creatures:", "> present: 3\n> creatures:").replace("# wounded\n", "# wounded\n>   - 1: Troll Hexer\n") && (await modal.count()) === 0, await text());
+
+  await draw("name: Bridge\npresent: 3\ncreatures:\n  - 1: Rot Troll, 50 # wounded\n  - 1: Troll Hexer\n");
+  check("the block shows how many are there", /3 of 4\s*players/.test(await page.locator(".test-block").innerText()), await page.locator(".test-block").innerText());
+  await page.locator(".test-block").getByRole("button", { name: "Edit" }).click();
+  await modal.getByRole("button", { name: "Suggest" }).click();
+  const offered = await modal.locator(".obb-builder-options").innerText();
+  check("Suggest fills the rest with the same kind, never an NPC", /In common: troll/.test(offered) && !/Troll Ma/.test(offered), offered);
+  const before = await text();
+  await modal.getByRole("button", { name: "Insert below" }).first().click();
+  await wait(page, 200);
+  const after = await text();
+  check("Insert below puts an option under the block, in the same callout", after.startsWith(before) && /> ```encounter\n> name: Bridge \(2\)\n> present: 3\n> creatures:\n>   - 1: Rot Troll, 50/.test(after.slice(before.length)), after);
+  await modal.getByRole("button", { name: "Use this" }).first().click();
+  check("Use this adds an option to the encounter", /Hard/.test(await modal.locator(".obb-rating").innerText()) && (await modal.locator(".obb-builder-option").count()) === 0, await modal.innerText());
+  check("it fits on a phone", await page.evaluate(() => document.querySelector(".obb-builder").scrollWidth <= 390));
+  await page.evaluate(() => window.__app.save("Session.md", "Something else"));
+  await modal.getByRole("button", { name: "Save" }).click();
+  await wait(page, 200);
+  check("a block that changed in the meantime isn't overwritten", (await text()) === "Something else" && /changed in the meantime/.test((await page.evaluate(() => window.__notices)).at(-1)) && (await modal.count()) === 1);
+  await modal.getByRole("button", { name: "Cancel" }).click();
+
+  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
+  await page.locator(".setting-item").filter({ hasText: "Named characters in other folders" }).getByRole("button").click();
+  await page.getByLabel("Names", { exact: true }).fill("Troll Bo\nNobody");
+  await page.getByRole("button", { name: "Find notes" }).click();
+  await wait(page);
+  check("marking named characters shows the notes first", /1 statblock in 1 note/.test(await page.locator(".modal").innerText()), await page.locator(".modal").innerText());
+  await page.getByRole("button", { name: "Convert", exact: true }).click();
+  await wait(page, 600);
+  check("...then adds npc: true, which the builder goes by", /name: Troll Bo\nnpc: true\ncr/.test(await text("Statblocks/Troll Bo.md")) && (await page.evaluate(async () => { await new Promise((r) => setTimeout(r, 2000)); return window.__plugin.candidate("Troll Bo").npc; })), await text("Statblocks/Troll Bo.md"));
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ the bundled server, in Node
 async function server() {
   const { WebSocket } = await import("ws");
@@ -1150,7 +1218,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), builder(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

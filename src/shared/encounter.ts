@@ -101,7 +101,7 @@ function finish(name: string, count: number, nums: unknown[], hidden: boolean, a
 }
 
 /** Same creature with the same overrides listed twice adds up ("- 2: Goblin" + "- Goblin" = 3). */
-function mergeCreatures(specs: CreatureSpec[]): CreatureSpec[] {
+export function mergeCreatures(specs: CreatureSpec[]): CreatureSpec[] {
   const out: CreatureSpec[] = [];
   for (const s of specs) {
     const same = out.find(
@@ -130,14 +130,16 @@ export function encounterFromTokens(names: string[], name: string, now = Date.no
   };
 }
 
-/** A parsed `encounter` block (already YAML-decoded). */
-export function parseEncounterBlock(data: unknown): { name?: string; party?: string; creatures: CreatureSpec[] } {
+/** A parsed `encounter` block (already YAML-decoded). `present`: how many of the party are there, if not all. */
+export function parseEncounterBlock(data: unknown): { name?: string; party?: string; creatures: CreatureSpec[]; present?: number } {
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const list = Array.isArray(d.creatures) ? d.creatures : d.creatures ? [d.creatures] : [];
   const creatures = mergeCreatures(list.map(parseCreature).filter((c): c is CreatureSpec => c !== null));
   const name = typeof d.name === "string" && d.name.trim() ? d.name.trim() : undefined;
   const party = typeof d.party === "string" && d.party.trim() ? d.party.trim() : undefined;
-  return { name, party, creatures };
+  const here = num(d.present);
+  const present = here !== undefined && here >= 1 ? Math.trunc(here) : undefined;
+  return { name, party, creatures, present };
 }
 
 /** "Goblin ×12, Hobgoblin Regular ×4, Iron Chaplain" */

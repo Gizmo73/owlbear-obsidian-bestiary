@@ -6,6 +6,7 @@ import { addEnvironment, environments } from "../shared/environment";
 import { escapeLineBreaks, mapStatblocks, realLineBreaks } from "../shared/linebreaks";
 import { convertLists } from "../shared/proficiency";
 import { isBlank } from "../shared/creature";
+import { markNpc, nameKey } from "../shared/npc";
 import { count as howMany } from "./ui";
 
 interface Converted {
@@ -126,6 +127,57 @@ const proficiencyList = (field: "saves" | "skillsaves", what: string, title: str
 });
 const SAVES = proficiencyList("saves", "saves", "Convert saves to proficiencies", '"saves: [dex, con]"');
 const SKILLS = proficiencyList("skillsaves", "skills", "Convert skillsaves to skillprof", '"skillprof: [perception, stealth x2]"');
+
+const named = (names: Set<string>): Conversion => ({
+  title: "Mark named characters",
+  file: "last npc conversion.json",
+  kind: "statblock-npc",
+  convert(note) {
+    let count = 0;
+    let left = 0;
+    const text = mapStatblocks(note, (source) => {
+      const marked = markNpc(source, names, read);
+      if (marked === false) left++;
+      if (!marked) return source;
+      count++;
+      return marked;
+    });
+    return { text, count, left };
+  },
+  found: (count, notes, folder) => [
+    `${howMany(count, "statblock")} in ${howMany(notes, "note")} will get "npc: true", which keeps them out of random encounters. The notes as they are now are kept in "${folder}", so you can undo it here.`,
+  ],
+  none: "None of these are left to mark in your statblocks.",
+  left: (count) => `${howMany(count, "statblock")} will be left alone because of a mistake in it. Open the note to see what's wrong.`,
+});
+
+/** Asks for the names, then goes on as a converter. */
+export class NamedCharactersModal extends Modal {
+  constructor(
+    app: App,
+    private folder: string,
+  ) {
+    super(app);
+  }
+  onOpen() {
+    this.titleEl.setText("Mark named characters");
+    this.contentEl.createEl("p", { text: "Paste their names, one on each line. You'll see which notes change first." });
+    const area = this.contentEl.createEl("textarea");
+    area.rows = 12;
+    area.style.width = "100%";
+    area.setAttribute("aria-label", "Names");
+    new Setting(this.contentEl).addButton((b) =>
+      b
+        .setButtonText("Find notes")
+        .setCta()
+        .onClick(() => {
+          const names = new Set(area.value.split("\n").map(nameKey).filter(Boolean));
+          this.close();
+          openConverter(this.app, this.folder, named(names));
+        }),
+    );
+  }
+}
 
 class ConvertModal extends Modal {
   constructor(

@@ -63,6 +63,10 @@ const hasRole = (creature: Record<string, unknown>, role: string) => new RegExp(
 /** The ones there's advice about. */
 const ROLES = ["solo", "leader", "support", "controller"];
 
+/** What one creature takes of the budget: its CR, or its part of a group of minions (of `from`'s CR). */
+export const cost = (cr: number, minion: boolean, budgets: Budgets, from = cr) =>
+  cr / (minion ? (budgets.minions.filter((m) => m.cr <= from).at(-1)?.count ?? 1) : 1);
+
 /** `find` gives a creature from the bestiary. null if the budgets have no row for this level. */
 export function rate(
   creatures: CreatureSpec[],
@@ -82,10 +86,7 @@ export function rate(
   }
 
   const warnings = foes.filter((f) => f.cr > row.cap).map((f) => `${f.name} is CR ${crText(f.cr)}, above the cap of ${crText(row.cap)} for level ${party.level}`);
-  const total = foes.reduce((sum, f) => {
-    const asOne = f.minion ? (budgets.minions.filter((m) => m.cr <= f.cr).at(-1)?.count ?? 1) : 1;
-    return sum + (f.cr * f.count) / asOne;
-  }, 0);
+  const total = foes.reduce((sum, f) => sum + cost(f.cr, f.minion, budgets) * f.count, 0);
   const spent = Math.round(total * 1e6) / 1e6; // ten tenths are one
 
   const overCap = foes.some((f) => f.cr > row.cap);

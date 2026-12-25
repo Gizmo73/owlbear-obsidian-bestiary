@@ -69,3 +69,64 @@
 .obb-encounter .obb-actions {
   margin-top: var(--size-4-1);
 }
+.obb-builder {
+  width: min(640px, 100vw);
+}
+.obb-builder h6 {
+  margin: var(--size-4-4) 0 var(--size-4-1);
+}
+.obb-builder .obb-encounter-rating {
+  padding-top: var(--size-4-2);
+}
+.obb-builder input.obb-level {
+  width: 4em;
+}
+.obb-builder-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+.obb-builder-row .obb-count {
+  min-width: 1.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.obb-builder-name {
+  font-weight: var(--font-semibold);
+}
+.obb-builder-search {
+  flex: 1 1 12em;
+}
+.obb-builder-most {
+  width: 9em;
+}
+.obb-builder-found {
+  max-height: 14em;
+  overflow-y: auto;
+  margin-top: var(--size-4-2);
+}
+.obb-builder button.obb-builder-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  width: 100%;
+  margin-bottom: 2px;
+  text-align: left;
+}
+.obb-builder-choice small {
+  color: var(--text-muted);
+}
+.obb-builder-option {
+  margin-top: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+.obb-builder-end {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  margin-top: var(--size-4-4);
+  padding: var(--size-4-2) 0;
+  background: var(--modal-background, var(--background-primary));
+}

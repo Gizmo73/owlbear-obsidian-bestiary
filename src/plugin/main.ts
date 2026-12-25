@@ -5,7 +5,7 @@
 // It also owns the campaign's combat data (players, parties, encounters, token
 // images) and the `encounter` code block, so Initiative Tracker isn't needed.
 
-import { Notice, Platform, Plugin, debounce } from "obsidian";
+import { MarkdownView, Notice, Platform, Plugin, debounce } from "obsidian";
 import Statblocks, { type StatblockData } from "#statblocks";
 import type { BridgeServer } from "./server";
 import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
@@ -37,6 +37,8 @@ import {
   type StagedEncounter,
 } from "../shared/encounter";
 import { matchKey } from "../shared/names";
+import { folderNames } from "../shared/npc";
+import { toCandidate, type Candidate } from "../shared/suggest";
 
 interface StatblocksApi {
   getBestiaryNames(): string[];
@@ -77,6 +79,8 @@ interface Settings {
   encounterParty: string;
   /** The encounter budgets, as text (src/shared/difficulty.ts). */
   budgets: string;
+  /** Folders with named characters, kept out of random encounters. Separated by commas. */
+  npcFolders: string;
   /** Each PC's token image in the GM's Owlbear library, for "Insert party". */
   tokenArt: Record<string, TokenArt>;
   /** Each creature's token image, for "Insert encounter" and "Add to Owlbear". */
@@ -102,6 +106,7 @@ const freshSettings = (): Settings => ({
   parties: [],
   encounterParty: "",
   budgets: "",
+  npcFolders: "NPCs, Deities",
   tokenArt: {},
   creatureArt: {},
   encounters: [],
@@ -408,6 +413,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
       }
     }
     const version = indexVersion(entries);
+    this.forEncounters = null;
     for (const redraw of this.encounterRedraws) redraw(); // (the version leaves out CR and role)
     if (version === this.version) return;
     this.index = entries;
@@ -429,6 +435,32 @@ export default class OwlbearBestiaryBridge extends Plugin {
       return window.FantasyStatblocks?.getCreatureFromBestiary(this.bestiaryName(name) ?? name) ?? null;
     } catch {
       return null;
+    }
+  }
+
+  private forEncounters: Candidate[] | null = null;
+  /** The bestiary as the encounter builder needs it. */
+  candidates(): Candidate[] {
+    if (this.forEncounters) return this.forEncounters;
+    const api = window.FantasyStatblocks;
+    if (!api?.isResolved()) return [];
+    const folders = folderNames(this.settings.npcFolders);
+    const found: Candidate[] = [];
+    for (const name of api.getBestiaryNames()) {
+      const creature = this.creature(name);
+      if (creature && toEntry(creature)) found.push(toCandidate(creature, String(creature.path ?? ""), folders));
+    }
+    return (this.forEncounters = found);
+  }
+  candidate(name: string): Candidate | undefined {
+    const key = matchKey(name);
+    return this.candidates().find((c) => matchKey(c.name) === key);
+  }
+
+  /** What's typed in a note that's open may not be in its file yet. */
+  async saveOpenNote(path: string) {
+    for (const { view } of this.app.workspace.getLeavesOfType("markdown")) {
+      if (view instanceof MarkdownView && view.file?.path === path) await view.save();
     }
   }
 
@@ -495,7 +527,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
 
   private async deleteParty(name: string): Promise<PartiesPayload> {
     this.settings.parties = this.settings.parties.filter((p) => p.name !== name);
-    await this.saveSettings();
+    await this.saveForEncounters();
     this.push({ push: "partiesChanged" });
     return this.parties();
   }
@@ -529,9 +561,9 @@ export default class OwlbearBestiaryBridge extends Plugin {
     return this.settings.encounters.find((e) => e.id === id);
   }
 
-  /** Add or update an encounter in Owlbear's list. */
   /** Save settings the encounter blocks show. */
   async saveForEncounters() {
+    this.forEncounters = null;
     await this.saveSettings();
     for (const redraw of this.encounterRedraws) redraw();
   }

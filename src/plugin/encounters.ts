@@ -4,11 +4,13 @@
 
 import { MarkdownRenderChild, MarkdownView, Notice, parseYaml, type Editor, type MarkdownPostProcessorContext } from "obsidian";
 import { crText, parseBudgets, rate } from "../shared/difficulty";
-import { parseEncounterBlock, type StagedEncounter } from "../shared/encounter";
+import { parseEncounterBlock, type CreatureSpec, type StagedEncounter } from "../shared/encounter";
+import { EncounterBuilder } from "./encounter-builder";
 import type OwlbearBestiaryBridge from "./main";
 
 interface BlockInfo {
   encounter: StagedEncounter;
+  present?: number;
   parsedOk: boolean;
 }
 
@@ -56,6 +58,7 @@ function describe(
   const name = ordinal > 1 ? `${label} (${ordinal})` : label;
   return {
     parsedOk,
+    present: block.present,
     encounter: {
       id: `block:${path}::${name}`,
       name,
@@ -81,8 +84,19 @@ async function send(plugin: OwlbearBestiaryBridge, encounter: StagedEncounter) {
   return true;
 }
 
-/** How hard it is for its party, or what's missing to say so. */
-function drawDifficulty(plugin: OwlbearBestiaryBridge, el: HTMLElement, encounter: StagedEncounter) {
+/** The party an encounter is for: the one it names, else the one chosen last, else the only one. */
+export function partyFor({ settings }: OwlbearBestiaryBridge, named: string | undefined) {
+  const wanted = named ?? settings.encounterParty;
+  return settings.parties.find((p) => p.name === wanted) ?? (named || settings.parties.length > 1 ? undefined : settings.parties[0]);
+}
+
+/** How hard it is for its party, or what's missing to say so. `setPresent`: how many are there can be changed. */
+export function drawDifficulty(
+  plugin: OwlbearBestiaryBridge,
+  el: HTMLElement,
+  encounter: { party?: string; creatures: CreatureSpec[]; present?: number },
+  setPresent?: (present: number | undefined) => void,
+) {
   const { settings } = plugin;
   el.empty();
   const budgets = parseBudgets(settings.budgets);
@@ -95,8 +109,7 @@ function drawDifficulty(plugin: OwlbearBestiaryBridge, el: HTMLElement, encounte
     return;
   }
 
-  const wanted = encounter.party ?? settings.encounterParty;
-  const party = settings.parties.find((p) => p.name === wanted) ?? (encounter.party || settings.parties.length > 1 ? undefined : settings.parties[0]);
+  const party = partyFor(plugin, encounter.party);
   const who = el.createDiv({ cls: "obb-actions obb-encounter-note" });
   if (encounter.party) {
     if (!party) who.createSpan({ text: `There's no party called “${encounter.party}”, so no difficulty.` });
@@ -114,7 +127,21 @@ function drawDifficulty(plugin: OwlbearBestiaryBridge, el: HTMLElement, encounte
     });
   }
   if (!party) return;
-  who.createSpan({ text: `${party.members.length} players, level` });
+  const players = encounter.present ?? party.members.length;
+  if (setPresent) {
+    const here = who.createEl("input", { cls: "obb-level" });
+    here.type = "number";
+    here.min = "1";
+    here.value = String(players);
+    here.setAttribute("aria-label", "Players present");
+    here.addEventListener("change", () => {
+      const n = Math.trunc(Number(here.value));
+      setPresent(n >= 1 && n !== party.members.length ? n : undefined);
+    });
+    who.createSpan({ text: "players, level" });
+  } else {
+    who.createSpan({ text: `${players}${players < party.members.length ? ` of ${party.members.length}` : ""} players, level` });
+  }
   const level = who.createEl("input", { cls: "obb-level" });
   level.type = "number";
   level.min = "1";
@@ -136,9 +163,10 @@ function drawDifficulty(plugin: OwlbearBestiaryBridge, el: HTMLElement, encounte
     return;
   }
 
-  const rating = rate(encounter.creatures, { players: party.members.length, level: party.level }, budgets, (name) => plugin.creature(name));
+  if (!encounter.creatures.length) return;
+  const rating = rate(encounter.creatures, { players, level: party.level }, budgets, (name) => plugin.creature(name));
   if (!rating) {
-    note(party.members.length ? `The encounter budgets have no row for level ${party.level}.` : `${party.name} has no members.`);
+    note(players ? `The encounter budgets have no row for level ${party.level}.` : `${party.name} has no members.`);
     return;
   }
   if (rating.unknown.length) note(`Not counted, as they have no CR in the bestiary: ${rating.unknown.join(", ")}`);
@@ -176,7 +204,7 @@ class EncounterBlock extends MarkdownRenderChild {
 
 function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
   const section = ctx.getSectionInfo(el);
-  const { encounter, parsedOk } = describe(plugin, source, ctx.sourcePath, section?.text, section?.lineStart);
+  const { encounter, present, parsedOk } = describe(plugin, source, ctx.sourcePath, section?.text, section?.lineStart);
   el.empty();
   const box = el.createDiv({ cls: "obb-encounter" });
   const head = box.createDiv({ cls: "obb-encounter-head" });
@@ -209,10 +237,11 @@ function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, 
 
   const difficulty = box.createDiv();
   if (encounter.creatures.length) {
-    drawDifficulty(plugin, difficulty, encounter);
+    const shown = { ...encounter, present };
+    drawDifficulty(plugin, difficulty, shown);
     const redraw = () => {
       drawList();
-      drawDifficulty(plugin, difficulty, encounter);
+      drawDifficulty(plugin, difficulty, shown);
     };
     ctx.addChild(new EncounterBlock(el, plugin, redraw));
   }
@@ -239,6 +268,10 @@ function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, 
         if (await send(plugin, encounter)) draw();
       });
     }
+    actions.createEl("button", { text: "Edit" }).addEventListener("click", () => {
+      const now = ctx.getSectionInfo(el); // it may have moved since it was drawn
+      EncounterBuilder.open(plugin, { path: ctx.sourcePath, source, near: now && { from: now.lineStart, to: now.lineEnd } });
+    });
   };
   draw();
 }
@@ -291,6 +324,34 @@ export function registerEncounters(plugin: OwlbearBestiaryBridge) {
         const { encounter } = describe(plugin, block.source, file.path, editor.getValue(), block.lineStart);
         void send(plugin, encounter);
       }
+      return true;
+    },
+  });
+
+  plugin.addCommand({
+    id: "edit-encounter-under-cursor",
+    name: "Edit encounter under cursor",
+    editorCheckCallback: (checking, editor, view) => {
+      const block = blockAtCursor(editor);
+      if (!block || !view.file) return false;
+      if (!checking) EncounterBuilder.open(plugin, { path: view.file.path, source: block.source, near: { from: block.lineStart, to: block.lineStart } });
+      return true;
+    },
+  });
+  plugin.addCommand({
+    id: "new-encounter",
+    name: "New encounter at cursor",
+    editorCheckCallback: (checking, editor, view) => {
+      if (!view.file || blockAtCursor(editor)) return false;
+      if (checking) return true;
+      const at = editor.getCursor().line;
+      const line = editor.getLine(at);
+      // On a line of its own, below this one if there's something on it.
+      const block = "```encounter\ncreatures:\n```\n";
+      const from = line.trim() ? at + 1 : at;
+      if (line.trim()) editor.replaceRange(`\n${block}`, { line: at, ch: line.length });
+      else editor.replaceRange(block, { line: at, ch: 0 }, { line: at, ch: line.length });
+      EncounterBuilder.open(plugin, { path: view.file.path, source: "creatures:", near: { from, to: from } });
       return true;
     },
   });

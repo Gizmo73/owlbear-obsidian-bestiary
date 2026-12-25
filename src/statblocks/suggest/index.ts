@@ -26,6 +26,7 @@ const STANDARD_FIELDS = [
     "name",
     "bestiary",
     "environment",
+    "npc",
     "layout",
     "source",
     "dice",
