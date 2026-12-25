@@ -1,3 +1,4 @@
+import { renameSkills } from "../../shared/proficiency";
 import fastCopy from "fast-copy";
 import type { Monster } from "index";
 import type StatBlockPlugin from "src/main";
@@ -164,6 +165,7 @@ class BestiaryClass {
     }
     addLocalCreature(creature: Monster) {
         if (!creature.name) return;
+        creature = renameSkills(creature);
         this.#local.set(creature.name, creature);
         this.#show(creature);
         this.#triggerUpdatedCallbacks();
@@ -181,6 +183,7 @@ class BestiaryClass {
     }
     addEphemeralCreature(creature: Monster) {
         if (!creature.name) return;
+        creature = renameSkills(creature);
         this.#ephemeral.set(creature.name, creature);
         this.#show(creature);
         this.#events.trigger(

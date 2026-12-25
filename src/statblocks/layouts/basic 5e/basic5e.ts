@@ -144,7 +144,7 @@ export const Statblock5e: StatblockItem[] = [
         id: nanoid(),
         properties: [
             "saves",
-            "skillsaves",
+            "skillprof",
             "damage_immunities",
             "damage_resistances",
             "damage_vulnerabilities",
@@ -165,7 +165,7 @@ export const Statblock5e: StatblockItem[] = [
                 type: "saves",
                 id: nanoid(),
                 display: "Skills",
-                properties: ["skillsaves"],
+                properties: ["skillprof"],
                 conditioned: true
             },
             {

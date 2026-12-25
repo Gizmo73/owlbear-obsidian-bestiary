@@ -376,6 +376,42 @@ async function inheritance() {
   await empty.close();
 }
 
+// ------------------------------------------------------------ saves and skills from proficiencies
+async function proficiencies() {
+  const stats = "stats: [16, 14, 18, 12, 13, 17]\n";
+  const skillsLayout = { id: "sk", name: "Skills", blocks: [{ type: "group", id: "g", properties: ["skillsaves"], nested: [block("s1", "saves", ["saves"], { display: "Saves" }), block("s2", "saves", ["skillsaves"], { display: "Skills" })] }, block("s3", "abilities", ["stats"])] };
+  const arlon = `\`\`\`statblock\nname: Arlon\ncr: 7\n${stats}saves:\n  - dexterity: 6\n  - wisdom: 4\nskillsaves:\n  - athletics: 6\n  - stealth: 8\n\`\`\`\n`;
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify({ ...fsData, layouts: [skillsLayout], default: "sk" }) }, notes: { "Creatures/Arlon.md": `---\nstatblock: inline\n---\n${arlon}` } });
+  check("layouts that show skillsaves show skillprof now", /"skillprof"/.test(JSON.stringify((await ours(page)).statblocks.layouts)) && !/skillsaves/.test(JSON.stringify((await ours(page)).statblocks.layouts)));
+  const flat = async (source) => (await draw(page, source)).replace(/\s+/g, " ");
+  const at7 = await flat(`name: A\ncr: 7\n${stats}saves: [dex, con]\nskillprof: [perception, stealth x2]\n`);
+  check("proficiencies are drawn as bonuses, in the list and the ability table", /Dexterity \+5 ?, ?Constitution \+7|Dexterity \+5 Constitution \+7/.test(at7) && /Perception \+4/.test(at7) && /Stealth \+8/.test(at7) && /Dex \+2 \+5/.test(at7) && /Con \+4 \+7/.test(at7) && /Wis \+1 \+1/.test(at7), at7);
+  const at21 = await flat(`name: A\ncr: 21\n${stats}saves: [dex, con]\nskillprof: [perception, stealth x2]\n`);
+  check("...that follow the CR", /Dex \+2 \+9/.test(at21) && /Perception \+8/.test(at21) && /Stealth \+16/.test(at21), at21);
+  const older = await flat(`name: A\ncr: 7\n${stats}saves:\n  - dex: 9\nskillsaves:\n  - stealth: 11\n`);
+  check("...and statblocks with numbers and skillsaves still work", /Dex \+2 \+9/.test(older) && /Stealth \+11/.test(older), older);
+
+  const before = await flat("monster: Arlon\n");
+  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
+  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
+  const convert = async (name) => {
+    await page.locator(".setting-item").filter({ hasText: name }).getByRole("button", { name: "Find notes" }).click();
+    await wait(page);
+    const shown = await page.locator(".modal").innerText();
+    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await wait(page, 600);
+    return shown;
+  };
+  const shown = await convert("Convert Saves to Proficiencies");
+  check("the saves converter lists the numbers that don't fit", /1 statblock in 1 note/.test(shown) && /Arlon\.md: dexterity \+6, not \+5/.test(shown), shown);
+  await convert("Convert skillsaves to skillprof");
+  const text = await page.evaluate(() => window.__app.text.get("Creatures/Arlon.md"));
+  check("both converters write proficiencies", text.includes("saves:\n  - dexterity: 6\n  - wis\nskillprof: [athletics, stealth x2]\n```"), text);
+  check("...that look the same", (await flat("monster: Arlon\n")) === before && /Stealth \+8/.test(before), [before, await flat("monster: Arlon\n")]);
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ environments from the frontmatter
 async function environments() {
   const creature = (name, own = "") => `---\nstatblock: inline\nenvironment:\n  - "[[Places/Forest|Forest]]"\n  - Hills\n---\n# Note\n\`\`\`statblock\nname: ${name}\ntype: beast\n${own}\`\`\`\nAfter.\n`;
@@ -1030,6 +1066,11 @@ async function writing() {
   check("picking actions leaves the cursor on the name", actions.lines.slice(4).join("|") === 'actions:|  - name: |    desc: ""' && actions.cursor.join() === "5,10", actions);
   check("nothing is suggested in the middle of quoted text", (await pick([...top, 'tactics: "Runs.', "act"], "actions")) === null);
 
+  const saves = await pick([...top, "saves: [dex, c"], "con");
+  check("inside saves, the abilities not yet in it are suggested", saves.lines.at(-1) === "saves: [dex, con" && saves.offered.join() === "con,cha", saves);
+  const skills = await pick([...top, "skillprof: [stealth, p"], "perception x2");
+  check("...and skills with their expertise", skills.lines.at(-1) === "skillprof: [stealth, perception x2" && !(await pick([...top, "skillprof: [stealth, "], "")).offered.some((s) => s.startsWith("stealth")), skills);
+
   await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
   await page.getByRole("button", { name: "Statblocks", exact: true }).click();
   await page.locator(".setting-item").filter({ hasText: "Field Defaults" }).getByRole("button", { name: "Edit" }).click();
@@ -1044,7 +1085,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

@@ -4,6 +4,7 @@
     import { scriptFailed, withScript } from "../script";
     import type { SavesItem } from "src/layouts/layout.types";
     import { slugify, toTitleCase } from "src/util/util";
+    import { withBonuses } from "../../../shared/proficiency";
     import TextContentHolder from "./TextContentHolder.svelte";
 
     export let monster: Monster;
@@ -13,10 +14,7 @@
         return `${value >= 0 ? "+" : ""}${value}`;
     }
 
-    let arr: any[] = monster[item.properties[0]] as any[];
-    if (!Array.isArray(arr)) {
-        arr = [];
-    }
+    let arr: any[] = withBonuses(monster[item.properties[0]], monster);
 
     if (item.callback) {
         try {

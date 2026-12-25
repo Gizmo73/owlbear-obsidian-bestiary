@@ -34,7 +34,7 @@ export interface Monster {
         number
     ];
     saves?: AbilitySkill | TraitAbilitySkill[];
-    skillsaves?: AbilitySkill | TraitAbilitySkill[];
+    skillprof?: AbilitySkill | TraitAbilitySkill[];
     damage_vulnerabilities: string;
     damage_resistances: string;
     damage_immunities: string;

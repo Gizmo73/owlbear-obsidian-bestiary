@@ -3,18 +3,10 @@
     import type { AbilitiesItem } from "src/layouts/layout.types";
     import { abilityModifier, signed } from "../../../shared/creature";
     import { ABILITY_TABLE } from "../../../shared/layouts";
+    import { ABILITIES, withBonuses } from "../../../shared/proficiency";
 
     export let monster: Monster;
     export let item: AbilitiesItem;
-
-    const ABILITIES = [
-        "strength",
-        "dexterity",
-        "constitution",
-        "intelligence",
-        "wisdom",
-        "charisma"
-    ];
 
     const values = monster[item.properties[0] as keyof Monster];
     const stats: unknown[] = Array.isArray(values) ? values : [];
@@ -24,8 +16,7 @@
     const listed = monster[
         (item.savesProperty || "saves") as keyof Monster
     ] as unknown;
-    for (const save of [listed ?? []].flat()) {
-        if (!save || typeof save !== "object") continue;
+    for (const save of withBonuses(listed, monster)) {
         for (const [name, value] of Object.entries(save)) {
             if (value === null || value === "") continue;
             saves.set(name.trim().slice(0, 3).toLowerCase(), value);

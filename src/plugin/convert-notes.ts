@@ -4,6 +4,8 @@
 import { App, Modal, Notice, Setting, TFile, parseYaml } from "obsidian";
 import { addEnvironment, environments } from "../shared/environment";
 import { escapeLineBreaks, mapStatblocks, realLineBreaks } from "../shared/linebreaks";
+import { convertLists } from "../shared/proficiency";
+import { isBlank } from "../shared/creature";
 import { count as howMany } from "./ui";
 
 interface Converted {
@@ -11,17 +13,21 @@ interface Converted {
   count: number;
   /** Not converted because the statblock wouldn't read the same afterwards, or has a mistake in it. */
   left: number;
+  /** Told beside the note, also if nothing else about it changes. */
+  kept?: string[];
 }
 interface Conversion {
   title: string;
   /** What the notes were is kept in this file. */
   file: string;
   kind: string;
-  convert(note: string, frontmatter: Record<string, unknown> | undefined): Converted;
+  convert(note: string, frontmatter: Fields | undefined): Converted;
   /** Shown before anything is changed. */
   found(count: number, notes: number, folder: string): string[];
   none: string;
   left(count: number): string;
+  /** Above the notes with something in `kept`. */
+  kept?: string;
 }
 interface Kept {
   kind: string;
@@ -32,6 +38,7 @@ interface Found {
   file: TFile;
   count: number;
 }
+type Fields = Record<string, unknown>;
 
 /** (Unquoted links are lists to YAML, and a mistake with text after them.) */
 const read = (source: string): unknown => parseYaml(escapeLineBreaks(source).replace(/\[\[([^\]]+?)\]\]/g, "<$1>").replace(/\[([^\]]*?)\]\(([^)]+?)\)/g, "<$1 $2>"));
@@ -92,6 +99,34 @@ const ENVIRONMENT: Conversion = {
   left: (count) => `${howMany(count, "statblock")} will be left alone because of a mistake in it. Open the note to see what's wrong.`,
 };
 
+/** The creature with what it extends; by what's in the block if it isn't in the bestiary. */
+function whole(own: Fields): Fields {
+  const inherited = [own.extends ?? []].flat(2).map((name) => {
+    try {
+      return window.FantasyStatblocks?.getCreatureFromBestiary(String(name)) ?? {};
+    } catch {
+      return {}; // still being read
+    }
+  });
+  const filled = Object.fromEntries(Object.entries(own).filter(([, value]) => !isBlank(value)));
+  return Object.assign({}, ...inherited.reverse(), filled);
+}
+
+const proficiencyList = (field: "saves" | "skillsaves", what: string, title: string, example: string): Conversion => ({
+  title,
+  file: `last ${what} conversion.json`,
+  kind: `statblock-${what}`,
+  convert: (note) => convertLists(note, field, whole, read),
+  found: (count, notes, folder) => [
+    `${howMany(count, "statblock")} in ${howMany(notes, "note")} will be written like ${example}. The bonuses look the same, and follow the creature's CR and stats from then on. The notes as they are now are kept in "${folder}", so you can undo it here. If you run several converters, undo the last one first.`,
+  ],
+  none: `There are no ${what} left to convert in your statblocks.`,
+  left: (count) => `${howMany(count, "statblock")} will be left alone because of a mistake in it, or something that can't be converted safely.`,
+  kept: "These numbers aren't what CR and stats give, so they stay as they are. If one is only out of date, replace it with the name in the list:",
+});
+const SAVES = proficiencyList("saves", "saves", "Convert saves to proficiencies", '"saves: [dex, con]"');
+const SKILLS = proficiencyList("skillsaves", "skills", "Convert skillsaves to skillprof", '"skillprof: [perception, stealth x2]"');
+
 class ConvertModal extends Modal {
   constructor(
     app: App,
@@ -111,6 +146,7 @@ class ConvertModal extends Modal {
     contentEl.empty();
     contentEl.createEl("p", { text: "Looking through your notes…" });
     const found: Found[] = [];
+    const kept: { file: TFile; text: string }[] = [];
     let left = 0;
     for (const file of this.app.vault.getMarkdownFiles()) {
       const text = await this.app.vault.cachedRead(file);
@@ -118,6 +154,7 @@ class ConvertModal extends Modal {
       const result = this.conversion.convert(text, this.app.metadataCache.getFileCache(file)?.frontmatter);
       if (result.count) found.push({ file, count: result.count });
       left += result.left;
+      if (result.kept?.length) kept.push({ file, text: result.kept.join("; ") });
     }
     const last = await this.last();
     contentEl.empty();
@@ -131,6 +168,11 @@ class ConvertModal extends Modal {
       contentEl.createEl("p", { text: this.conversion.none });
     }
     if (left) contentEl.createEl("p", { text: this.conversion.left(left) });
+    if (kept.length) {
+      contentEl.createEl("p", { text: this.conversion.kept });
+      const list = contentEl.createEl("ul");
+      for (const { file, text } of kept) list.createEl("li", { text: `${file.path}: ${text}` });
+    }
     const buttons = new Setting(contentEl);
     if (last) buttons.addButton((b) => b.setButtonText("Undo last conversion").onClick(() => this.run(() => this.undo(last))));
     if (found.length) {
@@ -206,5 +248,27 @@ class ConvertModal extends Modal {
   }
 }
 
-export const convertLineBreaks = (app: App, folder: string) => new ConvertModal(app, folder, LINE_BREAKS).open();
-export const convertEnvironments = (app: App, folder: string) => new ConvertModal(app, folder, ENVIRONMENT).open();
+/** In the order they're listed in the settings. */
+export const CONVERTERS = [
+  {
+    name: "Convert \\n to Line Breaks",
+    desc: "In quoted text, a line break (Shift+Enter) shows as a line break. This replaces every \\n already in your statblocks with a real one.",
+    conversion: LINE_BREAKS,
+  },
+  {
+    name: "Copy Environments Into Statblocks",
+    desc: "Gives each statblock without an environment the one in its note's frontmatter, so the Bestiary view reads it from the statblock.",
+    conversion: ENVIRONMENT,
+  },
+  {
+    name: "Convert Saves to Proficiencies",
+    desc: "Writes saves as a list, such as [dex, con]. The bonus is worked out from CR and stats.",
+    conversion: SAVES,
+  },
+  {
+    name: "Convert skillsaves to skillprof",
+    desc: "The same for skills, under their new name. Expertise is written as \"stealth x2\".",
+    conversion: SKILLS,
+  },
+];
+export const openConverter = (app: App, folder: string, conversion: Conversion) => new ConvertModal(app, folder, conversion).open();

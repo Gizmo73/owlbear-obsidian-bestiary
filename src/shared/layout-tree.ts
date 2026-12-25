@@ -217,7 +217,7 @@ export const FIELDS: Record<string, { type: string; sample: unknown }> = {
   speed: { type: "property", sample: "30 ft." },
   stats: { type: "abilities", sample: [16, 14, 15, 10, 12, 8] },
   saves: { type: "saves", sample: [{ dexterity: 5 }, { wisdom: 4 }] },
-  skillsaves: { type: "saves", sample: [{ perception: 4 }, { stealth: 5 }] },
+  skillprof: { type: "saves", sample: [{ perception: 4 }, { stealth: 5 }] },
   senses: { type: "property", sample: "darkvision 60 ft." },
   languages: { type: "property", sample: "Common" },
   damage_vulnerabilities: { type: "property", sample: "fire" },

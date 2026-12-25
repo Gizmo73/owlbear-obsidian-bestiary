@@ -18,6 +18,7 @@ import { Bestiary } from "src/bestiary/bestiary";
 import { confirm } from "src/modal/confirm";
 import { Linkifier } from "src/parser/linkify";
 import { append } from "src/util/util";
+import { proficiencies, renameSkills } from "../../shared/proficiency";
 import { showProblem } from "./problem";
 import Statblock from "./Statblock.svelte";
 
@@ -112,9 +113,11 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
                     Object.assign(
                         built,
                         fastCopy(
-                            parseYaml(
-                                Linkifier.transformSource(info.frontmatter)
-                            ) ?? {}
+                            renameSkills(
+                                parseYaml(
+                                    Linkifier.transformSource(info.frontmatter)
+                                ) ?? {}
+                            )
                         ),
                         this.params
                     );
@@ -145,8 +148,8 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
                         break;
                     case "saves":
                         built[property] = [
-                            ...asList(built[property]),
-                            ...asList(built[added])
+                            ...proficiencies(built[property]),
+                            ...proficiencies(built[added])
                         ];
                         break;
                     default:
@@ -181,14 +184,14 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
 
     setCreature(creature: CreatureParameters) {
         if ("params" in creature) {
-            this.params = creature.params;
+            this.params = renameSkills(creature.params);
             this.monster = {
                 ...(Bestiary.get(this.params.monster) ??
                     Bestiary.get(this.params.creature))
             } as Monster;
         } else {
             this.params = {};
-            this.monster = creature.monster;
+            this.monster = renameSkills(creature.monster);
         }
     }
 
@@ -263,13 +266,6 @@ export default class StatBlockRenderer extends MarkdownRenderChild {
             )
         );
     }
-}
-
-/** Saves can be a list, or one object of them. */
-function asList(saves: unknown): unknown[] {
-    if (Array.isArray(saves)) return saves;
-    if (!saves || typeof saves !== "object") return [];
-    return Object.entries(saves).map(([key, value]) => ({ [key]: value }));
 }
 
 /**

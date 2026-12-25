@@ -25,12 +25,12 @@ import {
     fieldDefault
 } from "../../shared/fields";
 import {
-    convertEnvironments,
-    convertLineBreaks
+    CONVERTERS,
+    openConverter
 } from "../../plugin/convert-notes";
 import { scripts } from "../../shared/layout-scripts";
 import type { Block } from "../../shared/layout-tree";
-import { layoutState } from "../../shared/layouts";
+import { layoutState, renameSkillBlocks } from "../../shared/layouts";
 import { confirm } from "src/modal/confirm";
 import { getDiceParsingDefaults } from "src/parser/dice-parsing";
 import { nanoid } from "src/util/util";
@@ -179,36 +179,22 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     }
                 );
             });
-        new Setting(additionalContainer)
-            .setName("Convert \\n to Line Breaks")
-            .setDesc(
-                "In quoted text, a line break (Shift+Enter) shows as a line break. This replaces every \\n already in your statblocks with a real one. You'll see which notes change first."
-            )
-            .addButton((b) =>
-                b
-                    .setButtonText("Find notes")
-                    .onClick(() =>
-                        convertLineBreaks(
-                            this.app,
-                            this.plugin.host.layoutBackups.folder
+        for (const { name, desc, conversion } of CONVERTERS) {
+            new Setting(additionalContainer)
+                .setName(name)
+                .setDesc(`${desc} You'll see which notes change first.`)
+                .addButton((b) =>
+                    b
+                        .setButtonText("Find notes")
+                        .onClick(() =>
+                            openConverter(
+                                this.app,
+                                this.plugin.host.layoutBackups.folder,
+                                conversion
+                            )
                         )
-                    )
-            );
-        new Setting(additionalContainer)
-            .setName("Copy Environments Into Statblocks")
-            .setDesc(
-                "Gives each statblock without an environment the one in its note's frontmatter, so the Bestiary view reads it from the statblock. You'll see which notes change first."
-            )
-            .addButton((b) =>
-                b
-                    .setButtonText("Find notes")
-                    .onClick(() =>
-                        convertEnvironments(
-                            this.app,
-                            this.plugin.host.layoutBackups.folder
-                        )
-                    )
-            );
+                );
+        }
         new Setting(additionalContainer)
             .setName("Enable Debug Messages")
             .setDesc(
@@ -415,6 +401,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
         if (!Array.isArray(layout.blocks))
             throw new Error("No blocks are defined in the layout.");
         layout.diceParsing ??= [];
+        renameSkillBlocks({ layouts: [layout], defaultLayouts: {} });
         const { settings } = this.plugin;
         if (
             !settings.alwaysImport &&

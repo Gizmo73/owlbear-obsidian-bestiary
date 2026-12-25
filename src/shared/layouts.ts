@@ -162,6 +162,7 @@ export function addLayoutBack(data: LayoutData, layout: StoredLayout, label: str
   if (builtIn || data.layouts.some((l) => l.id === copy.id)) copy.id = newLayoutId();
   delete copy.edited;
   delete copy.removed;
+  renameSkillBlocks({ layouts: [copy], defaultLayouts: {} });
   data.layouts.push(copy);
   return copy;
 }
@@ -171,7 +172,28 @@ export function restoreSnapshot(data: LayoutData, snapshot: LayoutSnapshot): voi
   data.layouts = clone(snapshot.layouts);
   data.defaultLayouts = clone(snapshot.defaultLayouts);
   if (snapshot.default) data.default = snapshot.default;
+  renameSkillBlocks(data);
   repairLayoutIds(data); // older snapshots may hold layouts from before the IDs were repaired
+}
+
+// ------------------------------------------------------------ skillsaves is now skillprof
+
+/** Rename the field in the blocks that show it (changes `data`). Returns whether there were any. */
+export function renameSkillBlocks(data: Pick<LayoutData, "layouts" | "defaultLayouts">): boolean {
+  let changed = false;
+  const walk = (blocks: unknown) => {
+    for (const block of Array.isArray(blocks) ? (blocks as AnyBlock[]) : []) {
+      const fields = block?.properties;
+      if (Array.isArray(fields) && fields.includes("skillsaves")) {
+        block.properties = [...new Set(fields.map((f) => (f === "skillsaves" ? "skillprof" : f)))];
+        changed = true;
+      }
+      walk(block?.nested);
+      for (const condition of (block?.conditions as AnyBlock[] | undefined) ?? []) walk(condition.nested);
+    }
+  };
+  for (const layout of [...data.layouts, ...Object.values(data.defaultLayouts)]) walk(layout.blocks);
+  return changed;
 }
 
 // ------------------------------------------------------------ ability table

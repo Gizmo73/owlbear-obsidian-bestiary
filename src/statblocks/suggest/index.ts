@@ -10,12 +10,15 @@ import {
 import { endsInQuotes, escapeLineBreaks } from "../../shared/linebreaks";
 import type StatBlockPlugin from "src/main";
 import { fieldDefault, fillDefault } from "../../shared/fields";
+import { ABILITIES, SKILLS } from "../../shared/proficiency";
 import { Bestiary } from "src/bestiary/bestiary";
 enum SuggestContext {
     Layout,
     Creature,
     Property,
     Bool,
+    /** What it's proficient in. */
+    Proficiency,
     None
 }
 const STANDARD_FIELDS = [
@@ -37,6 +40,7 @@ const STANDARD_FIELDS = [
 export class StatblockSuggester extends EditorSuggest<string> {
     private _context: SuggestContext = SuggestContext.None;
     private _keys: string[];
+    private _choices: string[] = [];
     private _layout: string;
     private _fields: Map<string, string | undefined> = new Map();
     private _creature: Record<string, unknown> = {};
@@ -52,6 +56,10 @@ export class StatblockSuggester extends EditorSuggest<string> {
             }
             case SuggestContext.Creature: {
                 suggestions = this.plugin.api.getBestiaryNames();
+                break;
+            }
+            case SuggestContext.Proficiency: {
+                suggestions = this._choices;
                 break;
             }
             case SuggestContext.Layout: {
@@ -90,7 +98,8 @@ export class StatblockSuggester extends EditorSuggest<string> {
         if (!this.context) return;
         const { editor, start, end } = this.context;
         const [exists] =
-            editor.getLine(end.line).slice(end.ch).match(/^\] ?/) ?? [""];
+            (this._context !== SuggestContext.Proficiency &&
+                editor.getLine(end.line).slice(end.ch).match(/^\] ?/)) || [""];
         const insert =
             this._context === SuggestContext.Property
                 ? fillDefault(
@@ -160,6 +169,31 @@ export class StatblockSuggester extends EditorSuggest<string> {
                     ch: param.length + 2,
                     line: cursor.line
                 },
+                query
+            };
+        }
+        const proficiency =
+            /^(saves|skillprof)\+?:(.*[[,]|\s)\s*([^[\],]*)$/.exec(
+                line.slice(0, cursor.ch)
+            );
+        if (proficiency) {
+            const [, field, , query] = proficiency;
+            const all =
+                field === "saves"
+                    ? ABILITIES.map((ability) => ability.slice(0, 3))
+                    : SKILLS.flatMap((skill) => [skill, `${skill} x2`]);
+            if (all.includes(query.toLowerCase())) return null;
+            const taken = line
+                .slice(line.indexOf(":") + 1)
+                .split(/[[\],]/)
+                .map((name) => name.replace(/\s+x2\s*$/, "").trim());
+            this._context = SuggestContext.Proficiency;
+            this._choices = all.filter(
+                (name) => !taken.includes(name.replace(/ x2$/, ""))
+            );
+            return {
+                end: cursor,
+                start: { ch: cursor.ch - query.length, line: cursor.line },
                 query
             };
         }

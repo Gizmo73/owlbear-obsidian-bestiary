@@ -9,8 +9,8 @@ const levels = ["1st level (4 slots)", "2nd level (3 slots)", "3rd level (3 slot
 export const FIELD_DEFAULTS: Record<string, string> = {
   bestiary: "bestiary: true",
   stats: "stats: [{cursor}10, 10, 10, 10, 10, 10]",
-  saves: "saves:\n  - {cursor}dexterity: ",
-  skillsaves: "skillsaves:\n  - {cursor}perception: ",
+  saves: "saves: [{cursor}]",
+  skillprof: "skillprof: [{cursor}]",
   traits: traits("traits"),
   actions: traits("actions"),
   bonus_actions: traits("bonus_actions"),
