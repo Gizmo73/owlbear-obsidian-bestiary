@@ -180,16 +180,18 @@ export class StatblockSuggester extends EditorSuggest<string> {
             const [, field, , query] = proficiency;
             const all =
                 field === "saves"
-                    ? ABILITIES.map((ability) => ability.slice(0, 3))
+                    ? [...ABILITIES.map((ability) => ability.slice(0, 3)), "all+1"]
                     : SKILLS.flatMap((skill) => [skill, `${skill} x2`]);
             if (all.includes(query.toLowerCase())) return null;
             const taken = line
                 .slice(line.indexOf(":") + 1)
                 .split(/[[\],]/)
-                .map((name) => name.replace(/\s+x2\s*$/, "").trim());
+                .map((name) =>
+                    name.replace(/(\s*x2)?(\s*[+-]\s*\d+)?\s*$/, "").trim()
+                );
             this._context = SuggestContext.Proficiency;
             this._choices = all.filter(
-                (name) => !taken.includes(name.replace(/ x2$/, ""))
+                (name) => !taken.includes(name.replace(/ x2$|\+1$/, ""))
             );
             return {
                 end: cursor,

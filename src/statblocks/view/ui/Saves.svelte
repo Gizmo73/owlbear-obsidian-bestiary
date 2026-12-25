@@ -14,7 +14,11 @@
         return `${value >= 0 ? "+" : ""}${value}`;
     }
 
-    let arr: any[] = withBonuses(monster[item.properties[0]], monster);
+    let arr: any[] = withBonuses(
+        monster[item.properties[0]],
+        monster,
+        item.properties[0] !== "skillprof"
+    );
 
     if (item.callback) {
         try {

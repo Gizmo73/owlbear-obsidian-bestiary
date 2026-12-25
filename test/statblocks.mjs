@@ -388,6 +388,8 @@ async function proficiencies() {
   check("proficiencies are drawn as bonuses, in the list and the ability table", /Dexterity \+5 ?, ?Constitution \+7|Dexterity \+5 Constitution \+7/.test(at7) && /Perception \+4/.test(at7) && /Stealth \+8/.test(at7) && /Dex \+2 \+5/.test(at7) && /Con \+4 \+7/.test(at7) && /Wis \+1 \+1/.test(at7), at7);
   const at21 = await flat(`name: A\ncr: 21\n${stats}saves: [dex, con]\nskillprof: [perception, stealth x2]\n`);
   check("...that follow the CR", /Dex \+2 \+9/.test(at21) && /Perception \+8/.test(at21) && /Stealth \+16/.test(at21), at21);
+  const ring = await flat(`name: A\ncr: 7\n${stats}saves: [dex+2, con, all+1]\n`);
+  check("...with points on top, for one or all", ["Str +3 +4", "Dex +2 +8", "Con +4 +8", "Wis +1 +2"].every((s) => ring.includes(s)), ring);
   const older = await flat(`name: A\ncr: 7\n${stats}saves:\n  - dex: 9\nskillsaves:\n  - stealth: 11\n`);
   check("...and statblocks with numbers and skillsaves still work", /Dex \+2 \+9/.test(older) && /Stealth \+11/.test(older), older);
 
@@ -1067,7 +1069,7 @@ async function writing() {
   check("nothing is suggested in the middle of quoted text", (await pick([...top, 'tactics: "Runs.', "act"], "actions")) === null);
 
   const saves = await pick([...top, "saves: [dex, c"], "con");
-  check("inside saves, the abilities not yet in it are suggested", saves.lines.at(-1) === "saves: [dex, con" && saves.offered.join() === "con,cha", saves);
+  check("inside saves, the abilities not yet in it are suggested", saves.lines.at(-1) === "saves: [dex, con" && saves.offered.join() === "con,cha" && (await pick([...top, "saves: [dex+1, "], "")).offered.join() === "str,con,int,wis,cha,all+1", saves);
   const skills = await pick([...top, "skillprof: [stealth, p"], "perception x2");
   check("...and skills with their expertise", skills.lines.at(-1) === "skillprof: [stealth, perception x2" && !(await pick([...top, "skillprof: [stealth, "], "")).offered.some((s) => s.startsWith("stealth")), skills);
 

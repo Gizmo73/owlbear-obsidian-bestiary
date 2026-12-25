@@ -464,18 +464,21 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
   eq("...a number stays, in any form", [flat([{ dex: 9 }, "con"]), flat({ dex: 9 }), flat("dex, con")], ["dex 9,constitution 7", "dex 9", "dexterity 5,constitution 7"]);
   eq("...and what can't be worked out says so", [flat(["dxe"]), flat(["dex"], { cr: 7 }), flat(["dex"], { stats: arlon.stats })], ["dxe ?", "dexterity ?", "dexterity ?"]);
 
+  eq("+n goes on top, with expertise too", [flat(["dex+1", "con + 2", "wis-1"]), flat(["stealth x2+1", "perception+1"]), flat(["dex+1"], { ...arlon, cr: 21 })], ["dexterity 6,constitution 9,wisdom 3", "stealth 9,perception 5", "dexterity 10"]);
+  eq("all+n is for every save, without making it proficient", [flat(["dex", "all+1"]), flat([{ dex: 9 }, "all+1"]), S.withBonuses(["all+1"], arlon, false)], ["dexterity 6,strength 4,constitution 5,intelligence 2,wisdom 2,charisma 4", "dex 9,strength 4,constitution 5,intelligence 2,wisdom 2,charisma 4", [{ all: "?" }]]);
+
   const top = "name: Arlon\ncr: 7\nstats: [16, 14, 18, 12, 13, 17]\n";
   const convert = (text, field, more = {}) => {
     const c = S.convertList(top + text, field, { ...load(top + text), ...more }, (s) => load(s));
     return c && [c.source.slice(top.length), c.kept.join()];
   };
   eq("saves that fit become a list", convert("saves:\n  - dexterity: 5\n  - Con: +7\nac: 13\n", "saves"), ["saves: [dex, con]\nac: 13\n", ""]);
-  eq("...others keep their number, and are told", convert("saves:\n  - dexterity: 6\n  - wisdom: 4\n# mine\nac: 13\n", "saves"), ["saves:\n  - dexterity: 6\n  - wis\n# mine\nac: 13\n", "dexterity +6, not +5"]);
-  eq("...and nothing changes if none fit", convert("saves:\n  - dexterity: 6\n", "saves"), ["saves:\n  - dexterity: 6\n", "dexterity +6, not +5"]);
+  eq("...others keep their number, and are told", convert("saves:\n  - dexterity: 6\n  - wisdom: 4\n# mine\nac: 13\n", "saves"), ["saves:\n  - dexterity: 6\n  - wis\n# mine\nac: 13\n", "dexterity +6, not +5 (dex+1)"]);
+  eq("...and nothing changes if none fit", convert("saves:\n  - dexterity: 6\n", "saves"), ["saves:\n  - dexterity: 6\n", "dexterity +6, not +5 (dex+1)"]);
   eq("...nor in a list, or an empty field", [convert("saves: [dex]\n", "saves"), convert("saves:\n#  - strength: 0\nac: 1\n", "saves")], [["saves: [dex]\n", ""], ["saves:\n#  - strength: 0\nac: 1\n", ""]]);
   eq("skillsaves become skillprof, with expertise", convert("skillsaves:\n- athletics: 6\n- sleight_of_hand: 8\n", "skillsaves"), ["skillprof: [athletics, sleight of hand x2]\n", ""]);
   eq("...are renamed when no number fits or there's a remark", [convert("skillsaves:\n  - athletics: 7\n", "skillsaves"), convert("skillsaves:\n  - athletics: 6 # rage\n", "skillsaves"), convert("skillsaves: \nac: 1", "skillsaves")],
-    [["skillprof:\n  - athletics: 7\n", "athletics +7, not +6"], ["skillprof:\n  - athletics: 6 # rage\n", ""], ["skillprof: \nac: 1", ""]]);
+    [["skillprof:\n  - athletics: 7\n", "athletics +7, not +6 (athletics+1)"], ["skillprof:\n  - athletics: 6 # rage\n", ""], ["skillprof: \nac: 1", ""]]);
   eq("...and a statblock with a mistake is left alone", S.convertList('name: "a": b\nsaves:\n  - dex: 5', "saves", {}, (s) => load(s)), null);
   eq("stats can come from what it extends", S.convertLists("```statblock\nname: B\nextends: A\nsaves:\n  - dex: 5\n```\n", "saves", (own) => ({ ...arlon, ...own }), (s) => load(s)).text, "```statblock\nname: B\nextends: A\nsaves: [dex]\n```\n");
   eq("the old field name still works", S.renameSkills({ skillsaves: [1], "skillsaves+": [2], ac: 3 }), { ac: 3, skillprof: [1], "skillprof+": [2] });

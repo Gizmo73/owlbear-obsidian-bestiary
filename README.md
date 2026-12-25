@@ -52,8 +52,8 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
 - **Bestiary view**: in a Base, choose *Bestiary* as the view's layout. It sorts and filters by what's in the
   statblocks (needs Obsidian 1.10).
 - **Saves and skills**: list what a creature is proficient in, `saves: [dex, con]` and
-  `skillprof: [perception, stealth x2]` (`x2` is expertise). The bonuses follow its CR and stats. A number
-  is used as it is: `- dex: 9`.
+  `skillprof: [perception, stealth x2]` (`x2` is expertise). The bonuses follow its CR and stats.
+  `dex+1` adds a point, `all+1` adds one to every save, and a number is used as it is: `- dex: 9`.
 - **Converters**: Settings → Statblocks can update older notes: saves, `skillsaves`, environments in the
   frontmatter, and `\n`. They show what will change first, and can be undone.
 - **Layout backups**: kept in `Statblock Backups` in your vault; restore them from the settings.

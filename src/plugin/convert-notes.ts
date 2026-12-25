@@ -122,7 +122,7 @@ const proficiencyList = (field: "saves" | "skillsaves", what: string, title: str
   ],
   none: `There are no ${what} left to convert in your statblocks.`,
   left: (count) => `${howMany(count, "statblock")} will be left alone because of a mistake in it, or something that can't be converted safely.`,
-  kept: "These numbers aren't what CR and stats give, so they stay as they are. If one is only out of date, replace it with the name in the list:",
+  kept: "These numbers aren't what CR and stats give, so they stay as they are. Each shows what they give, and in brackets how to write it so that it keeps the difference and follows the CR. If one is only out of date, use just the name:",
 });
 const SAVES = proficiencyList("saves", "saves", "Convert saves to proficiencies", '"saves: [dex, con]"');
 const SKILLS = proficiencyList("skillsaves", "skills", "Convert skillsaves to skillprof", '"skillprof: [perception, stealth x2]"');
