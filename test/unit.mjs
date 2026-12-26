@@ -516,10 +516,12 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
     eq("line endings stay as they are, also where a note has both", S.replaceBlock("A\r\nB\n```encounter\r\ncreatures:\r\n```", "creatures:", null, "creatures:\n  - 1: Bat", "creatures:"), "A\r\nB\n```encounter\r\ncreatures:\r\n  - 1: Bat\r\n```\r\n\r\n```encounter\r\ncreatures:\r\n```");
     const names = new Set(['- "Strahd von Zarovich"', "bob"].map(S.nameKey));
     eq("named characters are marked by name", ["name: Strahd von Zarovich\ncr: 15", 'name: "Bob"\nnpc: false', "name: Ogre", "name: Bob\n cr: : 1"].map((t) => S.markNpc(t, names, parse)), ["name: Strahd von Zarovich\nnpc: true\ncr: 15", null, null, false]);
-    eq("NPCs go by the statblock, then the folder", [[{}, "Campaign/NPCs/A.md"], [{ npc: false }, "Campaign/NPCs/A.md"], [{ npc: true }, "A.md"], [{}, "Campaign/Statblocks/NPCs.md"]].map(([c, p]) => S.isNpc(c, p, S.folderNames("npcs, Deities"))), [true, false, true, false]);
+    eq("NPCs go by the statblock, then the tags", [[{}, ["NPC", "LiS"]], [{ npc: false }, ["NPC"]], [{ npc: true }, null], [{}, ["Creature"]], [{}, "#deity/old"]].map(([c, t]) => S.isNpc(c, t, "npc, Deity")), [true, false, true, false, true]);
+    eq("a block gets a name, another, or none", [S.renameEncounter("creatures:", "Bo: 2"), S.renameEncounter("party: X\nname: A\ncreatures:", "B"), S.renameEncounter("name: A\ncreatures:", "")], ['name: "Bo: 2"\ncreatures:', "party: X\nname: B\ncreatures:", "creatures:"]);
+    eq("a block is taken out, and nothing else", [S.removeBlock("A\r\n```encounter\ncreatures:\n```\n\nB", "creatures:", { from: 1, to: 1 }), fails(() => S.removeBlock("```encounter\ncreatures:\n  - Bat\n```", "creatures:", { from: 0, to: 0 }))], ["A\r\n\nB", "The block has chan"]);
 
     const made = S.parseBudgets("3 1 2 3 6\nminions 0 5\nsolo 7 1 2 3");
-    const beast = (name, cr, cr_role, type, environment, more = {}) => S.toCandidate({ name, cr, cr_role, type, environment, ...more }, "Statblocks/x.md", []);
+    const beast = (name, cr, cr_role, type, environment, more = {}) => S.toCandidate({ name, cr, cr_role, type, environment, ...more }, null, "");
     const all = [
       beast("Cave Troll", 5, "Brute", "Giant", "Underdark"), beast("Rot Troll", 3, "Skirmisher", "Giant", "Swamp"), beast("Troll Hexer", 2, "Controller", "Giant", "Swamp"), beast("Troll Whelp", 1, "Minion", "Giant", "Swamp"),
       beast("Knight", 3, "Soldier", "Humanoid", "Urban"), beast("Thief", 2, "Ambusher", "Humanoid (any race)", "Urban"), beast("Hermit", 2, "Support", "Humanoid", "Forest"),
@@ -533,7 +535,7 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
     const trolls = ask(["Troll King Bo"]);
     eq("suggestions around an NPC are its own kind, and as hard as asked", [trolls.options.length > 1, members(trolls).every((n) => /Troll/.test(n) && n !== "Troll King Bo"), difficulty(trolls, ["Troll King Bo"]), trolls.options[0].link], [true, true, ["Hard"], "troll"]);
     const lost = ask(["Lady Ash"]);
-    eq("without anything in common nothing is slipped in", [lost.options, /goes with Lady Ash.*whose side/.test(lost.notes.join())], [[], true]);
+    eq("without anything in common nothing is slipped in", [lost.options, /goes with Lady Ash.*“Allies”/.test(lost.notes.join())], [[], true]);
     eq("...until it's said where it is, or whose side it's on", [members(ask(["Lady Ash"], { environment: "urban" })), members(ask(["Lady Ash"], { side: "Trolls" })).every((n) => /Troll/.test(n))], [["Knight", "Thief"], true]);
     const anything = Array.from({ length: 20 }, () => ask([]));
     eq("random ones never have NPCs", [anything.every((r) => r.options.length), anything.flatMap(members).some((n) => /King|Lady/.test(n)), members(ask([], { environment: "swamp" })).every((n) => /Troll/.test(n))], [true, false, true]);

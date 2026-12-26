@@ -13,6 +13,8 @@ interface BlockInfo {
   encounter: StagedEncounter;
   who: Attendance;
   parsedOk: boolean;
+  /** What it's called without a `name:`. */
+  unnamed: string;
 }
 
 /** Lines inside callouts / quotes start with "> " (possibly nested). */
@@ -24,6 +26,8 @@ const CLOSE = /^(?:\s*>\s?)*\s*```\s*$/;
 function basename(path: string) {
   return path.split("/").pop()?.replace(/\.md$/, "") ?? path;
 }
+
+export const blockId = (path: string, name: string) => `block:${path}::${name}`;
 
 /**
  * Name and stable id for a block: its `name:`, else "Note › Heading". Several unnamed
@@ -50,18 +54,20 @@ function describe(
   const heading = above.length ? above[above.length - 1].heading : undefined;
 
   let ordinal = 1;
-  if (!block.name && text !== undefined && lineStart !== undefined) {
+  if (text !== undefined && lineStart !== undefined) {
     const lines = text.split("\n");
     const from = heading ? above[above.length - 1].position.start.line : 0;
     for (let i = from; i < lineStart; i++) if (OPEN.test(lines[i])) ordinal++;
   }
-  const label = block.name ?? [basename(path), heading].filter(Boolean).join(" › ");
-  const name = ordinal > 1 ? `${label} (${ordinal})` : label;
+  const label = [basename(path), heading].filter(Boolean).join(" › ");
+  const unnamed = ordinal > 1 ? `${label} (${ordinal})` : label;
+  const name = block.name ?? unnamed;
   return {
     parsedOk,
+    unnamed,
     who: { present: block.present, absent: block.absent },
     encounter: {
-      id: `block:${path}::${name}`,
+      id: blockId(path, name),
       name,
       from: basename(path),
       party: block.party,
@@ -215,7 +221,7 @@ class EncounterBlock extends MarkdownRenderChild {
 
 function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
   const section = ctx.getSectionInfo(el);
-  const { encounter, who, parsedOk } = describe(plugin, source, ctx.sourcePath, section?.text, section?.lineStart);
+  const { encounter, who, parsedOk, unnamed } = describe(plugin, source, ctx.sourcePath, section?.text, section?.lineStart);
   el.empty();
   const box = el.createDiv({ cls: "obb-encounter" });
   const head = box.createDiv({ cls: "obb-encounter-head" });
@@ -281,7 +287,7 @@ function render(plugin: OwlbearBestiaryBridge, source: string, el: HTMLElement, 
     }
     actions.createEl("button", { text: "Edit" }).addEventListener("click", () => {
       const now = ctx.getSectionInfo(el); // it may have moved since it was drawn
-      EncounterBuilder.open(plugin, { path: ctx.sourcePath, source, near: now && { from: now.lineStart, to: now.lineEnd } });
+      EncounterBuilder.open(plugin, { path: ctx.sourcePath, source, unnamed, near: now && { from: now.lineStart, to: now.lineEnd } });
     });
   };
   draw();
@@ -345,7 +351,8 @@ export function registerEncounters(plugin: OwlbearBestiaryBridge) {
     editorCheckCallback: (checking, editor, view) => {
       const block = blockAtCursor(editor);
       if (!block || !view.file) return false;
-      if (!checking) EncounterBuilder.open(plugin, { path: view.file.path, source: block.source, near: { from: block.lineStart, to: block.lineStart } });
+      const about = () => describe(plugin, block.source, view.file!.path, editor.getValue(), block.lineStart);
+      if (!checking) EncounterBuilder.open(plugin, { path: view.file.path, source: block.source, unnamed: about().unnamed, near: { from: block.lineStart, to: block.lineStart } });
       return true;
     },
   });
@@ -360,9 +367,10 @@ export function registerEncounters(plugin: OwlbearBestiaryBridge) {
       // On a line of its own, below this one if there's something on it.
       const block = "```encounter\ncreatures:\n```\n";
       const from = line.trim() ? at + 1 : at;
-      if (line.trim()) editor.replaceRange(`\n${block}`, { line: at, ch: line.length });
+      if (line.trim()) editor.replaceRange(`\n${block.trimEnd()}`, { line: at, ch: line.length });
       else editor.replaceRange(block, { line: at, ch: 0 }, { line: at, ch: line.length });
-      EncounterBuilder.open(plugin, { path: view.file.path, source: "creatures:", near: { from, to: from } });
+      const { unnamed } = describe(plugin, "creatures:", view.file.path, editor.getValue(), from);
+      EncounterBuilder.open(plugin, { path: view.file.path, source: "creatures:", unnamed, near: { from, to: from }, fresh: true });
       return true;
     },
   });

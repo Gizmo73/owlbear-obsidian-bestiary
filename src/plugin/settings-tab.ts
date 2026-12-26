@@ -109,16 +109,16 @@ export class BridgeSettingTab extends PluginSettingTab {
         });
     });
     new Setting(containerEl)
-      .setName("Folders with NPCs")
-      .setDesc("Creatures in a folder with one of these names are never suggested for an encounter. You can still pick them yourself. Separate the names with commas.")
+      .setName("Tags of NPCs")
+      .setDesc("Creatures whose note has one of these tags are never suggested for an encounter. You can still pick them yourself. Separate the tags with commas.")
       .addText((t) =>
-        t.setValue(s.npcFolders).onChange(async (v) => {
-          s.npcFolders = v;
+        t.setValue(s.npcTags).onChange(async (v) => {
+          s.npcTags = v;
           await this.plugin.saveForEncounters();
         }),
       );
     new Setting(containerEl)
-      .setName("Named characters in other folders")
+      .setName("Named characters without the tag")
       .setDesc('A statblock with "npc: true" isn\'t suggested either. This adds it to the ones you name.')
       .addButton((b) => b.setButtonText("Mark…").onClick(() => new NamedCharactersModal(this.app, s.layoutBackupFolder).open()));
     new Setting(containerEl)

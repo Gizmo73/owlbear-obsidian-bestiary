@@ -4,10 +4,10 @@
 import { Modal, Notice, TFile, parseYaml } from "obsidian";
 import { crText, parseBudgets } from "../shared/difficulty";
 import { parseEncounterBlock } from "../shared/encounter";
-import { readPicks, renameEncounter, replaceBlock, writeEncounter, type Pick } from "../shared/encounter-text";
+import { readPicks, removeBlock, renameEncounter, replaceBlock, writeEncounter, type Pick } from "../shared/encounter-text";
 import { crew, type Attendance } from "../shared/levels";
 import { suggest, type Option, type Target } from "../shared/suggest";
-import { drawDifficulty, partyFor } from "./encounters";
+import { blockId, drawDifficulty, partyFor } from "./encounters";
 import type OwlbearBestiaryBridge from "./main";
 import { iconButton } from "./ui";
 
@@ -16,6 +16,10 @@ export interface Place {
   /** The block's text, and the lines of the note it's within. */
   source: string;
   near: { from: number; to: number } | null;
+  /** What the block is called without a name of its own. */
+  unnamed: string;
+  /** Just put there for this: it goes again if nothing is saved. */
+  fresh?: boolean;
 }
 
 const SHOWN = 30;
@@ -28,6 +32,8 @@ export class EncounterBuilder extends Modal {
   private picks: Pick[] = [];
   private who: Attendance = {};
   private party: string | undefined;
+  private name = "";
+  private saved = false;
   private side = "";
   private options: Option[] = [];
   private notes: string[] = [];
@@ -52,6 +58,7 @@ export class EncounterBuilder extends Modal {
     const builder = new EncounterBuilder(plugin, place);
     try {
       const block = parseEncounterBlock(parseYaml(place.source));
+      builder.name = block.name ?? "";
       builder.party = block.party;
       builder.who = { present: block.present, absent: block.absent };
       builder.picks = readPicks(place.source, parseYaml);
@@ -63,9 +70,12 @@ export class EncounterBuilder extends Modal {
   }
 
   onOpen() {
-    this.titleEl.setText("Edit encounter");
+    this.titleEl.setText(this.place.fresh ? "New encounter" : "Edit encounter");
     this.modalEl.addClass("obb-builder");
     const { contentEl } = this;
+    const name = contentEl.createEl("input", { type: "text", cls: "obb-builder-title", placeholder: `Name (${this.place.unnamed})`, value: this.name });
+    name.setAttribute("aria-label", "Name");
+    name.addEventListener("input", () => (this.name = name.value.trim()));
     this.listEl = contentEl.createDiv({ cls: "obb-builder-list" });
     this.ratingEl = contentEl.createDiv({ cls: "obb-encounter-rating" });
 
@@ -87,8 +97,8 @@ export class EncounterBuilder extends Modal {
     contentEl.createEl("h6", { text: "Suggest" });
     const ask = contentEl.createDiv({ cls: "obb-actions" });
     this.dropdown(ask, "Difficulty", TARGETS, last.target, (v) => (last.target = v as Target));
-    const side = ask.createEl("input", { type: "text", placeholder: "On the side of… (hobgoblin)" });
-    side.setAttribute("aria-label", "On the side of");
+    const side = ask.createEl("input", { type: "text", placeholder: "Allies, e.g. hobgoblin" });
+    side.setAttribute("aria-label", "Allies");
     side.addEventListener("input", () => (this.side = side.value));
     const most = ask.createEl("input", { type: "number", placeholder: "Most creatures", cls: "obb-builder-most" });
     most.setAttribute("aria-label", "Most creatures");
@@ -102,7 +112,9 @@ export class EncounterBuilder extends Modal {
     end.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const save = end.createEl("button", { text: "Save", cls: "mod-cta" });
     save.addEventListener("click", async () => {
-      if (await this.write(this.picks)) this.close();
+      if (!(await this.write(this.picks))) return;
+      this.saved = true;
+      this.close();
     });
 
     this.plugin.encounterRedraws.add(this.redraw);
@@ -113,6 +125,7 @@ export class EncounterBuilder extends Modal {
   onClose() {
     this.plugin.encounterRedraws.delete(this.redraw);
     this.contentEl.empty();
+    if (this.place.fresh && !this.saved) void this.discard();
   }
 
   private dropdown(parent: HTMLElement, label: string, options: [string, string][], value: string, change: (value: string) => void) {
@@ -273,23 +286,43 @@ export class EncounterBuilder extends Modal {
 
   /** Writes these creatures to the block (null: leaves it), and others to a new block below it. */
   private async write(picks: Pick[] | null, below?: Pick[]): Promise<boolean> {
-    const { path, source, near } = this.place;
+    const { path, source, near, unnamed } = this.place;
     try {
-      const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile)) throw new Error("The note isn't there any more.");
-      const change = picks ? writeEncounter(source, picks, this.who, parseYaml) : null;
-      const copy = below && writeEncounter(source, below, this.who, parseYaml);
-      await this.plugin.saveOpenNote(path);
-      await this.app.vault.process(file, (text) => {
-        const name = parseEncounterBlock(parseYaml(source)).name;
+      const before = parseEncounterBlock(parseYaml(source)).name ?? "";
+      const named = this.name === before ? source : renameEncounter(source, this.name);
+      const change = picks ? shifted(named, source, picks, this.who) : null;
+      const copy = below && shifted(named, source, below, this.who);
+      await this.change((text) => {
         let n = 2;
-        while (name && text.includes(`${name} (${n})`)) n++;
-        return replaceBlock(text, source, near, change, copy && name ? renameEncounter(copy, `${name} (${n})`) : copy);
+        while (this.name && text.includes(`${this.name} (${n})`)) n++;
+        return replaceBlock(text, source, near, change, copy && this.name ? renameEncounter(copy, `${this.name} (${n})`) : copy);
       });
+      if (picks) {
+        const now = this.name || unnamed;
+        await this.plugin.renameEncounter(blockId(path, before || unnamed), { id: blockId(path, now), name: now });
+      }
       return true;
     } catch (err) {
       new Notice(`The encounter wasn't saved: ${(err as Error).message}`, 10000);
       return false;
     }
   }
+
+  private async change(edit: (text: string) => string) {
+    const file = this.app.vault.getAbstractFileByPath(this.place.path);
+    if (!(file instanceof TFile)) throw new Error("The note isn't there any more.");
+    await this.plugin.saveOpenNote(this.place.path);
+    await this.app.vault.process(file, edit);
+  }
+
+  /** Takes the empty block out again. Leaves it if it was changed in the meantime. */
+  private async discard() {
+    await this.change((text) => removeBlock(text, this.place.source, this.place.near)).catch(() => {});
+  }
+}
+
+/** The block with these creatures, once its name was changed: that can move its lines. */
+function shifted(named: string, source: string, picks: Pick[], who: Attendance) {
+  const by = named.split("\n").length - source.split("\n").length;
+  return writeEncounter(named, by ? picks.map((p) => (p.line === undefined ? p : { ...p, line: p.line + by })) : picks, who, parseYaml);
 }

@@ -505,7 +505,7 @@ async function builder() {
   const notes = {
     "Statblocks/Rot Troll.md": creature("Rot Troll", 3, "Skirmisher", "Giant", "environment: Swamp\n"), "Statblocks/Cave Troll.md": creature("Cave Troll", 4, "Brute", "Giant"),
     "Statblocks/Troll Hexer.md": creature("Troll Hexer", 2, "Controller", "Giant"), "Statblocks/Troll Bo.md": creature("Troll Bo", 2, "Brute", "Giant"),
-    "Campaign/NPCs/Troll Ma.md": creature("Troll Ma", 2, "Brute", "Giant"), "Session.md": session,
+    "Troll Ma.md": creature("Troll Ma", 2, "Brute", "Giant").replace("---\n", "---\ntags:\n  - NPC\n"), "Session.md": session,
   };
   const fresh = JSON.stringify({ parties: [{ name: "LiS", members: ["A", "B", "C", "D"], level: 3 }], budgets: "3 1 2 3 6\nminions 0 5\nsolo 7 1 2 3", statblocks: { ...fsData, monsters: [], paths: ["/"] }, importedFromFantasyStatblocks: 1, importedFromInitiativeTracker: 1 });
   const page = await start({ mobile: true, disk: { [OUR_FILE]: fresh }, notes });
@@ -552,8 +552,49 @@ async function builder() {
   check("a block that changed in the meantime isn't overwritten", (await text()) === "Something else" && /changed in the meantime/.test((await page.evaluate(() => window.__notices)).at(-1)) && (await modal.count()) === 1);
   await modal.getByRole("button", { name: "Cancel" }).click();
 
+  // A name, which Owlbear's list follows.
+  const named = "# Fight\n\n```encounter\ncreatures:\n  - 1: Rot Troll\n```\n";
+  await page.evaluate((t) => window.__app.save("Session.md", t), named);
+  await draw("creatures:\n  - 1: Rot Troll");
+  await page.locator(".test-block").getByRole("button", { name: "Send to Owlbear" }).click();
+  await page.locator(".test-block").getByRole("button", { name: "Edit" }).click();
+  await modal.getByLabel("Name", { exact: true }).fill("Bridge");
+  await modal.getByRole("button", { name: "One Rot Troll more" }).click();
+  await modal.getByRole("button", { name: "Save" }).click();
+  await wait(page, 200);
+  check("the builder names an encounter", (await text()) === named.replace("creatures:\n  - 1", "name: Bridge\ncreatures:\n  - 2"), await text());
+  check("...also in Owlbear's list", (await ours(page)).encounters.map((e) => [e.id, e.name].join()).join() === "block:Session.md::Bridge,Bridge", (await ours(page)).encounters);
+
+  // New encounter, and Cancel.
+  const fresh2 = (body, line) => page.evaluate(([body, line]) => {
+    window.__app.save("Session.md", body);
+    let lines = body.split("\n");
+    const put = () => window.__app.save("Session.md", lines.join("\n"));
+    const editor = {
+      getCursor: () => ({ line, ch: 0 }), getLine: (n) => lines[n], lineCount: () => lines.length, getValue: () => lines.join("\n"),
+      replaceRange: (t, a, z = a) => { const at = (p) => lines.slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.ch; const all = lines.join("\n"); lines = (all.slice(0, at(a)) + t + all.slice(at(z))).split("\n"); put(); },
+    };
+    const command = window.__plugin.commands.find((c) => c.id === "new-encounter");
+    return command.editorCheckCallback(false, editor, { file: { path: "Session.md" } });
+  }, [body, line]);
+  for (const [body, line] of [["A\n\nB\n", 1], ["A\nB", 0], ["A\nB", 1], ["", 0]]) {
+    await fresh2(body, line);
+    const there = await text();
+    await modal.getByRole("button", { name: "Cancel" }).click();
+    await wait(page, 100);
+    check(`Cancel takes the new block out again (${JSON.stringify(body)}, line ${line})`, there.includes("```encounter\ncreatures:\n```") && (await text()) === body, [there, await text()]);
+  }
+  await fresh2("A\n\nB\n", 1);
+  check("a new encounter says so", /^New encounter/.test((await page.locator(".modal").innerText()).trim()) && (await modal.getByLabel("Allies").getAttribute("placeholder")) === "Allies, e.g. hobgoblin");
+  await modal.getByPlaceholder("Search your bestiary").fill("cave");
+  await modal.locator(".obb-builder-choice").first().click();
+  await modal.getByLabel("Name", { exact: true }).fill("Cave");
+  await modal.getByRole("button", { name: "Save" }).click();
+  await wait(page, 200);
+  check("...and Save keeps it", (await text()) === "A\n```encounter\nname: Cave\ncreatures:\n  - 1: Cave Troll\n```\n\nB\n", await text());
+
   await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
-  await page.locator(".setting-item").filter({ hasText: "Named characters in other folders" }).getByRole("button").click();
+  await page.locator(".setting-item").filter({ hasText: "Named characters without the tag" }).getByRole("button").click();
   await page.getByLabel("Names", { exact: true }).fill("Troll Bo\nNobody");
   await page.getByRole("button", { name: "Find notes" }).click();
   await wait(page);

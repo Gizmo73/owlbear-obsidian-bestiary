@@ -38,7 +38,6 @@ import {
 } from "../shared/encounter";
 import { classLevel, isCharacter, noteFor, type CharacterNote } from "../shared/levels";
 import { matchKey } from "../shared/names";
-import { folderNames } from "../shared/npc";
 import { toCandidate, type Candidate } from "../shared/suggest";
 
 interface StatblocksApi {
@@ -80,8 +79,8 @@ interface Settings {
   encounterParty: string;
   /** The encounter budgets, as text (src/shared/difficulty.ts). */
   budgets: string;
-  /** Folders with named characters, kept out of random encounters. Separated by commas. */
-  npcFolders: string;
+  /** Tags of named characters, kept out of suggested encounters. Separated by commas. */
+  npcTags: string;
   /** Each PC's token image in the GM's Owlbear library, for "Insert party". */
   tokenArt: Record<string, TokenArt>;
   /** Each creature's token image, for "Insert encounter" and "Add to Owlbear". */
@@ -107,7 +106,7 @@ const freshSettings = (): Settings => ({
   parties: [],
   encounterParty: "",
   budgets: "",
-  npcFolders: "NPCs, Deities",
+  npcTags: "NPC, Deity",
   tokenArt: {},
   creatureArt: {},
   encounters: [],
@@ -446,11 +445,14 @@ export default class OwlbearBestiaryBridge extends Plugin {
     if (this.forEncounters) return this.forEncounters;
     const api = window.FantasyStatblocks;
     if (!api?.isResolved()) return [];
-    const folders = folderNames(this.settings.npcFolders);
+    const tagsOf = (path: unknown) => {
+      const file = typeof path === "string" ? this.app.vault.getFileByPath(path) : null;
+      return file && this.app.metadataCache.getFileCache(file)?.frontmatter?.tags;
+    };
     const found: Candidate[] = [];
     for (const name of api.getBestiaryNames()) {
       const creature = this.creature(name);
-      if (creature && toEntry(creature)) found.push(toCandidate(creature, String(creature.path ?? ""), folders));
+      if (creature && toEntry(creature)) found.push(toCandidate(creature, tagsOf(creature.path), this.settings.npcTags));
     }
     return (this.forEncounters = found);
   }
@@ -664,6 +666,16 @@ export default class OwlbearBestiaryBridge extends Plugin {
 
   async stageEncounter(encounter: StagedEncounter) {
     this.settings.encounters = [...this.settings.encounters.filter((e) => e.id !== encounter.id), encounter];
+    await this.saveSettings();
+    this.push({ push: "encountersChanged" });
+  }
+
+  /** The block got another name, which is part of its id: it stays the same entry in Owlbear's list. */
+  async renameEncounter(id: string, now: { id: string; name: string }) {
+    const sent = this.staged(id);
+    if (!sent || id === now.id) return;
+    this.settings.encounters = this.settings.encounters.filter((e) => e === sent || e.id !== now.id);
+    Object.assign(sent, now);
     await this.saveSettings();
     this.push({ push: "encountersChanged" });
   }

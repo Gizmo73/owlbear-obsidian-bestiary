@@ -1,6 +1,7 @@
 // Who is in the party, and at what level: from each character's own note, unless a level is typed in.
 
 import { matchKey } from "./names";
+import { hasTag } from "./tags";
 
 export const MAX_LEVEL = 20;
 
@@ -18,9 +19,7 @@ export function classLevel(value: unknown): number | undefined {
   return toLevel(levels.reduce((sum, n) => sum + n, 0));
 }
 
-/** Tagged `Character`, as a list or text, with or without "#", or with one below it ("Character/Old"). */
-export const isCharacter = (tags: unknown) =>
-  [tags].flat().some((t) => typeof t === "string" && t.split(/[\s,]+/).some((tag) => /^#?character(\/|$)/i.test(tag)));
+export const isCharacter = (tags: unknown) => hasTag(tags, "Character");
 
 /** A character's note: one tagged as such. */
 export interface CharacterNote {

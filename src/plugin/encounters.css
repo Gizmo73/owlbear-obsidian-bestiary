@@ -147,3 +147,8 @@
 .setting-item input.obb-level {
   width: 4em;
 }
+.obb-builder input.obb-builder-title {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: var(--size-4-2);
+}

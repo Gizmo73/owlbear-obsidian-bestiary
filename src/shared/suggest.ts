@@ -56,7 +56,7 @@ const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}'’]+/u).fil
 const asText = (value: unknown) => (isBlank(value) || typeof value === "object" ? "" : String(value));
 
 /** `path` is its note's; the environment is only read from the statblock. */
-export function toCandidate(creature: Record<string, unknown>, path: string, npcFolders: string[]): Candidate {
+export function toCandidate(creature: Record<string, unknown>, tags: unknown, npcTags: string): Candidate {
   const [, type, more] = /^\s*([^(,]*)(.*)$/s.exec(asText(creature.type))!;
   const name = asText(creature.name).trim();
   const kind = type.trim().toLowerCase();
@@ -68,7 +68,7 @@ export function toCandidate(creature: Record<string, unknown>, path: string, npc
     type: kind,
     words: [...new Set(words)].filter((w) => w !== "any" && w !== "race"),
     environment: environments(creature.environment).map((e) => e.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").toLowerCase()),
-    npc: isNpc(creature, path, npcFolders),
+    npc: isNpc(creature, tags, npcTags),
   };
 }
 
@@ -308,7 +308,7 @@ export function suggest(all: Candidate[], wishes: Wishes, budgets: Budgets, seen
       const related = pool.filter((c) => kin.between(strongest, c) >= RELATED && c !== strongest).length;
       notes.push(
         `Nothing fits: ${related ? `the ${related} creature${related === 1 ? "" : "s"} that go with ${strongest.name} don't add up to ${Target} for this party` : `no creature of a fitting CR goes with ${strongest.name}`}. ` +
-          `${side ? "Try another word" : "Say whose side it's on"}${environment ? ", another environment" : strongest.environment.length ? "" : ", choose an environment"} or a lower difficulty.`,
+          `${side ? "Try another word" : "Type a kind of creature under “Allies”"}${environment ? ", another environment" : strongest.environment.length ? "" : ", choose an environment"} or a lower difficulty.`,
       );
     }
     return { notes, options };

@@ -1,15 +1,14 @@
-// Named characters: left out of random encounters. By `npc: true` in the statblock, or the note's folder.
+// Named characters: left out of random encounters. By `npc: true` in the statblock, or the note's tags.
 
 import { hasRealName } from "./creature";
+import { hasTag } from "./tags";
 
 type Fields = Record<string, unknown>;
 
-export const folderNames = (text: string) => text.split(",").map((f) => f.trim().toLowerCase()).filter(Boolean);
-
-/** `npc: false` brings a creature in one of the folders back. */
-export function isNpc(creature: Fields, path: string, folders: string[]): boolean {
+/** `npc: false` brings back a creature with one of these tags. */
+export function isNpc(creature: Fields, tags: unknown, npcTags: string): boolean {
   if (creature.npc !== undefined && creature.npc !== null && creature.npc !== "") return /^(true|yes)$/i.test(String(creature.npc));
-  return path.toLowerCase().split("/").slice(0, -1).some((folder) => folders.includes(folder));
+  return hasTag(tags, npcTags);
 }
 
 /** The statblock with `npc: true` under its name. null if it isn't one of `names` or says so already, `false` if it can't be added. */

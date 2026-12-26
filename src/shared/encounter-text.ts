@@ -93,20 +93,25 @@ function setLine(out: (string | null)[], field: string, value: string | null) {
 }
 const sorted = (creatures: CreatureSpec[]) => creatures.map((c) => JSON.stringify([c.name, c.count, c.hp, c.ac, c.mod, !!c.hidden, !!c.ally])).sort();
 
-/** With another name; unchanged if it has none. */
-export const renameEncounter = (source: string, name: string) =>
-  source.replace(/^name\s*:.*$/m, () => `name: ${plain(name) ? name : JSON.stringify(name)}`);
+/** With this name; without one if it's empty. */
+export function renameEncounter(source: string, name: string): string {
+  const line = name ? `name: ${plain(name) ? name : JSON.stringify(name)}` : "";
+  if (/^name\s*:/m.test(source)) return name ? source.replace(/^name\s*:.*$/m, () => line) : source.replace(/^name\s*:.*(\n|$)/m, "");
+  return name ? `${line}\n${source}` : source;
+}
 
 // ------------------------------------------------------------ the block in its note
 
 const OPEN = /^((?:\s*>\s?)*\s*)```encounter\b/;
 const CLOSE = /^(?:\s*>\s?)*\s*```\s*$/;
 
+type Near = { from: number; to: number } | null;
+
 /**
- * A note with one of its blocks replaced (null: left as it is), and another put below it. `near` are the lines it's within, if
- * that's known. Throws if the block isn't there any more as `source` has it, or it can't be told which it is.
+ * The block's lines in the note. `near` are the lines it's within, if that's known. Throws if the block isn't
+ * there any more as `source` has it, or it can't be told which it is.
  */
-export function replaceBlock(note: string, source: string, near: { from: number; to: number } | null, change: string | null, below?: string): string {
+function findBlock(note: string, source: string, near: Near) {
   // Lines keep their own ending: a note can have both kinds.
   const all = note.split("\n");
   const lines = all.map((l) => l.replace(/\r$/, ""));
@@ -124,7 +129,18 @@ export function replaceBlock(note: string, source: string, near: { from: number;
   const inside = near ? found.filter((f) => f.from >= near.from && f.from <= near.to) : found;
   const block = inside.find((f) => f.from === near?.from) ?? (inside.length === 1 ? inside[0] : found.length === 1 ? found[0] : undefined);
   if (!block) throw new Error(found.length ? "There are several blocks just like this one. Give it a name first." : "The block has changed in the meantime. Open it again.");
-  const { from, to, prefix } = block;
+  return { all, ...block };
+}
+
+/** A note without one of its blocks. */
+export function removeBlock(note: string, source: string, near: Near): string {
+  const { all, from, to } = findBlock(note, source, near);
+  return [...all.slice(0, from), ...all.slice(to + 1)].join("\n");
+}
+
+/** A note with one of its blocks replaced (null: left as it is), and another put below it. */
+export function replaceBlock(note: string, source: string, near: Near, change: string | null, below?: string): string {
+  const { all, from, to, prefix } = findBlock(note, source, near);
   const end = all[from].endsWith("\r") ? "\r" : "";
   const quoted = (text: string) => text.trimEnd().split("\n").map((l) => (prefix + l).trimEnd() + end);
   const more = below === undefined ? [] : quoted(`\n\`\`\`encounter\n${below.trimEnd()}\n\`\`\``);
