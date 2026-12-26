@@ -3,8 +3,7 @@
 // expertise, "dex+1" is a point on top, and "all+1" in saves is one for every save, proficient or not.
 // A number (`- dex: 9`) is used as it is.
 
-import { abilityModifier, isBlank, proficiency, signed } from "./creature";
-import { mapStatblocks } from "./linebreaks";
+import { abilityModifier, isBlank, proficiency } from "./creature";
 
 type Fields = Record<string, unknown>;
 
@@ -88,117 +87,4 @@ export function renameSkills<T extends object>(creature: T): T {
     delete renamed[key];
   }
   return renamed as T;
-}
-
-// ------------------------------------------------------------ converting
-
-export interface ConvertedList {
-  source: string;
-  changed: boolean;
-  /** Numbers that aren't what CR and stats give: "dexterity +6, not +5 (dex+1)". */
-  kept: string[];
-}
-
-const scalar = (value: unknown) => (typeof value === "number" || /^[+-]?\d+$/.test(String(value)) ? String(value) : JSON.stringify(value));
-
-/**
- * Turn the numbers in a statblock's `saves` or `skillsaves` into proficiencies where they are what the
- * creature's CR and stats give, and call the second `skillprof`. Everything else keeps its number.
- * `creature` has what it inherits. null if it can't be done without changing something else.
- */
-export function convertList(source: string, field: "saves" | "skillsaves", creature: Fields, parse: (source: string) => unknown): ConvertedList | null {
-  const same = { source, changed: false, kept: [] };
-  const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const lines = source.split(/\r?\n/);
-  const names = field === "saves" ? ["saves", "saves+"] : ["skillsaves", "skillsaves+", "skillprof", "skillprof+"];
-  let before: Fields;
-  try {
-    before = parse(source) as Fields;
-  } catch {
-    return names.some((n) => lines.some((l) => l.startsWith(`${n}:`))) ? null : same;
-  }
-  const kept: string[] = [];
-  const expected: Fields = { ...before };
-  for (const name of names) {
-    if (!before || !Object.hasOwn(before, name)) continue;
-    const start = lines.findIndex((l) => l.startsWith(`${name}:`));
-    if (start < 0) return null;
-    let end = start + 1;
-    while (end < lines.length && /^(\s|-\s|#|$)/.test(lines[end])) end++;
-    while (end > start + 1 && !lines[end - 1].trim()) end--;
-    const now = name.replace("skillsaves", "skillprof");
-    if (now !== name && Object.hasOwn(before, now)) return null; // it has both
-    const own = lines.slice(start, end);
-    const comments = own.slice(1).filter((l) => /^\s*#/.test(l));
-    const entries = proficiencies(before[name]).flatMap((e) => (e && typeof e === "object" ? Object.entries(e).map(([k, v]) => ({ [k]: v })) : [e]));
-
-    let numbers = 0;
-    const written = entries.map((entry) => {
-      if (typeof entry === "string") return entry;
-      if (!entry || typeof entry !== "object") return null;
-      const [key, value] = Object.entries(entry)[0];
-      const is = known(key);
-      const n = isBlank(value) ? NaN : Number(value);
-      const expect = is && bonus(creature, is.ability, 1);
-      if (is && expect !== null && Number.isFinite(n)) {
-        const short = field === "saves" ? is.name.slice(0, 3) : is.name;
-        if (n === expect) return short;
-        if (field === "skillsaves" && n === bonus(creature, is.ability, 2)) return `${short} x2`;
-        kept.push(`${is.name} ${signed(n)}, not ${signed(expect!)} (${short}${signed(n - expect!)})`);
-      }
-      numbers++;
-      return isBlank(value) ? `${key}:` : `${key}: ${scalar(value)}`;
-    });
-    const shorter = entries.some((entry, i) => typeof entry === "object" && typeof written[i] === "string" && !written[i]!.includes(":"));
-    // A remark behind a value would be lost: then only the name changes.
-    const remarks = own.some((l) => /\S.*\s#/.test(l));
-    if (!shorter || remarks || written.includes(null)) {
-      lines[start] = lines[start].replace(name, now);
-      expected[now] = before[name];
-    } else {
-      const text = numbers ? [`${now}:`, ...written.map((w) => `  - ${w}`)] : [`${now}: [${written.join(", ")}]`];
-      lines.splice(start, end - start, ...text, ...comments);
-      expected[now] = null; // checked below
-    }
-    if (now !== name) delete expected[name];
-  }
-  const text = lines.join(eol);
-  if (text === source) return { ...same, kept };
-  try {
-    const after = parse(text) as Fields;
-    // Nothing else changed, and every bonus is still what it was.
-    for (const name of names) {
-      const now = name.replace("skillsaves", "skillprof");
-      if (!Object.hasOwn(before, name)) continue;
-      const bonuses = (value: unknown) => JSON.stringify(withBonuses(value, creature).flatMap(Object.entries).map(([k, v]) => [known(k)?.name ?? k, isBlank(v) ? null : String(v).replace("+", "")]));
-      if (bonuses(after[now]) !== bonuses(before[name])) return null;
-      delete expected[now];
-      delete after[now];
-    }
-    if (JSON.stringify(after) !== JSON.stringify(expected)) return null;
-  } catch {
-    return null;
-  }
-  return { source: text, changed: true, kept };
-}
-
-/** `convertList` for each statblock in a note. `find` gives a creature with what it inherits. */
-export function convertLists(note: string, field: "saves" | "skillsaves", find: (own: Fields) => Fields, parse: (source: string) => unknown) {
-  let count = 0;
-  let left = 0;
-  const kept: string[] = [];
-  const text = mapStatblocks(note, (source) => {
-    let own: Fields = {};
-    try {
-      own = (parse(source) as Fields) ?? {};
-    } catch {
-      // Told by convertList.
-    }
-    const result = convertList(source, field, find(own), parse);
-    if (!result) left++;
-    if (result?.changed) count++;
-    kept.push(...(result?.kept ?? []));
-    return result?.source ?? source;
-  });
-  return { text, count, left, kept };
 }

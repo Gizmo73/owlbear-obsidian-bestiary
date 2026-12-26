@@ -6,10 +6,27 @@ import { Watcher } from "src/watcher/watcher";
 import { stringify } from "src/util/util";
 import type { EventRef, Workspace } from "obsidian";
 
+interface FromNote {
+    creature: Monster;
+    path: string;
+    /** The note has the property for it. */
+    marked: boolean;
+}
+/** Names that only differ in capitals are the same creature. */
+const keyOf = (name: string) => String(name).trim().toLowerCase();
+/** Of several notes with a creature, the one meant for it is used, then the one with the shortest path. */
+const byNote = (a: FromNote, b: FromNote) =>
+    Number(b.marked) - Number(a.marked) ||
+    a.path.length - b.path.length ||
+    a.path.localeCompare(b.path);
+
 class BestiaryClass {
     #bestiary: Map<string, Monster> = new Map();
     #local: Map<string, Monster> = new Map();
+    /** The creatures from notes that are shown, by `keyOf` their name. */
     #ephemeral: Map<string, Monster> = new Map();
+    /** All of them by that key, the one that's shown first. */
+    #inNotes: Map<string, FromNote[]> = new Map();
 
     #resolved = false;
 
@@ -177,33 +194,65 @@ class BestiaryClass {
             this.#bestiary.delete(name);
         }
         this.#local.delete(name);
-        if (this.#ephemeral.has(name)) this.#show(this.#ephemeral.get(name));
+        const fromNote = this.#ephemeral.get(keyOf(name));
+        if (fromNote?.name === name) this.#show(fromNote);
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();
-    }
-    addEphemeralCreature(creature: Monster) {
-        if (!creature.name) return;
-        creature = renameSkills(creature);
-        this.#ephemeral.set(creature.name, creature);
-        this.#show(creature);
-        this.#events.trigger(
-            "fantasy-statblocks:bestiary:creature-added",
-            creature
-        );
-        this.#triggerSort();
-        this.#triggerUpdatedCallbacks();
     }
     /**
-     * @param path Only remove it if it came from this note (another note may have the same creature).
+     * These are the creatures in this note now. One that another note has too is only shown once.
+     * @param partial Not all of the note could be read: what it had before stays.
      */
-    removeEphemeralCreature(name: string, path?: string) {
-        const creature = this.#ephemeral.get(name);
-        if (path && creature?.path !== path) return;
-        this.#removeFromIndex(this.#bestiary.get(name));
-        this.#bestiary.delete(name);
-        this.#ephemeral.delete(name);
-        // A creature saved in settings shows again under that name.
-        if (this.#local.has(name)) this.#show(this.#local.get(name));
+    setNoteCreatures(
+        path: string,
+        creatures: Monster[],
+        { marked = false, partial = false } = {}
+    ) {
+        const own = new Map<string, FromNote>();
+        for (const creature of creatures) {
+            if (!creature.name) continue;
+            const key = keyOf(creature.name);
+            if (own.has(key)) continue;
+            own.set(key, { creature: renameSkills(creature), path, marked });
+        }
+        const keys = new Set(own.keys());
+        for (const [key, all] of this.#inNotes) {
+            if (!all.some((c) => c.path === path)) continue;
+            if (partial && !own.has(key)) continue;
+            keys.add(key);
+            this.#inNotes.set(key, all.filter((c) => c.path !== path));
+        }
+        for (const key of keys) {
+            const all = [...(this.#inNotes.get(key) ?? [])];
+            if (own.has(key)) all.push(own.get(key));
+            if (all.length) this.#inNotes.set(key, all.sort(byNote));
+            else this.#inNotes.delete(key);
+            this.#showFromNotes(key);
+        }
+        if (keys.size) this.#changed();
+    }
+    #showFromNotes(key: string) {
+        const old = this.#ephemeral.get(key);
+        const now = this.#inNotes.get(key)?.[0].creature;
+        if (old === now) return;
+        if (old && old.name !== now?.name) {
+            this.#removeFromIndex(this.#bestiary.get(old.name));
+            this.#bestiary.delete(old.name);
+            // A creature saved in settings shows again under that name.
+            if (this.#local.has(old.name)) this.#show(this.#local.get(old.name));
+        }
+        if (now) {
+            this.#ephemeral.set(key, now);
+            this.#show(now);
+            this.#events.trigger(
+                "fantasy-statblocks:bestiary:creature-added",
+                now
+            );
+        } else {
+            this.#ephemeral.delete(key);
+        }
+    }
+    #changed() {
         this.#triggerUpdatedCallbacks();
         this.#triggerSort();
     }
@@ -213,7 +262,9 @@ class BestiaryClass {
             if (this.isLocal(name)) {
                 this.removeLocalCreature(name);
             } else {
-                this.removeEphemeralCreature(name);
+                this.#inNotes.delete(keyOf(name));
+                this.#showFromNotes(keyOf(name));
+                this.#changed();
             }
         }
     }
@@ -273,7 +324,7 @@ class BestiaryClass {
         return Array.from(this.#bestiary.keys()).sort();
     }
     hasCreature(name: string): boolean {
-        return this.#bestiary.has(name);
+        return !!this.get(name);
     }
     /** The creature and everything it extends, from near to far. */
     #lineage(
@@ -287,7 +338,7 @@ class BestiaryClass {
                 console.info(`Circular extend dependency detected in ${path}`);
                 continue;
             }
-            const extended = this.#bestiary.get(name);
+            const extended = this.get(name);
             if (extended) lineage.push(...this.#lineage(extended, [...path, name]));
         }
         return lineage;
@@ -310,14 +361,17 @@ class BestiaryClass {
     getCreatureFromBestiarySync(name: string): Partial<Monster> | null {
         if (!this.isResolved())
             throw new Error("The bestiary is not fully resolved.");
-        const creature = this.#bestiary.get(name);
+        const creature = this.get(name);
         if (!creature) return null;
         return Object.assign({}, ...this.getExtensions(creature).reverse());
     }
 
     /** The creature as it was written, without what it extends. */
-    get(name: string) {
-        return this.#bestiary.get(name);
+    get(name: string): Monster | undefined {
+        return (
+            this.#bestiary.get(name) ??
+            (name ? this.#ephemeral.get(keyOf(name)) : undefined)
+        );
     }
 }
 

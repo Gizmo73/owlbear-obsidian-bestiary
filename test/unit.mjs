@@ -351,11 +351,8 @@ eq("quotes that don't open quoted text are left alone", parse("speed: 30' fly 5'
 eq("escapes in quotes keep their meaning", parse('a: "x \\"y\\" \\\\n z\\n1\n2"'), { a: 'x "y" \\n z\n1\n2' });
 eq("unclosed quotes are left for the parser", S.escapeLineBreaks('a: "one\n  two'), 'a: "one\n  two');
 eq("inside or outside quotes at the cursor", [S.endsInQuotes('a: "one\n tw'), S.endsInQuotes('a: "one"\nb'), S.endsInQuotes("a: 30'\nb")], [true, false, false]);
-const lb = 'tactics: "One.\\nTwo [[X]].\\n\\nThree."\nt:\n  - name: S\n    desc: "a\\n    b\\nc \\\\n d"\nplain: a\\nb\n';
-const conv = S.realLineBreaks(lb);
-eq("converting \\n: real breaks, except before indented text and outside double quotes", [conv.text, conv.count, conv.kept], ['tactics: "One.\n  Two [[X]].\n\n  Three."\nt:\n  - name: S\n    desc: "a\\n    b\n      c \\\\n d"\nplain: a\\nb\n', 4, 1]);
-eq("...reads the same as before", parse(conv.text), parse(lb));
-eq("only statblock code blocks are touched", S.mapStatblocks("a\n```js\nx\n```\n```statblock\ny\n```\n```\nz\n```", (s) => s.toUpperCase()), "a\n```js\nx\n```\n```statblock\nY\n```\n```\nz\n```");
+eq("every statblock in a note is found, also in a callout or a list", S.findStatblocks("```statblock\nname: A\n```\ntext ```x```\n> ~~~statblock\r\n> name: B\r\n> t: >\r\n> ~~~\r\n- x\n  ```statblock\n  name: C\n    y\n  ```\n"), ["name: A", "name: B\nt: >", "name: C\n  y"]);
+eq("...but not one in another block, without an end, or of another kind", S.findStatblocks("````md\n```statblock\nname: A\n```\n````\n```statblock-button\n```\n```\nname: B\n```\n> ```statblock\n> name: C\nafter\n```statblock\nname: D\n"), []);
 
 // ------------------------------------------------------------ problems, new creatures, field defaults
 const problem = (s) => { const p = S.findProblem(s); return p && [p.line, p.message.slice(0, 32)]; };
@@ -445,17 +442,6 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
 
 {
   const { load } = await import("js-yaml");
-  const add = (source, ...values) => S.addEnvironment(source, values, (s) => load(s));
-  eq("an environment goes under the type", add("name: Imp\ntype: fiend\nac: 13\n", "Forest"), "name: Imp\ntype: fiend\nenvironment: Forest\nac: 13\n");
-  eq("...or in the empty field, several and links too", add('name: Imp\r\nenvironment:\r\nac: 13\r\n', "[[Nine Hells]]", "Forest"), 'name: Imp\r\nenvironment:\r\n  - "[[Nine Hells]]"\r\n  - Forest\r\nac: 13\r\n');
-  eq("...or under the name, if the type takes more lines", add('name: Imp\ntype: "fiend\n  (devil)"\n', "Forest"), 'name: Imp\nenvironment: Forest\ntype: "fiend\n  (devil)"\n');
-  eq("...unless it has one, or isn't a creature", [add("name: Imp\nenvironment: Cave", "Forest"), add("monster: Imp", "Forest"), add("name: Imp")], [null, null, null]);
-  eq("a statblock with a mistake is left alone", add('name: Imp\ntype: "a": b', "Forest"), false);
-  eq("text YAML would read as something else is quoted", add("name: Imp", "No"), 'name: Imp\nenvironment: "No"');
-}
-
-{
-  const { load } = await import("js-yaml");
   // Arlon's: +3 proficiency, Dex 14, Con 18, Wis 13
   const arlon = { cr: 7, stats: [16, 14, 18, 12, 13, 17] };
   const flat = (value, c = arlon) => S.withBonuses(value, c).map((s) => Object.entries(s).flat().join(" ")).join();
@@ -467,20 +453,6 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
   eq("+n goes on top, with expertise too", [flat(["dex+1", "con + 2", "wis-1"]), flat(["stealth x2+1", "perception+1"]), flat(["dex+1"], { ...arlon, cr: 21 })], ["dexterity 6,constitution 9,wisdom 3", "stealth 9,perception 5", "dexterity 10"]);
   eq("all+n is for every save, without making it proficient", [flat(["dex", "all+1"]), flat([{ dex: 9 }, "all+1"]), S.withBonuses(["all+1"], arlon, false)], ["dexterity 6,strength 4,constitution 5,intelligence 2,wisdom 2,charisma 4", "dex 9,strength 4,constitution 5,intelligence 2,wisdom 2,charisma 4", [{ all: "?" }]]);
 
-  const top = "name: Arlon\ncr: 7\nstats: [16, 14, 18, 12, 13, 17]\n";
-  const convert = (text, field, more = {}) => {
-    const c = S.convertList(top + text, field, { ...load(top + text), ...more }, (s) => load(s));
-    return c && [c.source.slice(top.length), c.kept.join()];
-  };
-  eq("saves that fit become a list", convert("saves:\n  - dexterity: 5\n  - Con: +7\nac: 13\n", "saves"), ["saves: [dex, con]\nac: 13\n", ""]);
-  eq("...others keep their number, and are told", convert("saves:\n  - dexterity: 6\n  - wisdom: 4\n# mine\nac: 13\n", "saves"), ["saves:\n  - dexterity: 6\n  - wis\n# mine\nac: 13\n", "dexterity +6, not +5 (dex+1)"]);
-  eq("...and nothing changes if none fit", convert("saves:\n  - dexterity: 6\n", "saves"), ["saves:\n  - dexterity: 6\n", "dexterity +6, not +5 (dex+1)"]);
-  eq("...nor in a list, or an empty field", [convert("saves: [dex]\n", "saves"), convert("saves:\n#  - strength: 0\nac: 1\n", "saves")], [["saves: [dex]\n", ""], ["saves:\n#  - strength: 0\nac: 1\n", ""]]);
-  eq("skillsaves become skillprof, with expertise", convert("skillsaves:\n- athletics: 6\n- sleight_of_hand: 8\n", "skillsaves"), ["skillprof: [athletics, sleight of hand x2]\n", ""]);
-  eq("...are renamed when no number fits or there's a remark", [convert("skillsaves:\n  - athletics: 7\n", "skillsaves"), convert("skillsaves:\n  - athletics: 6 # rage\n", "skillsaves"), convert("skillsaves: \nac: 1", "skillsaves")],
-    [["skillprof:\n  - athletics: 7\n", "athletics +7, not +6 (athletics+1)"], ["skillprof:\n  - athletics: 6 # rage\n", ""], ["skillprof: \nac: 1", ""]]);
-  eq("...and a statblock with a mistake is left alone", S.convertList('name: "a": b\nsaves:\n  - dex: 5', "saves", {}, (s) => load(s)), null);
-  eq("stats can come from what it extends", S.convertLists("```statblock\nname: B\nextends: A\nsaves:\n  - dex: 5\n```\n", "saves", (own) => ({ ...arlon, ...own }), (s) => load(s)).text, "```statblock\nname: B\nextends: A\nsaves: [dex]\n```\n");
   eq("the old field name still works", S.renameSkills({ skillsaves: [1], "skillsaves+": [2], ac: 3 }), { ac: 3, skillprof: [1], "skillprof+": [2] });
 }
 
@@ -514,8 +486,6 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
     eq("...and one that changed, or can't be told apart, isn't touched", [fails(() => S.replaceBlock(quoted, "creatures:", null, "x")), fails(() => S.replaceBlock(quoted, "creatures:\n  - Bat", null, "x"))], ["The block has chan", "There are several "]);
 
     eq("line endings stay as they are, also where a note has both", S.replaceBlock("A\r\nB\n```encounter\r\ncreatures:\r\n```", "creatures:", null, "creatures:\n  - 1: Bat", "creatures:"), "A\r\nB\n```encounter\r\ncreatures:\r\n  - 1: Bat\r\n```\r\n\r\n```encounter\r\ncreatures:\r\n```");
-    const names = new Set(['- "Strahd von Zarovich"', "bob"].map(S.nameKey));
-    eq("named characters are marked by name", ["name: Strahd von Zarovich\ncr: 15", 'name: "Bob"\nnpc: false', "name: Ogre", "name: Bob\n cr: : 1"].map((t) => S.markNpc(t, names, parse)), ["name: Strahd von Zarovich\nnpc: true\ncr: 15", null, null, false]);
     eq("NPCs go by the statblock, then the tags", [[{}, ["NPC", "LiS"]], [{ npc: false }, ["NPC"]], [{ npc: true }, null], [{}, ["Creature"]], [{}, "#deity/old"]].map(([c, t]) => S.isNpc(c, t, "npc, Deity")), [true, false, true, false, true]);
     eq("a block gets a name, another, or none", [S.renameEncounter("creatures:", "Bo: 2"), S.renameEncounter("party: X\nname: A\ncreatures:", "B"), S.renameEncounter("name: A\ncreatures:", "")], ['name: "Bo: 2"\ncreatures:', "party: X\nname: B\ncreatures:", "creatures:"]);
     eq("a block is taken out, and nothing else", [S.removeBlock("A\r\n```encounter\ncreatures:\n```\n\nB", "creatures:", { from: 1, to: 1 }), fails(() => S.removeBlock("```encounter\ncreatures:\n  - Bat\n```", "creatures:", { from: 0, to: 0 }))], ["A\r\n\nB", "The block has chan"]);

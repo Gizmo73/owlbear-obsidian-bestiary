@@ -124,33 +124,41 @@ export function unclosedQuote(source: string): number | null {
 /** Is the end of this text inside quotes that haven't been closed yet? */
 export const endsInQuotes = (source: string) => unclosedQuote(source) !== null;
 
-/** Replace each "\n" in double-quoted text with a real line break, indented to fit. */
-export function realLineBreaks(source: string): { text: string; count: number; kept: number } {
-  let count = 0;
-  let kept = 0;
-  const text = replaceQuoted(source, (inner, { start, quote }) => {
-    if (quote !== '"') return quote + inner + quote;
-    const line = source.slice(source.lastIndexOf("\n", start - 1) + 1, start);
-    const indent = " ".repeat(/^[\s-]*/.exec(line)![0].length + 2);
-    const replaced = inner.replace(/\\([^\r\n])/g, (all, char: string, at: number) => {
-      if (char !== "n") return all;
-      const rest = inner.slice(at + 2);
-      // Spaces after a break would be lost as indentation, so such a break stays as it is.
-      if (/^([ \t]|\\[t ])/.test(rest)) {
-        kept++;
-        return all;
+/**
+ * What's in each `statblock` code block of a note, also in callouts. Not those shown as text inside
+ * another code block, or without an end.
+ */
+export function findStatblocks(note: string): string[] {
+  const found: string[] = [];
+  const lines = note.split(/\r?\n/);
+  const QUOTE = /^(?:[ \t]*>[ ]?)*/;
+  const depth = (quote: string) => quote.split(">").length - 1;
+  for (let i = 0; i < lines.length; i++) {
+    const quote = QUOTE.exec(lines[i])![0];
+    const open = /^([ \t]*)(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/.exec(lines[i].slice(quote.length));
+    if (!open) continue;
+    const [, indent, fence, language] = open;
+    const levels = depth(quote);
+    const body: string[] = [];
+    let closed = false;
+    while (++i < lines.length) {
+      // Only as many ">" as the block started with: any more are in its text.
+      const own = new RegExp(`^(?:[ \\t]*>[ ]?){${levels}}`).exec(lines[i]);
+      if (!own) {
+        i--; // the callout ended, and the block with it
+        break;
       }
-      count++;
-      return /^(\\n|\r?\n)/.test(rest) ? "\n" : `\n${indent}`;
-    });
-    return `"${replaced}"`;
-  });
-  return { text, count, kept };
-}
-
-/** Rewrite every `statblock` code block in a note. */
-export function mapStatblocks(note: string, change: (source: string) => string): string {
-  return note.replace(/^(```+)([^\S\r\n]*statblock[^\S\r\n]*\r?\n)([\s\S]*?)(?=^\1)/gm, (_all, fence: string, head: string, source: string) => fence + head + change(source));
+      const line = lines[i].slice(own[0].length);
+      const end = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (end?.startsWith(fence)) {
+        closed = true;
+        break;
+      }
+      body.push(line.startsWith(indent) ? line.slice(indent.length) : line);
+    }
+    if (closed && language === "statblock") found.push(body.join("\n"));
+  }
+  return found;
 }
 
 /**

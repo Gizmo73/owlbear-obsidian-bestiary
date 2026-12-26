@@ -169,12 +169,9 @@ async function settings() {
   const options = () => page.evaluate(() => [...document.querySelector(".statblock-settings select").options].map((o) => o.textContent).join());
   check("...nor offered as the default", (await options()) === "My Layout,My Layout (old)", await options());
   check("...but a note that names one still gets it", /Armor Class/.test(await draw(page, "name: Wolf\nac: 13\nlayout: Basic 5e Layout\ntactics: Hides.\n")) && (await page.locator("#out .basic-5e-layout").count()) === 1);
-  await row("Built-in Layouts").getByRole("button", { name: "Browse" }).click();
-  check("...and they can be added from the menu", (await page.locator(".modal .setting-item").count()) === 10);
-  await page.locator(".modal .setting-item").filter({ hasText: "Basic 5e Layout" }).getByRole("button", { name: "Add" }).click();
+  await row("Add Basic 5e Layout").getByRole("button", { name: "Add" }).click();
   await wait(page);
-  check("...which puts one in the list", (await rows()) === "Basic 5e Layout,My Layout,My Layout (old)" && (await page.locator(".modal .setting-item").count()) === 9, await rows());
-  await page.evaluate(() => document.querySelector(".modal-container").remove());
+  check("...and it can be added to the list", (await rows()) === "Basic 5e Layout,My Layout,My Layout (old)" && (await row("Add Basic 5e Layout").count()) === 0, await rows());
   await row("Basic 5e Layout").getByLabel("Delete").click();
   await wait(page);
   check("...and deleting it hides it again", (await rows()) === "My Layout,My Layout (old)", await rows());
@@ -376,6 +373,41 @@ async function inheritance() {
   await empty.close();
 }
 
+// ------------------------------------------------------------ several creatures in a note
+async function several() {
+  const creature = (name, ac, more = "") => `\`\`\`statblock\nname: ${name}\nac: ${ac}\n${more}\`\`\`\n`;
+  const gone = { id: "old-pf2e", name: "My PF2e", blocks: [block("ac1", "property", ["ac"])], edited: true };
+  const page = await start({
+    disk: { [FS_FILE]: JSON.stringify({ ...fsData, paths: ["/"], monsters: [], defaultLayouts: { "old-pf2e": gone, "old-fate": { ...gone, id: "old-fate", name: "Fate", removed: true } } }) },
+    notes: {
+      "A.md": `# Arc\n${creature("Zombie", 1)}\n${creature("Rahadin, First Form", 15)}\n> [!note]\n> ${creature("Rahadin, Second Form", 17).trim().replace(/\n/g, "\n> ")}\n`,
+      "Long folder/Zombie.md": `---\nstatblock: inline\n---\n${creature("Zombie", 8)}${creature("Zombie Ogre", 9)}`,
+      "Long folder/Copy of it.md": `---\nstatblock: inline\n---\n${creature("zombie", 99)}`,
+      "Session.md": creature("Bob", 3, "creature: Zombie\n"),
+      "No.md": `---\nstatblock: no\n---\n${creature("Left Out", 1)}`,
+      "Empty.md": `---\nstatblock:\n---\n${creature("Commoner", 1)}`,
+    },
+  });
+  const all = () => page.evaluate(() => [...window.FantasyStatblocks.getBestiary()].map(([name, c]) => `${name} ${c.ac}`).sort().join("|"));
+  const save = async (path, text) => { await page.evaluate(([p, t]) => window.__app.save(p, t), [path, text]); await wait(page, 600); };
+  check("every statblock is a creature, once by each name, from the note meant for it", (await all()) === "Rahadin, First Form 15|Rahadin, Second Form 17|Zombie 8|Zombie Ogre 9", await all());
+  check("a name in other capitals finds it", await page.evaluate(() => window.FantasyStatblocks.getCreatureFromBestiary("ZOMBIE").ac === 8));
+  await save("A.md", `${creature("Zombie", 1)}${creature("Rahadin, First Form", '"16')}${creature("Strahd", 18)}`);
+  check("while one has a mistake in it, the note keeps what it had", (await all()) === "Rahadin, First Form 15|Rahadin, Second Form 17|Strahd 18|Zombie 8|Zombie Ogre 9", await all());
+  await save("A.md", `${creature("Zombie", 1)}${creature("Strahd", 18)}`);
+  check("creatures go when their block does", (await all()) === "Strahd 18|Zombie 8|Zombie Ogre 9", await all());
+  await save("Long folder/Zombie.md", "---\nstatblock: no\n---\n");
+  check("the next note's creature takes over when the first has gone", (await all()) === "Strahd 18|zombie 99", await all());
+  await save("Long folder/Copy of it.md", "Text");
+  check("...down to a note without the property", (await all()) === "Strahd 18|Zombie 1", await all());
+  await save("A.md", "Nothing");
+  check("...and none", (await all()) === "", await all());
+  const { layouts, defaultLayouts } = (await ours(page)).statblocks;
+  check("changes to a layout that isn't included any more are kept as the user's own", layouts.some((l) => l.name === "My PF2e") && !layouts.some((l) => l.name === "Fate") && !("old-pf2e" in defaultLayouts), [layouts.map((l) => l.name), Object.keys(defaultLayouts)]);
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ saves and skills from proficiencies
 async function proficiencies() {
   const stats = "stats: [16, 14, 18, 12, 13, 17]\n";
@@ -393,23 +425,6 @@ async function proficiencies() {
   const older = await flat(`name: A\ncr: 7\n${stats}saves:\n  - dex: 9\nskillsaves:\n  - stealth: 11\n`);
   check("...and statblocks with numbers and skillsaves still work", /Dex \+2 \+9/.test(older) && /Stealth \+11/.test(older), older);
 
-  const before = await flat("monster: Arlon\n");
-  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
-  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
-  const convert = async (name) => {
-    await page.locator(".setting-item").filter({ hasText: name }).getByRole("button", { name: "Find notes" }).click();
-    await wait(page);
-    const shown = await page.locator(".modal").innerText();
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
-    await wait(page, 600);
-    return shown;
-  };
-  const shown = await convert("Convert Saves to Proficiencies");
-  check("the saves converter lists the numbers that don't fit", /1 statblock in 1 note/.test(shown) && /Arlon\.md: dexterity \+6, not \+5/.test(shown), shown);
-  await convert("Convert skillsaves to skillprof");
-  const text = await page.evaluate(() => window.__app.text.get("Creatures/Arlon.md"));
-  check("both converters write proficiencies", text.includes("saves:\n  - dexterity: 6\n  - wis\nskillprof: [athletics, stealth x2]\n```"), text);
-  check("...that look the same", (await flat("monster: Arlon\n")) === before && /Stealth \+8/.test(before), [before, await flat("monster: Arlon\n")]);
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }
@@ -418,7 +433,7 @@ async function proficiencies() {
 async function button() {
   const npc = (own) => `---\ntags:\n  - NPC\n${own}---\n\`\`\`statblock-button\n\`\`\`\n\n\`\`\`statblock\nname: Iarno\ncr: 5\n\`\`\`\n`;
   const plain = (own) => `---\n${own}---\n\`\`\`statblock-button\n\`\`\`\n\n\`\`\`\nname: ${/no/.test(own) ? "Sildar" : "Gundren"}\ncr: 1\ntraits:\n#  - name:\n\`\`\`\nEnd.\n`;
-  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/NPCs/Iarno.md": npc("statblock: no\n"), "Creatures/NPCs/Halia.md": "Only text.\n", "Creatures/NPCs/Sildar.md": plain("statblock: no\n"), "Creatures/NPCs/Gundren.md": plain("statblock: inline\n") } });
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/NPCs/Iarno.md": npc("statblock: no\n"), "Creatures/NPCs/Halia.md": "Only text.\n", "Creatures/NPCs/Klarg.md": "```statblock\nname: Klarg\n```\n", "Creatures/NPCs/Sildar.md": plain("statblock: no\n"), "Creatures/NPCs/Gundren.md": plain("statblock: inline\n") } });
   const show = async (path, source = "") => {
     await page.evaluate(([path, source]) => {
       document.querySelector("#out")?.remove();
@@ -456,44 +471,17 @@ async function button() {
     const now = await text(`Creatures/NPCs/${name}.md`);
     check(`one press also makes the plain block a statblock (${was.trim()})`, now === plain(was).replace(was, "statblock: inline\n").replace("```\nname", "```statblock\nname") && (await names()).includes(name) && /^Using/.test(await state()), [now, await names()]);
   }
+  b = await show("Creatures/NPCs/Klarg.md");
+  check("a note without the property is in use when it has a statblock", (await state()) === "Using custom statblock Exclude" && (await names()).includes("Klarg"), await state());
+  await b.click();
+  await wait(page, 800);
+  check("...and can be excluded", /^---\nstatblock: '?no'?\n---\n/.test(await text("Creatures/NPCs/Klarg.md")) && !(await names()).includes("Klarg") && /^Excluding/.test(await state()), await text("Creatures/NPCs/Klarg.md"));
   b = await show("Creatures/NPCs/Halia.md", "Make a statblock\n");
   check("the button takes its label from the block", (await b.innerText()) === "Make a statblock");
   await b.click();
   await wait(page);
   const notices = await page.evaluate(() => window.__notices.join("|"));
   check("...adds the property if there is none, and says a statblock is missing", (await text("Creatures/NPCs/Halia.md")) === "---\nstatblock: inline\n---\nOnly text.\n" && /Halia will be in the bestiary once/.test(notices), [await text("Creatures/NPCs/Halia.md"), notices]);
-  check("no errors", page.errors.length === 0, page.errors);
-  await page.close();
-}
-
-// ------------------------------------------------------------ environments from the frontmatter
-async function environments() {
-  const creature = (name, own = "") => `---\nstatblock: inline\nenvironment:\n  - "[[Places/Forest|Forest]]"\n  - Hills\n---\n# Note\n\`\`\`statblock\nname: ${name}\ntype: beast\n${own}\`\`\`\nAfter.\n`;
-  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/Wolf.md": creature("Wolf"), "Creatures/Bat.md": creature("Bat", "environment: Cave\n") } });
-  const text = (name) => page.evaluate((n) => window.__app.text.get(`Creatures/${n}.md`), name);
-  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
-  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
-  const open = async () => {
-    await page.locator(".setting-item").filter({ hasText: "Copy Environments Into Statblocks" }).getByRole("button", { name: "Find notes" }).click();
-    await wait(page);
-    return page.locator(".modal").innerText();
-  };
-  const shown = await open();
-  check("copying environments lists only the notes that need it", /1 statblock in 1 note/.test(shown) && /Wolf\.md/.test(shown) && !/Bat\.md/.test(shown), shown);
-  await page.getByRole("button", { name: "Convert", exact: true }).click();
-  await wait(page, 600);
-  check("...then adds them to the statblock and nothing else", (await text("Wolf")) === creature("Wolf", 'environment:\n  - "[[Places/Forest|Forest]]"\n  - Hills\n') && (await text("Bat")) === creature("Bat", "environment: Cave\n"), await text("Wolf"));
-  const cell = await page.evaluate(() => {
-    const view = window.__bases["owlbear-bestiary"].factory({ config: { get: () => undefined, set() {}, getOrder: () => [] } }, document.body);
-    view.data = { data: [...window.__app.notes.values()].map((file) => ({ file })) };
-    view.onDataUpdated();
-    return document.querySelector(".bestiary-view").innerText;
-  });
-  check("...where the Bestiary view reads them, links by name", /Bat[^\n]*Cave/.test(cell.replace(/\n*\t\n*/g, " ")) && /Wolf[^\n]*Forest, Hills/.test(cell.replace(/\n*\t\n*/g, " ")), cell);
-  await open();
-  await page.getByRole("button", { name: "Undo last conversion" }).click();
-  await wait(page, 400);
-  check("...and it can be undone", (await text("Wolf")) === creature("Wolf"));
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }
@@ -594,14 +582,6 @@ async function builder() {
   check("...and Save keeps it", (await text()) === "A\n```encounter\nname: Cave\ncreatures:\n  - 1: Cave Troll\n```\n\nB\n", await text());
 
   await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
-  await page.locator(".setting-item").filter({ hasText: "Named characters without the tag" }).getByRole("button").click();
-  await page.getByLabel("Names", { exact: true }).fill("Troll Bo\nNobody");
-  await page.getByRole("button", { name: "Find notes" }).click();
-  await wait(page);
-  check("marking named characters shows the notes first", /1 statblock in 1 note/.test(await page.locator(".modal").innerText()), await page.locator(".modal").innerText());
-  await page.getByRole("button", { name: "Convert", exact: true }).click();
-  await wait(page, 600);
-  check("...then adds npc: true, which the builder goes by", /name: Troll Bo\nnpc: true\ncr/.test(await text("Statblocks/Troll Bo.md")) && (await page.evaluate(async () => { await new Promise((r) => setTimeout(r, 2000)); return window.__plugin.candidate("Troll Bo").npc; })), await text("Statblocks/Troll Bo.md"));
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }
@@ -609,7 +589,7 @@ async function builder() {
 // ------------------------------------------------------------ the command that adds a statblock
 async function inserting() {
   const note = (name) => `---\nstatblock: inline\n---\n\`\`\`statblock\nname: ${JSON.stringify(name)}\ncr: 2\nac: 13\n\`\`\`\n`;
-  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/Bog Ogre.md": note("Bog Ogre"), "Creatures/M.md": note("Mord, the Burner"), "New Thing.md": "Hi\n", "Ready.md": "---\nstatblock: inline\n---\n" } });
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/Bog Ogre.md": note("Bog Ogre"), "Creatures/M.md": note("Mord, the Burner"), "New Thing.md": "---\nstatblock: no\n---\n", "Ready.md": "Hi\n", "Ready2.md": "---\nstatblock: inline\n---\n" } });
   const run = (body, line, path = "New Thing.md") => page.evaluate(([body, line, path]) => {
     let lines = body.split("\n");
     window.__cursor = null;
@@ -638,7 +618,7 @@ async function inserting() {
   const blank = await pick("Blank statblock, to fill in");
   const [at, notice] = await page.evaluate(() => [window.__now().split("\n")[window.__cursor.line] + "|" + window.__cursor.ch, window.__notices.at(-1)]);
   check("a blank one has the note's name, and the cursor where typing starts", blank.startsWith("```statblock\nname: New Thing\nsize: Medium\ntype: \n") && blank.endsWith("\nactions:\n```") && at === "type: |6", [blank, at]);
-  check("...and says what it takes to be in the bestiary", /statblock: inline/.test(notice), notice);
+  check("...and says what it takes to be in the bestiary", /Set it to “inline”/.test(notice), notice);
   const drawn = await draw(page, blank.split("\n").slice(1, -1).join("\n"));
   check("...and is drawn without errors", /New Thing/.test(drawn) && !/error|undefined|NaN|null/i.test(drawn), drawn);
   const before = await page.evaluate(() => window.__notices.length);
@@ -759,21 +739,6 @@ async function lineBreaks() {
   const tactics = () => page.evaluate(() => window.FantasyStatblocks.getBestiary().get("Imp").tactics);
   const drawn = await draw(page, 'name: Imp\nlayout: My Layout\ntactics: "Hides.\nThen bites.\n\nFlees."\n');
   check("line breaks typed in quotes show as line breaks", /Hides\.\nThen bites\.\n\s*\nFlees\./.test(drawn), drawn);
-  await page.evaluate(() => { const tab = window.__plugin.tabs[0]; document.body.append(tab.containerEl); tab.display(); });
-  await page.getByRole("button", { name: "Statblocks", exact: true }).click();
-  const open = async () => { await page.locator(".setting-item").filter({ hasText: "to Line Breaks" }).getByRole("button", { name: "Find notes" }).click(); await wait(page); return page.locator(".modal").innerText(); };
-  const before = await tactics();
-  const shown = await open();
-  check("converting lists the notes first, and changes nothing yet", /3 \\ns? in the statblocks of 1 note/.test(shown) && /Creatures\/Imp\.md \(3\)/.test(shown) && /1 \\n will be left alone/.test(shown) && (await text("Creatures/Imp.md")) === imp, shown);
-  await page.getByRole("button", { name: "Convert", exact: true }).click();
-  await wait(page, 500);
-  check("...then writes real line breaks", (await text("Creatures/Imp.md")) === imp.replace("Hides.\\nThen bites.\\n\\nFlees.", "Hides.\n  Then bites.\n\n  Flees."), await text("Creatures/Imp.md"));
-  check("...that the bestiary reads the same", (await tactics()) === before && before === "Hides.\nThen bites.\n\nFlees.", await tactics());
-  check("...and leaves a statblock with a mistake alone", (await text("Creatures/Broken.md")) === broken);
-  await open();
-  await page.getByRole("button", { name: "Undo last conversion" }).click();
-  await wait(page, 400);
-  check("...and it can be undone", (await text("Creatures/Imp.md")) === imp && !/Undo/.test(await open()));
   check("no errors", page.errors.length === 0, page.errors);
   await page.close();
 }
@@ -1375,7 +1340,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), builder(), inserting(), parties(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), several(), proficiencies(), button(), builder(), inserting(), parties(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

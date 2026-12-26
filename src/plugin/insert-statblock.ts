@@ -80,8 +80,9 @@ export function registerInsertStatblock(plugin: Plugin) {
   const add = (editor: Editor, file: TFile, name: string) => {
     if (name !== BLANK) return insert(editor, `creature: ${yamlText(name)}`);
     insert(editor, blank(file.basename));
-    if (plugin.app.metadataCache.getFileCache(file)?.frontmatter?.statblock !== "inline") {
-      new Notice(`To have this creature in your bestiary, give the note the property “statblock: inline”.`, 8000);
+    const properties = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+    if (properties && "statblock" in properties && properties.statblock !== "inline") {
+      new Notice(`This note is left out of your bestiary by its property “statblock”. Set it to “inline” to have this creature in there.`, 8000);
     }
   };
   plugin.addCommand({

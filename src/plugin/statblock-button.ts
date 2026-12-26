@@ -3,9 +3,13 @@
 // off sets `statblock: no`. Text in the block is the first button's label.
 
 import { type App, MarkdownRenderChild, Notice, TFile, type Plugin } from "obsidian";
-import { markStatblock } from "../shared/linebreaks";
+import { findStatblocks, markStatblock } from "../shared/linebreaks";
 
-const isOn = (app: App, file: TFile) => app.metadataCache.getFileCache(file)?.frontmatter?.statblock === "inline";
+/** Without the property, a note's statblocks are in the bestiary too. */
+const isOn = (app: App, file: TFile) => {
+  const properties = app.metadataCache.getFileCache(file)?.frontmatter;
+  return !properties || !("statblock" in properties) || properties.statblock === "inline";
+};
 
 class StatblockButton extends MarkdownRenderChild {
   constructor(
@@ -29,7 +33,7 @@ class StatblockButton extends MarkdownRenderChild {
   private async draw() {
     const text = await this.app.vault.cachedRead(this.file);
     const on = isOn(this.app, this.file);
-    const ready = on && markStatblock(text) === null;
+    const ready = on && findStatblocks(text).length > 0;
     this.containerEl.empty();
     const row = this.containerEl.createDiv({ cls: "obb-actions" });
     row.createEl("strong", { text: ready ? "Using custom statblock" : on ? "Statblock not started" : "Excluding statblock" });
@@ -55,7 +59,7 @@ class StatblockButton extends MarkdownRenderChild {
   private async use() {
     await this.set("inline");
     const text = await this.app.vault.process(this.file, (text) => markStatblock(text) ?? text);
-    if (!/^```[^\S\r\n]*statblock\s?\n/m.test(text)) {
+    if (!findStatblocks(text).length) {
       new Notice(`${this.file.basename} will be in the bestiary once it has a statblock code block with a name.`);
     }
   }

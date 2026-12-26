@@ -3,8 +3,8 @@ import type { FrontMatterInfo } from "obsidian";
 import { transformTraits } from "src/util/util";
 import YAML from "yaml";
 import { LinkStringifier } from "src/parser/stringifier";
-import { hasRealName } from "../../shared/creature";
-import { escapeLineBreaks } from "../../shared/linebreaks";
+import { hasRealName, isBlank } from "../../shared/creature";
+import { escapeLineBreaks, findStatblocks } from "../../shared/linebreaks";
 
 interface FileDetails {
     path: string;
@@ -17,15 +17,20 @@ interface IWorkerData {
     queue: string[];
     /** Without data if the note has nothing to read. */
     file?: {
-        statblock: "frontmatter" | "inline";
+        /** "unmarked": a note without the property, that has statblocks in it. */
+        statblock: "frontmatter" | "inline" | "unmarked";
         content: string;
         info: FrontMatterInfo;
         file: FileDetails;
     };
     get: string;
     update: {
-        monster: Monster;
+        /** Every creature in the note. */
+        monsters: Monster[];
         path: string;
+        marked: boolean;
+        /** Some of it couldn't be read, such as while it's being typed. */
+        partial: boolean;
     };
     save: void;
     /** This note has no creature (any more). */
@@ -83,29 +88,37 @@ class Parser {
         this.queue.push(...paths);
         if (!this.parsing) this.parse();
     }
-    processContent(content: string, file: FileDetails) {
-        const statBlock = this.findFirstStatBlock(content);
-        if (statBlock) {
-            const monster: Monster = {
-                ...YAML.parse(
-                    LinkStringifier.transformSource(escapeLineBreaks(statBlock))
-                ),
-                mtime: file.mtime
-            };
-            this.log(`${file.path} has ${JSON.stringify(monster)}`);
-            // A template with its placeholder name isn't a creature yet.
-            if (hasRealName(monster)) {
-                this.processMonster(monster, file);
-                return;
+    /** Each statblock in the note is a creature of its own. */
+    processContent(content: string, file: FileDetails, marked: boolean) {
+        const monsters: Monster[] = [];
+        let partial = false;
+        for (const source of findStatblocks(content)) {
+            try {
+                const monster: Monster = {
+                    ...YAML.parse(
+                        LinkStringifier.transformSource(escapeLineBreaks(source))
+                    ),
+                    mtime: file.mtime
+                };
+                // A template with its placeholder name isn't a creature yet.
+                if (!hasRealName(monster)) continue;
+                // One that shows a creature from elsewhere, such as in a session's note, doesn't define it.
+                if (!marked && !(isBlank(monster.monster) && isBlank(monster.creature)))
+                    continue;
+                monster.name = String(monster.name).trim();
+                monsters.push(this.prepare(monster, file));
+            } catch (e) {
+                partial = true;
+                console.error(
+                    `There was an error parsing a Statblock in ${file.path}: \n\n${e.message}`
+                );
             }
         }
-        ctx.postMessage<NoneMessage>({ type: "none", data: file.path });
-    }
-
-    findFirstStatBlock(content: string): string | undefined {
-        return content.match(
-            /^```[^\S\r\n]*statblock\s?\n([\s\S]+?)^```/m
-        )?.[1];
+        if (monsters.length || partial) {
+            this.send(monsters, file, marked, partial);
+        } else {
+            ctx.postMessage<NoneMessage>({ type: "none", data: file.path });
+        }
     }
     async parse() {
         this.parsing = true;
@@ -124,8 +137,12 @@ class Parser {
             const { file, statblock } = event.data;
 
             try {
-                if (statblock === "inline") {
-                    this.processContent(event.data.content, file);
+                if (statblock !== "frontmatter") {
+                    this.processContent(
+                        event.data.content,
+                        file,
+                        statblock === "inline"
+                    );
                 } else {
                     this.parseFrontmatter(event.data.info, file);
                 }
@@ -156,10 +173,23 @@ class Parser {
         if (monster.traits) {
             monster.traits = transformTraits([], monster.traits);
         }
-        this.processMonster(monster, file);
+        this.send([this.prepare(monster, file)], file, true, false);
     }
 
-    private processMonster(monster: Monster, file: FileDetails) {
+    private send(
+        monsters: Monster[],
+        file: FileDetails,
+        marked: boolean,
+        partial: boolean
+    ) {
+        this.log(`${file.path} has ${JSON.stringify(monsters)}`);
+        ctx.postMessage<UpdateEventMessage>({
+            type: "update",
+            data: { monsters, path: file.path, marked, partial }
+        });
+    }
+
+    private prepare(monster: Monster, file: FileDetails): Monster {
         for (const field of [
             "actions",
             "bonus_actions",
@@ -175,12 +205,7 @@ class Parser {
                 `[${monster.name}](${file.path}${link})`;
         }
 
-        this.log(`Adding ${monster.name} to bestiary from ${file.basename}`);
-
-        ctx.postMessage<UpdateEventMessage>({
-            type: "update",
-            data: { monster, path: file.path }
-        });
+        return monster;
     }
 }
 new Parser();

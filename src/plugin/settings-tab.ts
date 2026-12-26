@@ -5,7 +5,6 @@ import StatblockSettingTab from "#statblocks/settings";
 import type OwlbearBestiaryBridge from "./main";
 import { BUDGET_HELP, parseBudgets } from "../shared/difficulty";
 import { DEFAULT_PORT } from "../shared/protocol";
-import { NamedCharactersModal } from "./convert-notes";
 import { drawParties } from "./party-settings";
 
 const LAYOUT_CALLBACK = "try { OwlbearBridge.addToOwlbear(monster); } catch (e) {}";
@@ -110,17 +109,13 @@ export class BridgeSettingTab extends PluginSettingTab {
     });
     new Setting(containerEl)
       .setName("Tags of NPCs")
-      .setDesc("Creatures whose note has one of these tags are never suggested for an encounter. You can still pick them yourself. Separate the tags with commas.")
+      .setDesc("Creatures whose note has one of these tags are never suggested for an encounter, and neither is a statblock with \"npc: true\". You can still pick them yourself. Separate the tags with commas.")
       .addText((t) =>
         t.setValue(s.npcTags).onChange(async (v) => {
           s.npcTags = v;
           await this.plugin.saveForEncounters();
         }),
       );
-    new Setting(containerEl)
-      .setName("Named characters without the tag")
-      .setDesc('A statblock with "npc: true" isn\'t suggested either. This adds it to the ones you name.')
-      .addButton((b) => b.setButtonText("Mark…").onClick(() => new NamedCharactersModal(this.app, s.layoutBackupFolder).open()));
     new Setting(containerEl)
       .setName("Import from Initiative Tracker")
       .setDesc(

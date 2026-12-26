@@ -24,10 +24,6 @@ import {
     PLACEHOLDERS,
     fieldDefault
 } from "../../shared/fields";
-import {
-    CONVERTERS,
-    openConverter
-} from "../../plugin/convert-notes";
 import { scripts } from "../../shared/layout-scripts";
 import type { Block } from "../../shared/layout-tree";
 import { layoutState, renameSkillBlocks } from "../../shared/layouts";
@@ -159,7 +155,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
             .setDesc(
                 createFragment((e) => {
                     e.createSpan({
-                        text: "The plugin will watch the vault for creatures defined in note frontmatter."
+                        text: "The plugin will watch the vault for notes with statblocks in them, and add each statblock with a name of its own to the bestiary. The property \"statblock: no\" leaves a note out."
                     });
                     e.createEl("br");
                     e.createEl("br");
@@ -179,22 +175,6 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     }
                 );
             });
-        for (const { name, desc, conversion } of CONVERTERS) {
-            new Setting(additionalContainer)
-                .setName(name)
-                .setDesc(`${desc} You'll see which notes change first.`)
-                .addButton((b) =>
-                    b
-                        .setButtonText("Find notes")
-                        .onClick(() =>
-                            openConverter(
-                                this.app,
-                                this.plugin.host.layoutBackups.folder,
-                                conversion
-                            )
-                        )
-                );
-        }
         new Setting(additionalContainer)
             .setName("Enable Debug Messages")
             .setDesc(
@@ -329,18 +309,26 @@ export default class StatblockSettingTab extends PluginSettingTab {
                     })
             );
 
-        new Setting(statblockCreatorContainer)
-            .setName("Built-in Layouts")
-            .setDesc(
-                "Add one of the included layouts to your list: D&D 5e, Pathfinder 2e, 13th Age, Fate Core, Daggerheart, and Bunkers & Badasses. Notes that name one keep working without it being in the list."
-            )
-            .addButton((b) =>
-                b.setButtonText("Browse").onClick(() => {
-                    new BuiltInLayoutsModal(this.plugin, () =>
-                        this.generateLayouts(containerEl)
-                    ).open();
-                })
-            );
+        for (const layout of this.plugin.manager.getAllDefaultLayouts()) {
+            const { manager, settings } = this.plugin;
+            if (manager.isListed(layout)) continue;
+            new Setting(statblockCreatorContainer)
+                .setName(`Add ${layout.name}`)
+                .setDesc(
+                    "The included layout. Notes that name it keep working without it being in the list."
+                )
+                .addButton((b) =>
+                    b.setButtonText("Add").onClick(async () => {
+                        layout.removed = false;
+                        if (!layout.edited)
+                            delete settings.defaultLayouts[layout.id];
+                        if (!settings.builtInLayouts.includes(layout.id))
+                            settings.builtInLayouts.push(layout.id);
+                        await this.plugin.saveSettings();
+                        this.generateLayouts(containerEl);
+                    })
+                );
+        }
 
         this.generateBackups(statblockCreatorContainer, containerEl);
 
@@ -616,40 +604,6 @@ function hasScripts({ blocks, diceParsing }: Layout): boolean {
         !scripts(blocks as unknown as Block[]).next().done ||
         diceParsing.some(({ parser }) => parser && !known.includes(parser))
     );
-}
-
-/** The included layouts that aren't in the user's list, to add from. */
-class BuiltInLayoutsModal extends Modal {
-    constructor(private plugin: StatBlockPlugin, private changed: () => void) {
-        super(plugin.app);
-    }
-    onOpen() {
-        this.titleEl.setText("Built-in layouts");
-        this.contentEl.empty();
-        const { manager, settings } = this.plugin;
-        const hidden = manager
-            .getAllDefaultLayouts()
-            .filter((layout) => !manager.isListed(layout));
-        if (!hidden.length) {
-            this.contentEl.createEl("p", { text: "They're all in your list." });
-        }
-        for (const layout of hidden) {
-            new Setting(this.contentEl).setName(layout.name).addButton((b) =>
-                b.setButtonText("Add").onClick(async () => {
-                    layout.removed = false;
-                    if (!layout.edited) {
-                        delete settings.defaultLayouts[layout.id];
-                    }
-                    if (!settings.builtInLayouts.includes(layout.id)) {
-                        settings.builtInLayouts.push(layout.id);
-                    }
-                    await this.plugin.saveSettings();
-                    this.changed();
-                    this.onOpen();
-                })
-            );
-        }
-    }
 }
 
 class FieldDefaultsModal extends Modal {

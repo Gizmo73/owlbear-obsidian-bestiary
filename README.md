@@ -43,6 +43,10 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
 
 ## In Obsidian
 
+- **Bestiary**: turn on *Automatically Parse Frontmatter for Creatures* in Settings → Statblocks. Every
+  `statblock` block with a name is then a creature of its own, however many a note has. Of several with the same
+  name only one is used: from a note with `statblock: inline` first. `statblock: no`, or leaving it empty, keeps
+  a note out.
 - **Statblocks**: the command *Add statblock at cursor* shows a creature from your bestiary, or starts a blank one.
 - **Encounters**: `encounter` blocks use Initiative Tracker's syntax (`- 5: Gargoyle`) and have a *Send
   to Owlbear* button. Fill in *Encounter budgets* in the settings, from a book that adds up CRs, to show how hard
@@ -60,15 +64,14 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
 - **Layout editor** (desktop): Settings → Statblocks → the pencil beside a layout. Click an element to
   change, move or style it; nothing changes in your notes until you save.
 - **Bestiary view**: in a Base, choose *Bestiary* as the view's layout. It sorts and filters by what's in the
-  statblocks (needs Obsidian 1.10). To pick its notes, filter on `statblock` is `inline`; no tag needed.
+  statblocks (needs Obsidian 1.10). To pick its notes, filter on `statblock` is `inline`, or on a
+  folder for notes without that property.
 - **Statblock button**: a `statblock-button` code block shows whether its note uses a statblock, with a button to
   change that. *Use statblock* sets `statblock: inline` and makes a plain code block with a creature in it a
   statblock; *Exclude* sets `statblock: no`. Text in the block replaces the first label.
 - **Saves and skills**: list what a creature is proficient in, `saves: [dex, con]` and
   `skillprof: [perception, stealth x2]` (`x2` is expertise). The bonuses follow its CR and stats.
   `dex+1` adds a point, `all+1` adds one to every save, and a number is used as it is: `- dex: 9`.
-- **Converters**: Settings → Statblocks can update older notes: saves, `skillsaves`, environments in the
-  frontmatter, and `\n`. They show what will change first, and can be undone.
 - **Layout backups**: kept in `Statblock Backups` in your vault; restore them from the settings.
 
 ## Development

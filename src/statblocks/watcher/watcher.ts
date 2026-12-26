@@ -37,7 +37,8 @@ class WatcherClass extends Component {
         return this.plugin.app.vault;
     }
 
-    watchPaths: Map<string, string> = new Map();
+    /** The notes with creatures in them, and when each was last changed. */
+    watchPaths: Map<string, number> = new Map();
 
     workers: Worker[] = [];
     index = 0;
@@ -64,7 +65,7 @@ class WatcherClass extends Component {
         this.registerEvent(
             this.metadataCache.on("changed", (file) => {
                 if (!this.plugin.settings.autoParse) return;
-                if (!this.isCreature(file)) {
+                if (!this.statblockIn(file)) {
                     if (this.watchPaths.has(file.path)) this.delete(file.path);
                     return;
                 }
@@ -134,16 +135,13 @@ class WatcherClass extends Component {
                 break;
             }
             case "update": {
-                const { monster, path } = message.data;
-                monster.path = path;
-                // The creature in this note was renamed: drop the old name.
-                const previous = this.watchPaths.get(path);
-                if (previous && previous !== monster.name) {
-                    Bestiary.removeEphemeralCreature(previous, path);
-                }
-                Bestiary.addEphemeralCreature(monster);
-                this.watchPaths.set(path, monster.name);
-                this.log(`Added ${monster.name}`);
+                const { monsters, path, marked, partial } = message.data;
+                const file = this.vault.getAbstractFileByPath(path);
+                if (!(file instanceof TFile)) break; // deleted or renamed since
+                for (const monster of monsters) monster.path = path;
+                Bestiary.setNoteCreatures(path, monsters, { marked, partial });
+                this.watchPaths.set(path, monsters[0]?.mtime ?? 0);
+                this.log(`Read ${monsters.length} creatures from ${path}`);
                 break;
             }
             case "none":
@@ -174,7 +172,7 @@ class WatcherClass extends Component {
         Bestiary.setResolved(true);
     }
     delete(path: string) {
-        Bestiary.removeEphemeralCreature(this.watchPaths.get(path), path);
+        Bestiary.setNoteCreatures(path, []);
         this.watchPaths.delete(path);
         this.log(`Removing '${path}' from bestiary`);
     }
@@ -182,6 +180,7 @@ class WatcherClass extends Component {
     start(announce = false) {
         Bestiary.setResolved(false);
         this.announce = announce;
+        for (const path of this.watchPaths.keys()) this.watchPaths.set(path, 0);
         this.startTime = Date.now();
         console.info("Fantasy Statblocks: Starting Frontmatter Parsing.");
         if (!this.plugin.settings.paths?.length) {
@@ -217,27 +216,43 @@ class WatcherClass extends Component {
         });
         this.index = (this.index + 1) % this.workers.length;
     }
-    /** Any other value, such as "no", means it has no statblock. */
-    private isCreature(file: TFile): boolean {
-        const statblock =
-            this.metadataCache.getFileCache(file)?.frontmatter?.statblock;
-        return [true, "true", "inline"].includes(statblock);
+    /**
+     * Where to look for creatures in this note. Without the property, in its code blocks, if it has any.
+     * Any other value, such as "no" or nothing, means it has no statblock.
+     */
+    private statblockIn(
+        file: TFile
+    ): "frontmatter" | "inline" | "unmarked" | null {
+        const cache = this.metadataCache.getFileCache(file);
+        if (!cache) return null;
+        const { frontmatter, sections } = cache;
+        if (frontmatter && "statblock" in frontmatter) {
+            if (frontmatter.statblock === "inline") return "inline";
+            return [true, "true"].includes(frontmatter.statblock)
+                ? "frontmatter"
+                : null;
+        }
+        // Saves reading most of the vault.
+        const mayHaveCode = ["code", "callout", "blockquote", "list"];
+        return !sections || sections.some(({ type }) => mayHaveCode.includes(type))
+            ? "unmarked"
+            : null;
     }
     async getFileInformation(file: TFile): Promise<FileCacheMessage | null> {
-        if (this.watchPaths.has(file.path)) {
-            const monster = Bestiary.get(this.watchPaths.get(file.path));
+        if (this.watchPaths.get(file.path) === file.stat.mtime) return null;
 
-            if (monster?.mtime == file.stat.mtime) return null;
-        }
-
-        if (!this.isCreature(file)) return null;
-        const { statblock } = this.metadataCache.getFileCache(file).frontmatter;
+        const statblock = this.statblockIn(file);
+        if (!statblock) return null;
         const content = await this.vault.cachedRead(file);
+        if (statblock === "unmarked" && !content.includes("statblock")) {
+            if (this.watchPaths.has(file.path)) this.delete(file.path);
+            return null;
+        }
 
         return {
             type: "file",
             data: {
-                statblock: statblock === "inline" ? "inline" : "frontmatter",
+                statblock,
                 content,
                 info: getFrontMatterInfo(content),
                 file: {

@@ -217,6 +217,17 @@ export default class StatBlockPlugin extends Component {
         };
         this.settings.fieldDefaults = { ...this.settings.fieldDefaults };
         this.settings.builtInLayouts = [...(this.settings.builtInLayouts ?? [])];
+        // Changes to a built-in layout that isn't included any more: it's the user's own now.
+        this.settings.defaultLayouts = { ...this.settings.defaultLayouts };
+        this.settings.layouts = [...this.settings.layouts];
+        for (const [id, stored] of Object.entries(this.settings.defaultLayouts)) {
+            if (DefaultLayouts.some((l) => l.id === id)) continue;
+            const { edited, removed, updatable, version, ...layout } = stored;
+            if (!edited || removed) continue;
+            if (!this.settings.layouts.some((l) => l.id === id))
+                this.settings.layouts.push(layout);
+            delete this.settings.defaultLayouts[id];
+        }
         for (const layout of DefaultLayouts) {
             if (!(layout.id in this.settings.defaultLayouts)) continue;
             if (layout.version == null) continue;
