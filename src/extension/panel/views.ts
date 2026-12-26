@@ -14,7 +14,8 @@ import { section } from "./section";
 export function playerHtml(): string {
   // Whichever fight is running (only one is): the theatre's list once it has started, else the map's.
   const shown = ui.theatreOrder && ui.theatreOrder.round > 0 ? ui.theatreOrder : ui.order;
-  const list = shown?.entries ?? [];
+  // Nothing before the fight starts: the GM is still setting up.
+  const list = shown && shown.round > 0 ? shown.entries : [];
   return `
     <header><h1>Initiative</h1>${shown && shown.round > 0 ? `<span class="round">Round ${shown.round}</span>` : ""}</header>
     ${
@@ -64,8 +65,8 @@ function rowHtml(e: Entry, index: number, all: Entry[]): string {
       ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 · +5 · =20" aria-label="Damage or heal ${esc(e.name)}">`
       : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
   const statblock = monster && !e.repeat ? creatureNameOf(e) : null;
-  const standIn = statblock && !ui.theatre.active && e.name !== statblock && !e.name.startsWith(`${statblock} `) ? ` · statblock: ${esc(statblock)}` : "";
-  const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` · players see “${esc(combatant.display)}”` : ""}` : `Select on the map${standIn}`;
+  const standIn = statblock && e.name !== statblock && !e.name.startsWith(`${statblock} `) ? ` · statblock: ${esc(statblock)}` : "";
+  const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${standIn}` : `Select on the map${standIn}`;
   // A second turn is driven from its first: no buttons of its own except the HP chip.
   const own = !e.repeat;
   const binConfirm = ui.confirmBin === e.id;
@@ -84,11 +85,11 @@ function rowHtml(e: Entry, index: number, all: Entry[]): string {
           ui.theatre.active || e.kind === "event" ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"
         }">${binConfirm ? "Delete?" : ICON.trash}</button>`
       : spacer;
-  const moreCell = monster && own ? `<button class="icon more ${ui.openMore === e.id ? "on" : ""}" type="button" title="More: ${combatant ? "the name players see, " : ""}acts twice">${ICON.more}</button>` : spacer;
+  const moreCell = monster && own ? `<button class="icon more ${ui.openMore === e.id ? "on" : ""}" type="button" title="More: ${combatant ? "its name, " : ""}acts twice">${ICON.more}</button>` : spacer;
   const moreBox =
     ui.openMore === e.id && monster && own
       ? `<div class="more-box">
-        ${combatant ? `<label>Players see <input class="name-input" type="text" maxlength="40" value="${esc(combatant.display)}" aria-label="Name players see for ${esc(e.name)}"></label>` : ""}
+        ${combatant ? `<label title="Players see this name too. Empty it to go back to ${esc(combatant.creature)}.">Name <input class="name-input" type="text" maxlength="40" value="${esc(e.name)}" placeholder="${esc(combatant.creature)}" aria-label="Name for ${esc(e.name)}"></label>` : ""}
         <label class="opt" title="A solo boss takes a turn at count 20 and another at count 10, wherever it rolled"><input class="twice" type="checkbox" ${(ui.state.twice ?? []).includes(e.id) ? "checked" : ""}> Acts twice a round (counts 20 and 10)</label>
       </div>`
       : "";

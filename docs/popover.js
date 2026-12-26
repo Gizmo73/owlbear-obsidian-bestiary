@@ -588,13 +588,45 @@
   var EMPTY_THEATRE = { active: false, rev: 0, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
   function readTheatre(raw) {
     const t = raw && typeof raw === "object" ? raw : {};
-    return {
+    return renumber({
       active: t.active === true,
       rev: typeof t.rev === "number" ? t.rev : 0,
       seq: typeof t.seq === "number" ? t.seq : 0,
-      combatants: Array.isArray(t.combatants) ? t.combatants : [],
+      combatants: Array.isArray(t.combatants) ? t.combatants.map(withoutOldDefault) : [],
       pcs: Array.isArray(t.pcs) ? t.pcs : [],
       combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
+    });
+  }
+  function withoutOldDefault(c) {
+    if (c.display === void 0 || c.n === void 0) return c;
+    const { display, n, ...rest } = c;
+    return /^Creature \d+$/.test(display) ? { ...rest, n } : { ...rest, display };
+  }
+  var shownName = (c) => c.display ?? (c.n ? `${c.creature} ${c.n}` : c.creature);
+  function renumber(t) {
+    const started = t.combat.round > 0;
+    const given = new Set(t.combatants.flatMap((c) => c.display === void 0 ? [] : [c.display.toLowerCase()]));
+    const numbers = /* @__PURE__ */ new Map();
+    for (const creature of new Set(t.combatants.map((c) => c.creature))) {
+      const unnamed = t.combatants.filter((c) => c.creature === creature && c.display === void 0);
+      const kept = started ? unnamed.filter((c) => c.n) : [];
+      for (const c of kept) numbers.set(c.id, c.n);
+      const fresh = unnamed.filter((c) => !kept.includes(c));
+      if (unnamed.length === 1 && !given.has(creature.toLowerCase())) continue;
+      const used = kept.map((c) => c.n);
+      for (const name of given) {
+        const n = name.startsWith(`${creature.toLowerCase()} `) ? Number(name.slice(creature.length + 1)) : NaN;
+        if (Number.isInteger(n)) used.push(n);
+      }
+      const next = nextNumbers(used, fresh.length);
+      fresh.forEach((c, i) => numbers.set(c.id, next[i]));
+    }
+    return {
+      ...t,
+      combatants: t.combatants.map(({ n: _, ...c }) => {
+        const n = numbers.get(c.id);
+        return n === void 0 ? c : { ...c, n };
+      })
     };
   }
   function numbered(taken, base, from) {
@@ -604,17 +636,12 @@
     }
   }
   function addCombatants(t, creature, count) {
-    const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
-    const numbers = nextNumbers(used, count);
-    const taken = new Set(t.combatants.map((c) => c.display.toLowerCase()));
-    const added = numbers.map((n, i) => {
-      const display = numbered(taken, "Creature", 1);
-      taken.add(display.toLowerCase());
-      const c = { id: `c${t.seq + i + 1}`, creature: creature.name, n, display, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+    const added = Array.from({ length: count }, (_, i) => {
+      const c = { id: `c${t.seq + i + 1}`, creature: creature.name, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
       if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
       return c;
     });
-    return { ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] };
+    return renumber({ ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] });
   }
   function addPcs(t, names) {
     const have = new Set(t.pcs.map(matchKey));
@@ -640,21 +667,29 @@
     combat.pending = (combat.pending ?? []).filter((id) => id !== entryId);
     combat.downed = (combat.downed ?? []).filter((id) => id !== entryId);
     combat.twice = (combat.twice ?? []).filter((id) => id !== entryId);
-    return {
+    return renumber({
       ...t,
       combatants: t.combatants.filter((c) => tokenEntryId(c.id) !== entryId),
       pcs: t.pcs.filter((n) => pcId(n) !== entryId),
       combat
-    };
+    });
   }
   function updateCombatant(t, entryId, change) {
-    const next = { ...change };
-    if (next.display !== void 0) {
-      const taken = new Set(t.combatants.filter((c) => tokenEntryId(c.id) !== entryId).map((c) => c.display.toLowerCase()));
-      const wanted = next.display.trim();
-      next.display = taken.has(wanted.toLowerCase()) ? numbered(taken, wanted, 2) : wanted;
-    }
-    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...next } : c) };
+    return { ...t, combatants: t.combatants.map((c) => tokenEntryId(c.id) === entryId ? { ...c, ...change } : c) };
+  }
+  function renameCombatant(t, entryId, name) {
+    const wanted = name.trim();
+    const others = t.combatants.filter((c) => tokenEntryId(c.id) !== entryId);
+    const inUse = t.combat.round > 0 ? others : others.filter((c) => c.display !== void 0);
+    const taken = new Set(inUse.map((c) => shownName(c).toLowerCase()));
+    return renumber({
+      ...t,
+      combatants: t.combatants.map((c) => {
+        if (tokenEntryId(c.id) !== entryId || wanted === shownName(c)) return c;
+        const { display: _, n: __, ...rest } = c;
+        return wanted ? { ...rest, display: taken.has(wanted.toLowerCase()) ? numbered(taken, wanted, 2) : wanted } : rest;
+      })
+    });
   }
   function clearTheatre(t) {
     return { ...t, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT, party: t.combat.party, members: t.combat.members } };
@@ -683,11 +718,12 @@
   }
   function theatreTokens(t) {
     return {
-      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
+      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: shownName(c), plate: shownName(c) })),
       pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
     };
   }
   function theatreOrder(t) {
+    if (t.combat.round <= 0) return { active: t.active, round: 0, entries: [] };
     const { monsters, pcs } = theatreTokens(t);
     return { active: t.active, ...publicOrder(buildEntries(monsters, pcs, t.combat), t.combat) };
   }
@@ -5055,7 +5091,6 @@
   }
 
   // src/extension/panel/transfer.ts
-  var isDefaultName = (display) => /^Creature \d+$/i.test(display.trim());
   function transferHtml() {
     const t = ui.theatre;
     if (!t.active || !t.combatants.length && !t.pcs.length) return "";
@@ -5096,7 +5131,7 @@
       }
       const groups = /* @__PURE__ */ new Map();
       for (const c of t.combatants) groups.set(c.creature, [...groups.get(c.creature) ?? [], c]);
-      for (const list of groups.values()) list.sort((a, b) => a.n - b.n);
+      for (const list of groups.values()) list.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
       const before = await lib_default.scene.items.getItems();
       const result = await insertCreatures(
         [...groups].map(([name, list]) => ({ name, count: list.length })),
@@ -5122,7 +5157,10 @@
       for (const [name, list] of groups) {
         const canonical = search?.find(name)?.name ?? name;
         const used = new Set(usedNumbers(before, canonical));
-        if (list.every((c) => !used.has(c.n)) && new Set(list.map((c) => c.n)).size === list.length) for (const c of list) numberFor.set(c.id, c.n);
+        const own = list.flatMap((c) => c.n ?? []);
+        if (own.some((n) => used.has(n))) continue;
+        const rest = nextNumbers([...used, ...own], list.length - own.length);
+        for (const c of list) numberFor.set(c.id, c.n ?? rest.shift());
       }
       const waiting = new Set(combat.held);
       await lib_default.scene.items.updateItems(result.ids, (drafts) => {
@@ -5130,8 +5168,8 @@
           const c = byToken.get(d.id);
           const cur = readCreature(d.metadata);
           if (!c || !cur) continue;
-          const label = isDefaultName(c.display) ? void 0 : withoutNumber(c.display.trim());
-          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, ...label ? { label } : {} });
+          const label = c.display === void 0 ? c.creature : withoutNumber(c.display);
+          d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, label });
           if (waiting.has(tokenEntryId(d.id))) d.visible = false;
         }
       });
@@ -5156,7 +5194,7 @@
   // src/extension/panel/views.ts
   function playerHtml() {
     const shown = ui.theatreOrder && ui.theatreOrder.round > 0 ? ui.theatreOrder : ui.order;
-    const list = shown?.entries ?? [];
+    const list = shown && shown.round > 0 ? shown.entries : [];
     return `
     <header><h1>Initiative</h1>${shown && shown.round > 0 ? `<span class="round">Round ${shown.round}</span>` : ""}</header>
     ${list.length ? `<ol class="public">${list.map((e) => `<li class="${e.active ? "active" : ""}">${esc(e.name)}</li>`).join("")}</ol>` : `<p class="help">No turn order yet.</p>`}`;
@@ -5183,15 +5221,15 @@
     const combatant = ui.theatre.active && monster && !e.repeat ? combatantOf(e) : void 0;
     const hps = !monster ? `<span class="tag">${e.kind === "event" ? "Lair" : "PC"}</span>` : ui.editingHp === e.id ? `<input class="hp-input" type="text" inputmode="numeric" placeholder="7 \xB7 +5 \xB7 =20" aria-label="Damage or heal ${esc(e.name)}">` : `<button class="chip ${hpBand({ hp: t.hp ?? 0, maxHp: t.maxHp ?? 1 })}" type="button" title="Damage or heal">${t.hp}/${t.maxHp}</button>`;
     const statblock = monster && !e.repeat ? creatureNameOf(e) : null;
-    const standIn = statblock && !ui.theatre.active && e.name !== statblock && !e.name.startsWith(`${statblock} `) ? ` \xB7 statblock: ${esc(statblock)}` : "";
-    const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${combatant ? ` \xB7 players see \u201C${esc(combatant.display)}\u201D` : ""}` : `Select on the map${standIn}`;
+    const standIn = statblock && e.name !== statblock && !e.name.startsWith(`${statblock} `) ? ` \xB7 statblock: ${esc(statblock)}` : "";
+    const nameTip = e.kind === "event" ? "Acts on count 20" : ui.theatre.active ? `Open the statblock${standIn}` : `Select on the map${standIn}`;
     const own = !e.repeat;
     const binConfirm = ui.confirmBin === e.id;
     const skullCell = monster && own && e.downed ? ui.confirmRevive === e.id ? `<span class="revive-pop"><button class="revive-full" type="button" title="Back in the fight and the token shown, at full HP">Full HP</button><button class="revive-keep" type="button" title="Back in the fight and the token shown, HP as it was">Keep HP</button></span>` : `<button class="icon revive" type="button" title="Bring back into the fight">${ICON.revive}</button>` : monster && own && !e.held ? `<button class="icon skull" type="button" title="Downed: out of the turn order and players' list${ui.theatre.active ? "" : ", token hidden (bring it back later)"}">${ICON.skull}</button>` : spacer;
     const binCell = own && (monster || e.kind === "event" || ui.theatre.active) ? `<button class="icon remove ${binConfirm ? "danger confirm" : ""}" type="button" title="${ui.theatre.active || e.kind === "event" ? "Remove from the list" : binConfirm ? "Click again to delete the token" : "Remove from combat and delete the token"}">${binConfirm ? "Delete?" : ICON.trash}</button>` : spacer;
-    const moreCell = monster && own ? `<button class="icon more ${ui.openMore === e.id ? "on" : ""}" type="button" title="More: ${combatant ? "the name players see, " : ""}acts twice">${ICON.more}</button>` : spacer;
+    const moreCell = monster && own ? `<button class="icon more ${ui.openMore === e.id ? "on" : ""}" type="button" title="More: ${combatant ? "its name, " : ""}acts twice">${ICON.more}</button>` : spacer;
     const moreBox = ui.openMore === e.id && monster && own ? `<div class="more-box">
-        ${combatant ? `<label>Players see <input class="name-input" type="text" maxlength="40" value="${esc(combatant.display)}" aria-label="Name players see for ${esc(e.name)}"></label>` : ""}
+        ${combatant ? `<label title="Players see this name too. Empty it to go back to ${esc(combatant.creature)}.">Name <input class="name-input" type="text" maxlength="40" value="${esc(e.name)}" placeholder="${esc(combatant.creature)}" aria-label="Name for ${esc(e.name)}"></label>` : ""}
         <label class="opt" title="A solo boss takes a turn at count 20 and another at count 10, wherever it rolled"><input class="twice" type="checkbox" ${(ui.state.twice ?? []).includes(e.id) ? "checked" : ""}> Acts twice a round (counts 20 and 10)</label>
       </div>` : "";
     return `
@@ -5567,9 +5605,9 @@
     const finish = (keep) => {
       if (done) return;
       done = true;
-      const display = nameInput.value.trim();
+      const name = nameInput.value.trim();
       nameInput.blur();
-      if (keep && display) void changeTheatre(updateCombatant(ui.theatre, entry.id, { display }));
+      if (keep && name !== entry.name) void changeTheatre(renameCombatant(ui.theatre, entry.id, name));
       else render();
     };
     nameInput.addEventListener("keydown", (e) => {

@@ -1,6 +1,6 @@
 // Click and keyboard handlers for the GM panel (attached after each render).
 
-import { clearTheatre, updateCombatant } from "../../shared/theatre";
+import { clearTheatre, renameCombatant } from "../../shared/theatre";
 import { type Entry, moveInTie, rollD20 } from "../../shared/turns";
 import { esc, setPort, setSectionOpen, setUnticked, setUseMaxHp } from "../common";
 import { channel } from "./bus";
@@ -309,7 +309,7 @@ function wireInit(li: HTMLLIElement, entry: Entry) {
   });
 }
 
-/** The ⋯ button opens a row's extra options: the name players see (Theatre) and "acts twice". */
+/** The ⋯ button opens a row's extra options: its name (Theatre) and "acts twice". */
 function wireMore(li: HTMLLIElement, entry: Entry) {
   li.querySelector(".more")?.addEventListener("click", () => {
     ui.openMore = ui.openMore === entry.id ? null : entry.id;
@@ -323,9 +323,9 @@ function wireMore(li: HTMLLIElement, entry: Entry) {
   const finish = (keep: boolean) => {
     if (done) return;
     done = true;
-    const display = nameInput.value.trim();
+    const name = nameInput.value.trim();
     nameInput.blur(); // a focused box holds the redraw back
-    if (keep && display) void changeTheatre(updateCombatant(ui.theatre, entry.id, { display }));
+    if (keep && name !== entry.name) void changeTheatre(renameCombatant(ui.theatre, entry.id, name));
     else render();
   };
   nameInput.addEventListener("keydown", (e) => {

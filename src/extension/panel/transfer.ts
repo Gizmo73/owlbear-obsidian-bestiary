@@ -3,7 +3,7 @@
 
 import OBR from "@owlbear-rodeo/sdk";
 import { clearTheatre, combatForMap, type Combatant } from "../../shared/theatre";
-import { tokenEntryId, withoutNumber } from "../../shared/turns";
+import { nextNumbers, tokenEntryId, withoutNumber } from "../../shared/turns";
 import { describeError } from "../assets";
 import { COMBAT_KEY, TOKEN_KEY, clean, readCreature, usedNumbers } from "../common";
 import { insertCreatures } from "../insert";
@@ -12,9 +12,6 @@ import { writeTheatre } from "./combat";
 import { bestiarySearch } from "./encounters";
 import { insertPartyOnMap } from "./party";
 import { render, ui } from "./store";
-
-/** "Creature 3" is only what the list calls a creature until it's renamed. */
-const isDefaultName = (display: string) => /^Creature \d+$/i.test(display.trim());
 
 /** The "Move to the map" button; only on the Theatre tab, and only with something in the list. */
 export function transferHtml(): string {
@@ -69,7 +66,7 @@ export async function transferToMap() {
     // Monsters, one group per creature; each token then gets its own HP, numbers and initiative.
     const groups = new Map<string, Combatant[]>();
     for (const c of t.combatants) groups.set(c.creature, [...(groups.get(c.creature) ?? []), c]);
-    for (const list of groups.values()) list.sort((a, b) => a.n - b.n);
+    for (const list of groups.values()) list.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
     const before = await OBR.scene.items.getItems();
     const result = await insertCreatures(
       [...groups].map(([name, list]) => ({ name, count: list.length })),
@@ -99,7 +96,10 @@ export async function transferToMap() {
     for (const [name, list] of groups) {
       const canonical = search?.find(name)?.name ?? name;
       const used = new Set(usedNumbers(before, canonical));
-      if (list.every((c) => !used.has(c.n)) && new Set(list.map((c) => c.n)).size === list.length) for (const c of list) numberFor.set(c.id, c.n);
+      const own = list.flatMap((c) => c.n ?? []);
+      if (own.some((n) => used.has(n))) continue;
+      const rest = nextNumbers([...used, ...own], list.length - own.length);
+      for (const c of list) numberFor.set(c.id, c.n ?? rest.shift()!);
     }
     const waiting = new Set(combat.held);
     await OBR.scene.items.updateItems(result.ids, (drafts) => {
@@ -107,9 +107,9 @@ export async function transferToMap() {
         const c = byToken.get(d.id);
         const cur = readCreature(d.metadata);
         if (!c || !cur) continue;
-        // A name given in the list becomes the token's name plate (the map adds the number, as for any renamed token).
-        const label = isDefaultName(c.display) ? undefined : withoutNumber(c.display.trim());
-        d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, ...(label ? { label } : {}) });
+        // Players know it by its name in the list, so that becomes its name plate (the map adds the number).
+        const label = c.display === undefined ? c.creature : withoutNumber(c.display);
+        d.metadata[TOKEN_KEY] = clean({ ...cur, hp: c.hp, maxHp: c.maxHp, ac: c.ac ?? cur.ac, init: c.mod, n: numberFor.get(c.id) ?? cur.n, label });
         if (waiting.has(tokenEntryId(d.id))) d.visible = false; // downed or not yet in the fight
       }
     });

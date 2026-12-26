@@ -37,7 +37,9 @@ Several of a creature are numbered, and only you see HP.
 - *Roll* gives each kind of creature one shared roll. Type the players' own.
 - On a row: the eye holds it back, the skull marks it downed, the bin removes it, and ⋯ has the rest,
   such as acting twice a round. *+ Lair* adds a lair action at 20.
-- Players see names and whose turn it is, never HP.
+- In *Theatre*, creatures go by their own name, numbered when there are several. ⋯ renames one, and
+  until the fight starts the rest are counted again.
+- Players see names and whose turn it is once the fight starts, never HP.
 - Drag the panel's right edge to widen it. It opens at that width next time; double-click the edge to reset it.
 
 If Obsidian disconnects, everything but opening statblocks and saving to your vault keeps working.

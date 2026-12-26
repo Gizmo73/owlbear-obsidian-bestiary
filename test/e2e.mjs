@@ -841,14 +841,17 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await P().locator(".name-input").fill("Cultist");
   await P().locator(".name-input").press("Enter");
   await page.waitForTimeout(250);
-  check("rename: only the name players see changes", (await room())?.combatants[0].display === "Cultist" && /Goblin/.test(await rows().nth(0).locator(".name").innerText()));
+  const listNames = () => P().locator("ol.order li.monster .name").allInnerTexts();
+  check("rename: the list shows the name, and the other goblin loses its number", (await listNames()).sort().join() === "Cultist,Goblin,Hobgoblin", String(await listNames()));
+  check("...with its statblock in the tooltip", /statblock: Goblin/.test(await P().locator(".name", { hasText: "Cultist" }).getAttribute("title")));
 
   await P().locator("#roll").click();
   await page.waitForTimeout(250);
+  check("players are sent nothing while the GM sets up", (await roomOrder())?.entries.length === 0, JSON.stringify(await roomOrder()));
   await P().locator("#next").click();
   await page.waitForTimeout(300);
   const seen = await roomOrder();
-  check("players' list: display names only, no HP, no creature names", seen?.active === true && seen.entries.some((e) => e.name === "Cultist") && !JSON.stringify(seen).match(/Goblin|\d+\/\d+/), JSON.stringify(seen));
+  check("players' list: the same names as the GM's, no HP", seen?.active === true && seen.entries.map((e) => e.name).sort().join() === "Cultist,Goblin,Hobgoblin" && !JSON.stringify(seen).match(/\d+\/\d+/), JSON.stringify(seen));
 
   await P().locator("#lair").click();
   await page.waitForTimeout(300);
@@ -864,7 +867,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(300);
   const twiceRows = await P().locator("ol.order li").evaluateAll((lis) => lis.map((l) => `${l.querySelector(".name").textContent}:${l.querySelector("input.init").value}`));
   check("acts twice: the same creature at counts 20 and 10", twiceRows.some((r) => /:20$/.test(r)) && twiceRows.some((r) => /\(2nd turn\):10$/.test(r)), twiceRows.join(" | "));
-  check("...and players see it twice", (await roomOrder())?.entries.filter((e) => /^Creature/.test(e.name)).length >= 3, JSON.stringify(await roomOrder()));
+  check("...and players see it twice", (await roomOrder())?.entries.filter((e) => e.name === "Hobgoblin").length === 2, JSON.stringify(await roomOrder()));
   await boss.locator(".twice").uncheck();
   await page.waitForTimeout(300);
   check("...switching it off brings back its own roll", (await P().locator("ol.order li.repeat").count()) === 0);
@@ -964,7 +967,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
     const tokens = await page.evaluate((ids) => host.state.items.filter((i) => ids.includes(i.id)).map((i) => ({ id: i.id, visible: i.visible, c: i.metadata["com.gizmo73.obsidian-bestiary/creature"] })), fresh);
     check("transfer: two visible, linked goblin tokens arrive with their HP", tokens.length === 2 && tokens.every((t) => t.visible) && tokens.map((t) => t.c.hp).sort((a, b) => a - b)[0] === 3 && tokens.every((t) => t.c.maxHp > 3), JSON.stringify(tokens));
     const plates = await page.evaluate((ids) => host.state.items.filter((i) => ids.includes(i.id)).map((i) => i.text?.plainText ?? ""), fresh);
-    check("transfer: a creature renamed in the list shows that name on its plate; an unrenamed one stays a number", plates.some((p) => /^Cultist \d+$/.test(p)) && plates.some((p) => /^#\d+$/.test(p)), JSON.stringify(plates));
+    check("transfer: name plates keep the names players saw", plates.some((p) => /^Cultist \d+$/.test(p)) && plates.some((p) => /^Goblin \d+$/.test(p)), JSON.stringify(plates));
     const combat = await sceneMeta("combat");
     check("transfer: the round and every initiative follow the new tokens", combat?.round === 1 && fresh.every((id) => typeof combat.init[`t:${id}`] === "number") && !Object.keys(combat.init).some((k) => /^t:c\d+$/.test(k)) && (turnBefore === null || fresh.some((id) => combat.turn === `t:${id}`) || !combat.turn?.startsWith("t:")), JSON.stringify(combat));
     check("transfer: the Theatre list is cleared and the Map tab is showing", (await room())?.combatants.length === 0 && (await room())?.active === false && (await P().locator("#tab-map.on").count()) === 1);
@@ -1063,6 +1066,12 @@ await page.evaluate(() => host.open("popover", "popover.html", 360, 320));
 await page.waitForTimeout(800);
 const theatreText = await P().locator("body").innerText();
 check("player panel shows a running theatre fight (even with the GM on the Map tab), names only", /Cultist/.test(theatreText) && /Berald/.test(theatreText) && !/\d+\/\d+|Goblin/.test(theatreText), theatreText.replace(/\s+/g, " "));
+
+// Nothing before the start, on the map either.
+await page.evaluate(() => { const set = (k, v) => { k["com.gizmo73.obsidian-bestiary/" + v] = { round: 0, entries: [{ name: "Ambusher", active: false }] }; }; set(host.state.roomMeta, "theatre-order"); set(host.state.sceneMeta, "order"); });
+await page.evaluate(() => host.open("popover", "popover.html", 360, 320));
+await page.waitForTimeout(800);
+check("players see no list until the fight starts", /No turn order yet/.test(await P().locator("body").innerText()), await P().locator("body").innerText());
 
 // No source-level mix-ups leaked into the panel's wording (e.g. a variable name in the text).
 {

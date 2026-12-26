@@ -4128,41 +4128,63 @@
   var EMPTY_THEATRE = { active: false, rev: 0, seq: 0, combatants: [], pcs: [], combat: { ...EMPTY_COMBAT } };
   function readTheatre(raw) {
     const t = raw && typeof raw === "object" ? raw : {};
-    return {
+    return renumber({
       active: t.active === true,
       rev: typeof t.rev === "number" ? t.rev : 0,
       seq: typeof t.seq === "number" ? t.seq : 0,
-      combatants: Array.isArray(t.combatants) ? t.combatants : [],
+      combatants: Array.isArray(t.combatants) ? t.combatants.map(withoutOldDefault) : [],
       pcs: Array.isArray(t.pcs) ? t.pcs : [],
       combat: { ...EMPTY_COMBAT, ...t.combat ?? {} }
+    });
+  }
+  function withoutOldDefault(c) {
+    if (c.display === void 0 || c.n === void 0) return c;
+    const { display, n, ...rest } = c;
+    return /^Creature \d+$/.test(display) ? { ...rest, n } : { ...rest, display };
+  }
+  var shownName = (c) => c.display ?? (c.n ? `${c.creature} ${c.n}` : c.creature);
+  function renumber(t) {
+    const started = t.combat.round > 0;
+    const given = new Set(t.combatants.flatMap((c) => c.display === void 0 ? [] : [c.display.toLowerCase()]));
+    const numbers = /* @__PURE__ */ new Map();
+    for (const creature of new Set(t.combatants.map((c) => c.creature))) {
+      const unnamed = t.combatants.filter((c) => c.creature === creature && c.display === void 0);
+      const kept = started ? unnamed.filter((c) => c.n) : [];
+      for (const c of kept) numbers.set(c.id, c.n);
+      const fresh = unnamed.filter((c) => !kept.includes(c));
+      if (unnamed.length === 1 && !given.has(creature.toLowerCase())) continue;
+      const used = kept.map((c) => c.n);
+      for (const name of given) {
+        const n = name.startsWith(`${creature.toLowerCase()} `) ? Number(name.slice(creature.length + 1)) : NaN;
+        if (Number.isInteger(n)) used.push(n);
+      }
+      const next = nextNumbers(used, fresh.length);
+      fresh.forEach((c, i) => numbers.set(c.id, next[i]));
+    }
+    return {
+      ...t,
+      combatants: t.combatants.map(({ n: _, ...c }) => {
+        const n = numbers.get(c.id);
+        return n === void 0 ? c : { ...c, n };
+      })
     };
   }
-  function numbered(taken, base, from) {
-    for (let k = from; ; k++) {
-      const name = `${base} ${k}`;
-      if (!taken.has(name.toLowerCase())) return name;
-    }
-  }
   function addCombatants(t, creature, count) {
-    const used = t.combatants.filter((c) => c.creature === creature.name).map((c) => c.n);
-    const numbers = nextNumbers(used, count);
-    const taken = new Set(t.combatants.map((c) => c.display.toLowerCase()));
-    const added = numbers.map((n, i) => {
-      const display = numbered(taken, "Creature", 1);
-      taken.add(display.toLowerCase());
-      const c = { id: `c${t.seq + i + 1}`, creature: creature.name, n, display, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
+    const added = Array.from({ length: count }, (_, i) => {
+      const c = { id: `c${t.seq + i + 1}`, creature: creature.name, hp: creature.hp, maxHp: creature.maxHp, mod: creature.init };
       if (creature.ac !== void 0 && creature.ac !== null) c.ac = creature.ac;
       return c;
     });
-    return { ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] };
+    return renumber({ ...t, seq: t.seq + count, combatants: [...t.combatants, ...added] });
   }
   function theatreTokens(t) {
     return {
-      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: c.display })),
+      monsters: t.combatants.map((c) => ({ id: c.id, creature: c.creature, n: c.n, mod: c.mod, hp: c.hp, maxHp: c.maxHp, visible: true, shown: shownName(c), plate: shownName(c) })),
       pcs: t.pcs.map((pc) => ({ id: `theatre:${matchKey(pc)}`, pc, visible: true }))
     };
   }
   function theatreOrder(t) {
+    if (t.combat.round <= 0) return { active: t.active, round: 0, entries: [] };
     const { monsters, pcs } = theatreTokens(t);
     return { active: t.active, ...publicOrder(buildEntries(monsters, pcs, t.combat), t.combat) };
   }
