@@ -4182,6 +4182,12 @@
   var setSectionOpen = (id, open) => write(`open:${id}`, open ? 1 : 0);
   var getUseMaxHp = () => read("max-hp") === 1;
   var setUseMaxHp = (on2) => write("max-hp", on2 ? 1 : 0);
+  var PANEL_WIDTH = 360;
+  function getPanelWidth() {
+    const width = Number(read("panel-width"));
+    return width > PANEL_WIDTH ? width : PANEL_WIDTH;
+  }
+  var setPanelWidth = (width) => write("panel-width", width);
   function getPort() {
     const port = Number(read("port"));
     return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;
@@ -4677,6 +4683,63 @@
     await changeCreatures(entry.tokens.map((t) => t.id), (c) => ({ ...c, ...applyHp(c, op) }));
     ui.hpError = "";
     return true;
+  }
+
+  // src/extension/panel/resize.ts
+  var MARGIN = 32;
+  var KEY_STEP = 20;
+  async function fit(width) {
+    const window2 = await lib_default.viewport.getWidth().catch(() => Infinity);
+    return Math.round(Math.max(PANEL_WIDTH, Math.min(width, window2 - MARGIN)));
+  }
+  async function applyPanelWidth() {
+    await lib_default.action.setWidth(await fit(getPanelWidth())).catch(() => void 0);
+  }
+  function addResizeHandle() {
+    const handle = document.createElement("div");
+    handle.className = "resize";
+    handle.tabIndex = 0;
+    handle.title = "Drag to change the width. Double-click to reset it.";
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", "vertical");
+    handle.setAttribute("aria-label", "Panel width");
+    document.body.append(handle);
+    let wanted = null;
+    let busy = false;
+    async function resize(width) {
+      wanted = width;
+      if (busy) return;
+      busy = true;
+      while (wanted !== null) {
+        const next = await fit(wanted);
+        wanted = null;
+        setPanelWidth(next);
+        await lib_default.action.setWidth(next).catch(() => void 0);
+      }
+      busy = false;
+    }
+    let grip = null;
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      grip = window.innerWidth - e.clientX;
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add("on");
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (grip !== null) void resize(e.clientX + grip);
+    });
+    handle.addEventListener("lostpointercapture", () => {
+      grip = null;
+      handle.classList.remove("on");
+    });
+    handle.addEventListener("dblclick", () => void resize(PANEL_WIDTH));
+    handle.addEventListener("keydown", (e) => {
+      const step2 = { ArrowLeft: -KEY_STEP, ArrowRight: KEY_STEP }[e.key];
+      if (!step2) return;
+      e.preventDefault();
+      void resize((wanted ?? window.innerWidth) + step2);
+    });
   }
 
   // src/extension/panel/icons.ts
@@ -5637,10 +5700,11 @@
   document.addEventListener("focusout", () => setTimeout(() => renderQueued && draw(), 0));
   setRenderer(draw);
   render();
+  addResizeHandle();
   lib_default.onReady(async () => {
     void followTheme();
     ui.role = await lib_default.player.getRole();
-    void lib_default.action.setWidth(360).catch(() => void 0);
+    void applyPanelWidth();
     void lib_default.action.setHeight(ui.role === "GM" ? 560 : 320).catch(() => void 0);
     const applyRoom = (metadata) => {
       const next = readTheatre(metadata[THEATRE_KEY]);

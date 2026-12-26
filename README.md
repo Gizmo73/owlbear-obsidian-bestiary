@@ -38,6 +38,7 @@ Several of a creature are numbered, and only you see HP.
 - On a row: the eye holds it back, the skull marks it downed, the bin removes it, and ⋯ has the rest,
   such as acting twice a round. *+ Lair* adds a lair action at 20.
 - Players see names and whose turn it is, never HP.
+- Drag the panel's right edge to widen it. It opens at that width next time; double-click the edge to reset it.
 
 If Obsidian disconnects, everything but opening statblocks and saving to your vault keeps working.
 

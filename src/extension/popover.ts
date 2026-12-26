@@ -9,6 +9,7 @@ import OBR from "@owlbear-rodeo/sdk";
 import { channel, onMessage } from "./panel/bus";
 import { migrateGroupKeys, save } from "./panel/combat";
 import { syncPartyMembers } from "./panel/party";
+import { addResizeHandle, applyPanelWidth } from "./panel/resize";
 import { root, render, setRenderer, ui } from "./panel/store";
 import { gmHtml, playerHtml } from "./panel/views";
 import { wireGm } from "./panel/wire";
@@ -86,11 +87,12 @@ document.addEventListener("focusout", () => setTimeout(() => renderQueued && dra
 
 setRenderer(draw);
 render();
+addResizeHandle();
 OBR.onReady(async () => {
   void followTheme();
   ui.role = await OBR.player.getRole();
   // Installed copies may keep the manifest's old size; set it explicitly.
-  void OBR.action.setWidth(360).catch(() => undefined);
+  void applyPanelWidth();
   void OBR.action.setHeight(ui.role === "GM" ? 560 : 320).catch(() => undefined);
   const applyRoom = (metadata: Record<string, unknown>) => {
     const next = readTheatre(metadata[THEATRE_KEY]);

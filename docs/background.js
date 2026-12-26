@@ -4507,6 +4507,11 @@
   var loadEncounters = () => read("encounters");
   var saveEncounters = (encounters2) => write("encounters", encounters2);
   var getUseMaxHp = () => read("max-hp") === 1;
+  var PANEL_WIDTH = 360;
+  function getPanelWidth() {
+    const width = Number(read("panel-width"));
+    return width > PANEL_WIDTH ? width : PANEL_WIDTH;
+  }
   function getPort() {
     const port = Number(read("port"));
     return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;
@@ -4716,6 +4721,16 @@
       }
       await lib_default.scene.local.addItems(created);
     }
+  }
+
+  // src/extension/panel/resize.ts
+  var MARGIN = 32;
+  async function fit(width) {
+    const window2 = await lib_default.viewport.getWidth().catch(() => Infinity);
+    return Math.round(Math.max(PANEL_WIDTH, Math.min(width, window2 - MARGIN)));
+  }
+  async function applyPanelWidth() {
+    await lib_default.action.setWidth(await fit(getPanelWidth())).catch(() => void 0);
   }
 
   // src/extension/rings.ts
@@ -5073,6 +5088,7 @@
     queueCombatUpdate();
   }
   lib_default.onReady(async () => {
+    void applyPanelWidth();
     await createMenu();
     if (await lib_default.player.getRole() === "GM") startGm();
     else setStatus({ state: "player" });

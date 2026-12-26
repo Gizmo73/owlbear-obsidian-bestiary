@@ -105,7 +105,7 @@
       state.nextPicks = [];
       return { images };
     },
-    OBR_VIEWPORT_GET_WIDTH: () => ({ width: 1000 }),
+    OBR_VIEWPORT_GET_WIDTH: () => ({ width: state.viewportWidth ?? 1000 }),
     OBR_VIEWPORT_GET_HEIGHT: () => ({ height: 700 }),
     // The test viewport is unscaled with its origin at (0, 0): screen point = scene point.
     OBR_VIEWPORT_INVERSE_TRANSFORM_POINT: (d) => ({ point: d.point }),
@@ -123,7 +123,12 @@
     },
     OBR_NOTIFICATION_SHOW: (d) => { state.notifications.push(d); state.log.push(`NOTE ${d.message}`); return { id: `n${state.notifications.length}` }; },
     OBR_NOTIFICATION_CLOSE: () => ({}),
-    OBR_ACTION_SET_WIDTH: () => ({}),
+    // Like Owlbear, the size stays set while the panel is closed.
+    OBR_ACTION_SET_WIDTH: (d) => {
+      state.actionWidth = d.width;
+      if (frames.popover) frames.popover.width = d.width;
+      return {};
+    },
     OBR_ACTION_SET_HEIGHT: () => ({}),
     OBR_SCENE_IS_READY: () => ({ ready: !state.noScene }),
     OBR_SCENE_READY_SUBSCRIBE: () => undefined,

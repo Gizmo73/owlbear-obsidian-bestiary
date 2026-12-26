@@ -44,6 +44,10 @@ body.embed { padding: 6px 8px 8px; height: 100vh; overflow: hidden; }
 
 /* ---------- toolbar panel ---------- */
 body.popover { padding: 12px 14px; }
+/* Drag to widen the panel. It sits in the right padding, beside any scrollbar. */
+.resize { position: fixed; top: 0; right: 0; bottom: 0; width: 10px; display: grid; place-items: center; cursor: ew-resize; touch-action: none; outline: none; }
+.resize::after { content: ""; width: 4px; height: 36px; border-radius: 2px; background: var(--obr-text-2); opacity: .5; }
+.resize:hover::after, .resize:focus-visible::after, .resize.on::after { height: 64px; background: var(--obr-primary); opacity: 1; }
 header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 h1 { font-size: 15px; margin: 0; font-weight: 600; }
 .round { margin-left: auto; color: var(--obr-text-2); font-size: 12px; font-variant-numeric: tabular-nums; }

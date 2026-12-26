@@ -251,6 +251,14 @@ export const setSectionOpen = (id: string, open: boolean) => write(`open:${id}`,
 export const getUseMaxHp = () => read("max-hp") === 1;
 export const setUseMaxHp = (on: boolean) => write("max-hp", on ? 1 : 0);
 
+/** The panel's smallest width, and its width until the user drags it wider. */
+export const PANEL_WIDTH = 360;
+export function getPanelWidth(): number {
+  const width = Number(read("panel-width"));
+  return width > PANEL_WIDTH ? width : PANEL_WIDTH;
+}
+export const setPanelWidth = (width: number) => write("panel-width", width);
+
 export function getPort(): number {
   const port = Number(read("port"));
   return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;

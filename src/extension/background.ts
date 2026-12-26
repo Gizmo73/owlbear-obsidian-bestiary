@@ -15,6 +15,7 @@ import { describeError } from "./assets";
 import { BridgeClient } from "./bridge";
 import { describeInsert, insertCreatures, listCreatures } from "./insert";
 import { startLabels } from "./labels";
+import { applyPanelWidth } from "./panel/resize";
 import { showRings } from "./rings";
 import {
   COMBAT_KEY,
@@ -443,6 +444,7 @@ function startGm() {
 }
 
 OBR.onReady(async () => {
+  void applyPanelWidth();
   await createMenu();
   if ((await OBR.player.getRole()) === "GM") startGm();
   else setStatus({ state: "player" });

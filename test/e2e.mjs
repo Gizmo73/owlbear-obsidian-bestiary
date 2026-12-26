@@ -987,6 +987,66 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(400);
 }
 
+// ------------------------------------------------------------ panel width
+{
+  const width = () => page.evaluate(() => document.querySelector("iframe[name=popover]").clientWidth);
+  const reopen = async () => {
+    await page.evaluate(() => { host.close("popover"); host.state.actionWidth = null; });
+    await page.evaluate(() => host.open("background", "background.html", 0, 0));
+    await page.waitForTimeout(400);
+    const before = await page.evaluate(() => host.state.actionWidth);
+    await page.evaluate((w) => host.open("popover", "popover.html", w, 560), before ?? 360);
+    await page.waitForTimeout(500);
+    return before;
+  };
+  const drag = async (dx, release = true) => {
+    const box = await P().locator(".resize").boundingBox();
+    await page.mouse.move(box.x + 5, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 5 + dx, box.y + 200, { steps: 12 });
+    if (release) await page.mouse.up();
+    await page.waitForTimeout(250);
+  };
+  check("panel starts at its smallest width", (await width()) === 360, String(await width()));
+  await drag(180);
+  check("dragging the edge widens the panel by as much as the pointer moved", (await width()) === 540, String(await width()));
+  await P().locator("body").screenshot({ path: join(tmp, "panel-wide.png") });
+  check("a reopened panel keeps its width, set before it opens", (await reopen()) === 540 && (await width()) === 540, String(await width()));
+  await page.mouse.move(700, 400);
+  await page.waitForTimeout(100);
+  check("moving the pointer without dragging does nothing", (await width()) === 540);
+  await drag(-400);
+  check("it can't get narrower than before", (await width()) === 360, String(await width()));
+  await drag(900);
+  check("it can't get wider than the window", (await width()) === 968, String(await width()));
+  await page.evaluate(() => (host.state.viewportWidth = 700));
+  await reopen();
+  const small = await width();
+  await page.evaluate(() => (host.state.viewportWidth = 1000));
+  await reopen();
+  check("a small window narrows it only while it's small", small === 668 && (await width()) === 968, `${small}, ${await width()}`);
+  await P().locator(".resize").dblclick();
+  await page.waitForTimeout(250);
+  check("double-clicking the edge resets it", (await width()) === 360, String(await width()));
+  await P().locator(".resize").press("ArrowRight");
+  await page.waitForTimeout(150);
+  await P().locator(".resize").press("ArrowRight");
+  await page.waitForTimeout(150);
+  await P().locator(".resize").press("ArrowLeft");
+  await page.waitForTimeout(150);
+  check("arrow keys change it too", (await width()) === 380, String(await width()));
+  await P().locator(".resize").dblclick();
+  await page.waitForTimeout(250);
+  // A panel centred under its icon grows on both sides; the edge still follows the pointer,
+  // ending no further from it than the handle is wide.
+  await page.evaluate(() => (document.getElementById("frames").style.textAlign = "center"));
+  await drag(100);
+  check("the edge follows the pointer in a centred panel", Math.abs((await width()) - 560) / 2 <= 10, String(await width()));
+  await page.evaluate(() => (document.getElementById("frames").style.textAlign = ""));
+  await P().locator(".resize").dblclick();
+  await page.waitForTimeout(250);
+}
+
 // ------------------------------------------------------------ 10. players
 await page.evaluate(() => { host.state.role = "PLAYER"; host.state.local = []; });
 await page.evaluate(() => host.open("background", "background.html", 0, 0));
