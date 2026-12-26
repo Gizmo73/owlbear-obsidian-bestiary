@@ -606,6 +606,50 @@ async function builder() {
   await page.close();
 }
 
+// ------------------------------------------------------------ the command that adds a statblock
+async function inserting() {
+  const note = (name) => `---\nstatblock: inline\n---\n\`\`\`statblock\nname: ${JSON.stringify(name)}\ncr: 2\nac: 13\n\`\`\`\n`;
+  const page = await start({ disk: { [FS_FILE]: JSON.stringify(fsData) }, notes: { "Creatures/Bog Ogre.md": note("Bog Ogre"), "Creatures/M.md": note("Mord, the Burner"), "New Thing.md": "Hi\n", "Ready.md": "---\nstatblock: inline\n---\n" } });
+  const run = (body, line, path = "New Thing.md") => page.evaluate(([body, line, path]) => {
+    let lines = body.split("\n");
+    window.__cursor = null;
+    const editor = {
+      getCursor: () => ({ line, ch: 0 }), getLine: (n) => lines[n], lineCount: () => lines.length, setCursor: (c) => (window.__cursor = c), focus: () => {},
+      replaceRange: (t, a, z = a) => { const at = (p) => lines.slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.ch; const all = lines.join("\n"); lines = (all.slice(0, at(a)) + t + all.slice(at(z))).split("\n"); },
+    };
+    window.__now = () => lines.join("\n");
+    const { editorCheckCallback: call } = window.__plugin.commands.find((c) => c.id === "insert-statblock");
+    const file = window.__app.notes.get(path);
+    if (!call(true, editor, { file })) return false;
+    call(false, editor, { file });
+    return true;
+  }, [body, line, path]);
+  const pick = async (name) => { await page.locator(".modal").getByText(name, { exact: true }).click({ timeout: 3000 }); return page.evaluate(() => window.__now()); };
+  await run("A\n\nB", 1);
+  check("the list starts with a blank one", /^Blank statblock/.test((await page.locator(".suggestion-item").allInnerTexts())[0]));
+  const shown = await pick("Bog Ogre");
+  check("a creature is added at the cursor", shown === "A\n```statblock\ncreature: Bog Ogre\n```\nB", shown);
+  check("...and drawn", /Bog Ogre[^]*13/.test(await draw(page, shown.split("\n").slice(2, -2).join("\n"))));
+  await run("> Some text", 0);
+  const quoted = await pick("Mord, the Burner");
+  check("in a callout it stays in there, also with a comma in its name", quoted === '> Some text\n> ```statblock\n> creature: "Mord, the Burner"\n> ```', quoted);
+  check("...and is drawn too", /Mord, the Burner[^]*13/.test(await draw(page, 'creature: "Mord, the Burner"')));
+  await run("", 0);
+  const blank = await pick("Blank statblock, to fill in");
+  const [at, notice] = await page.evaluate(() => [window.__now().split("\n")[window.__cursor.line] + "|" + window.__cursor.ch, window.__notices.at(-1)]);
+  check("a blank one has the note's name, and the cursor where typing starts", blank.startsWith("```statblock\nname: New Thing\nsize: Medium\ntype: \n") && blank.endsWith("\nactions:\n```") && at === "type: |6", [blank, at]);
+  check("...and says what it takes to be in the bestiary", /statblock: inline/.test(notice), notice);
+  const drawn = await draw(page, blank.split("\n").slice(1, -1).join("\n"));
+  check("...and is drawn without errors", /New Thing/.test(drawn) && !/error|undefined|NaN|null/i.test(drawn), drawn);
+  const before = await page.evaluate(() => window.__notices.length);
+  await run("---\nstatblock: inline\n---\n", 3, "Ready.md");
+  await pick("Blank statblock, to fill in");
+  check("...only if it isn't already", (await page.evaluate(() => window.__notices.length)) === before);
+  check("not inside another code block", [await run("```js\nx\n```", 1), await run("```js\nx\n```", 2)].join() === "false,false");
+  check("no errors", page.errors.length === 0, page.errors);
+  await page.close();
+}
+
 // ------------------------------------------------------------ parties in the settings
 async function parties() {
   const pc = (cls, more = "") => `---\ntags:\n  - Character\nclass: ${cls}\n${more}---\nHi\n`;
@@ -1331,7 +1375,7 @@ async function writing() {
   await page.close();
 }
 
-await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), builder(), parties(), lineBreaks(), writing(), bases(), editor()]);
+await Promise.all([takeover(), settings(), pane(), variants(), inheritance(), environments(), proficiencies(), button(), builder(), inserting(), parties(), lineBreaks(), writing(), bases(), editor()]);
 await browser.close();
 await server();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

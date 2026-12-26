@@ -43,6 +43,7 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
 
 ## In Obsidian
 
+- **Statblocks**: the command *Add statblock at cursor* shows a creature from your bestiary, or starts a blank one.
 - **Encounters**: `encounter` blocks use Initiative Tracker's syntax (`- 5: Gargoyle`) and have a *Send
   to Owlbear* button. Fill in *Encounter budgets* in the settings, from a book that adds up CRs, to show how hard
   each one is for a party. *Edit* opens the encounter builder: search and count creatures, or press *Suggest* to

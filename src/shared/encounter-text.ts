@@ -48,6 +48,7 @@ export function readPicks(source: string, parse: Parse): Pick[] {
 
 /** Text YAML could read as something else goes in quotes. */
 const plain = (text: string) => /^[\p{L}\d][^,:#[\]{}]*$/u.test(text) && !/^(true|false|null|yes|no|on|off|[\d.]+)$/i.test(text);
+export const yamlText = (text: string) => (plain(text) ? text : JSON.stringify(text));
 /** (A comma in a line starts the overrides, so a name with one is a list of its own.) */
 const written = (name: string) => (plain(name) ? name : `[${JSON.stringify(name)}]`);
 
@@ -70,9 +71,8 @@ export function writeEncounter(source: string, picks: Pick[], who: Attendance, p
     if (added.length && !items.length) out[head] = "creatures:";
     out.splice(last + 1, 0, ...added);
   }
-  const name = (n: string) => (plain(n) ? n : JSON.stringify(n));
   setLine(out, "present", who.present === undefined ? null : String(who.present));
-  setLine(out, "absent", who.absent?.length ? `[${who.absent.map(name).join(", ")}]` : null);
+  setLine(out, "absent", who.absent?.length ? `[${who.absent.map(yamlText).join(", ")}]` : null);
 
   const text = out.filter((l) => l !== null).join("\n");
   if (JSON.stringify(parseEncounterBlock(parse(text)).absent ?? []) !== JSON.stringify(who.absent ?? [])) throw new Error("Who's absent can only be changed by hand in this block.");
@@ -95,7 +95,7 @@ const sorted = (creatures: CreatureSpec[]) => creatures.map((c) => JSON.stringif
 
 /** With this name; without one if it's empty. */
 export function renameEncounter(source: string, name: string): string {
-  const line = name ? `name: ${plain(name) ? name : JSON.stringify(name)}` : "";
+  const line = name ? `name: ${yamlText(name)}` : "";
   if (/^name\s*:/m.test(source)) return name ? source.replace(/^name\s*:.*$/m, () => line) : source.replace(/^name\s*:.*(\n|$)/m, "");
   return name ? `${line}\n${source}` : source;
 }

@@ -12,6 +12,7 @@ import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
 import { addLayoutBack, convertAbilityTables, layoutState, renameSkillBlocks, repairLayoutIds } from "../shared/layouts";
 import { registerStatblockButton } from "./statblock-button";
 import { registerBestiaryView } from "./bestiary-view";
+import { registerInsertStatblock } from "./insert-statblock";
 import { registerEncounters } from "./encounters";
 import { openLayoutEditor, registerLayoutEditor } from "./layout-editor";
 import { BridgeSettingTab } from "./settings-tab";
@@ -163,6 +164,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     registerEncounters(this);
     registerBestiaryView(this);
     registerStatblockButton(this);
+    registerInsertStatblock(this);
     registerLayoutEditor(this);
 
     window.OwlbearBridge = { addToOwlbear: (creature) => this.addToOwlbear(creature) };
