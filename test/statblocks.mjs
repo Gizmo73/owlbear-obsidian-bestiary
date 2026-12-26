@@ -567,8 +567,8 @@ async function builder() {
 
 // ------------------------------------------------------------ parties in the settings
 async function parties() {
-  const pc = (cls, more = "") => `---\nclass: ${cls}\n${more}---\nHi\n`;
-  const notes = { "PCs/Berald Barclay.md": pc("Bard 9"), "PCs/Valco Stone.md": pc("Rogue 4/Paladin 5"), "Old/Valco Stone.md": pc("Rogue 3"), "PCs/Dogg.md": pc("Druid"), "Troll.md": "---\nstatblock: inline\n---\n```statblock\nname: Troll\ncr: 5\n```\n" };
+  const pc = (cls, more = "") => `---\ntags:\n  - Character\nclass: ${cls}\n${more}---\nHi\n`;
+  const notes = { "PCs/Berald Barclay.md": pc("Bard 9"), "PCs/Valco Stone.md": pc("Rogue 4/Paladin 5"), "Old/Valco Stone.md": pc("Rogue 3"), "PCs/Dogg.md": pc("Druid"), "Rules/Untagged.md": "---\nclass: Bard 3\n---\n", "Old/Naugor Iron.md": "---\ntags:\n  - Character\n---\nOld\n", "Troll.md": "---\nstatblock: inline\n---\n```statblock\nname: Troll\ncr: 5\n```\n" };
   const saved = JSON.stringify({ parties: [{ name: "LiS", members: ["Berald"], level: 4 }], players: [{ name: "Berald" }, { name: "Tpyo" }], encounterParty: "LiS", encounters: [{ id: "x", name: "X", party: "LiS", creatures: [], addedAt: 1 }], budgets: "8 1 2 3 9\n9 1 2 4 9\n10 1 2 5 9\n20 1 2 6 9", statblocks: { ...fsData, monsters: [], paths: ["/"] }, importedFromFantasyStatblocks: 1, importedFromInitiativeTracker: 1 });
   const page = await start({ mobile: true, disk: { [OUR_FILE]: saved }, notes });
   await page.setViewportSize({ width: 390, height: 900 });
@@ -596,8 +596,16 @@ async function parties() {
   await label("Level of Dogg").and(page.locator(".setting-item input")).fill("12");
   await label("Level of Dogg").and(page.locator(".setting-item input")).blur();
   await wait(page, 60);
-  check("a typed level counts, and the average is rounded", /3 players, level 10 \(9 to 12\)/.test(await block()) && /Typed here/.test(await row("Dogg").innerText()), await block());
-  await page.evaluate(() => window.__app.save("PCs/Berald Barclay.md", "---\nclass: Bard 10/Cleric 6\n---\nHi\n"));
+  await label("Choose the note of Dogg").click();
+  const listed = await page.locator(".suggestion-item").allInnerTexts();
+  check("the list has everything tagged Character and nothing else, whatever its folder", listed.includes("Old/Naugor Iron (no class)") && !listed.some((t) => /Troll|Untagged/.test(t)), listed);
+  await page.locator(".suggestion-item", { hasText: "Naugor" }).click();
+  await wait(page, 60);
+  check("...and one without a level keeps the level typed", /Old\/Naugor Iron has no class with a level.*typed here/.test(await row("Dogg").innerText()) && (await data()).players.find((p) => p.name === "Dogg").level === 12, await row("Dogg").innerText());
+  await page.evaluate(() => window.__plugin.changePlayer("Dogg", { note: undefined }));
+  await page.evaluate(() => window.__plugin.tabs[0].display());
+  check("a typed level counts, and the average is rounded", /3 players, level 10 \(9 to 12\)/.test(await block()) && /PCs\/Dogg has no class with a level.*typed here/.test(await row("Dogg").innerText()), await block());
+  await page.evaluate(() => window.__app.save("PCs/Berald Barclay.md", "---\ntags: Character\nclass: Bard 10/Cleric 6\n---\nHi\n"));
   await wait(page, 700);
   check("levelling up in the note changes encounters", /level 12 \(9 to 16\)/.test(await block()), await block());
   await page.evaluate(() => { const a = window.__app; const f = a.notes.get("PCs/Valco Stone.md"); a.vault.trigger("rename", Object.assign(f, { path: "PCs/V.md" }), "PCs/Valco Stone.md"); });

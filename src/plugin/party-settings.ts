@@ -12,14 +12,14 @@ class NoteModal extends FuzzySuggestModal<CharacterNote> {
   ) {
     super(plugin.app);
     this.notes = plugin.characterNotes();
-    this.setPlaceholder(`The note with ${name}'s class and level`);
+    this.setPlaceholder(`The note of ${name}`);
   }
   private notes: CharacterNote[];
   getItems() {
     return this.notes;
   }
   getItemText(note: CharacterNote) {
-    return `${note.path.replace(/\.md$/, "")} (${note.className})`;
+    return `${note.path.replace(/\.md$/, "")} (${note.className || "no class"})`;
   }
   onChooseItem(note: CharacterNote) {
     this.choose(note);
@@ -32,7 +32,7 @@ export function drawParties(plugin: OwlbearBestiaryBridge, el: HTMLElement) {
     el.empty();
     new Setting(el)
       .setName("Parties")
-      .setDesc("Owlbear uses the same ones. Levels come from the class property of each character's note, such as “Rogue 4/Paladin 5”, unless you type one here. Encounters go by the average.")
+      .setDesc("Owlbear uses the same ones. Levels come from the class property of each character's note, such as “Rogue 4/Paladin 5”, if it's tagged “Character”, unless you type one here. Encounters go by the average.")
       .setHeading();
     for (const party of settings.parties) drawParty(party);
 
@@ -93,9 +93,10 @@ export function drawParties(plugin: OwlbearBestiaryBridge, el: HTMLElement) {
         .setName(name)
         .setDesc(
           note === "several" ? "Several notes have this name: choose one."
+          : found && !found.level ? `${found.path.replace(/\.md$/, "")} has no class with a level, such as “Bard 9”. ${typed ? "The level is typed here." : "Add it there, or type a level here."}`
           : found ? `${found.className}, from ${found.path.replace(/\.md$/, "")}${typed ? `. You typed ${typed} instead.` : ""}`
           : typed ? "Typed here"
-          : "No note with a class and level found",
+          : "No note found with this name and the tag “Character”",
         )
         .addText((t) => {
           t.inputEl.type = "number";
@@ -108,7 +109,7 @@ export function drawParties(plugin: OwlbearBestiaryBridge, el: HTMLElement) {
         })
         .addExtraButton((b) =>
           b.setIcon("file-search").setTooltip(`Choose the note of ${name}`).onClick(() => {
-            if (!plugin.characterNotes().length) new Notice("No note has a class property with a level in it, such as “Bard 9”.");
+            if (!plugin.characterNotes().length) new Notice("No note has the tag “Character”.");
             else new NoteModal(plugin, name, (n) => void run(() => plugin.changePlayer(name, { note: n.path }))).open();
           }),
         )

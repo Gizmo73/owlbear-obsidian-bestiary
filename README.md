@@ -49,7 +49,8 @@ If Obsidian disconnects, everything but opening statblocks and saving to your va
   fill the rest of the budget with ones that go with those picked, or for a random encounter with none picked. It
   goes by shared words in names and types, then type and environment, all read from the statblocks. NPCs are never
   suggested: those in the folders named in the settings, and any statblock with `npc: true`. *Parties* in the settings has each
-  character's level, read from the `class` property of their note (`Rogue 4/Paladin 5`) unless you type one;
+  character's level, read from the `class` property of their note (`Rogue 4/Paladin 5`, tagged `Character`)
+  unless you type one;
   a block goes by the average of who's there (`absent: [Ann]`). The commands *New
   encounter at cursor* and *Edit encounter under cursor* open it too.
 - **Writing statblocks**: type a field's name, with or without its colon, to add it with default text.

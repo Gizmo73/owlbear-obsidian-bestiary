@@ -549,6 +549,8 @@ eq("the fullest creature", [T.fullest([{ name: "A", ac: 1 }, { name: "B", ac: 1,
     const found = (name, chosen) => { const n = S.noteFor({ name, note: chosen }, notes); return n?.path ?? n; };
     eq("a character's note goes by name, alias or first name", ["berald barclay", "Berald", "Shadow", "Ann", "Nobody", ""].map((n) => found(n)), ["PCs/Berald Barclay", "PCs/Berald Barclay", "PCs/Valco Stone", undefined, undefined, undefined]);
     eq("...several take a choice, which is dropped if it's gone", [found("Valco"), found("Valco", "Old/Valco Stone"), found("Berald", "Gone")], ["several", "Old/Valco Stone", "PCs/Berald Barclay"]);
+    eq("...unless only one of them has a level", S.noteFor({ name: "Bo" }, [note("Old/Bo", undefined), note("PCs/Bo", 5)])?.path, "PCs/Bo");
+    eq("a character is tagged as one", [["Character", "LiS"], "#character", "LiS, Character/Old", ["Characters"], undefined, [null, 3]].map(S.isCharacter), [true, true, true, false, false, false]);
     const level = (n) => ({ A: 9, B: 9, C: 16, D: undefined })[n];
     const crew = (members, who = {}, own) => { const c = S.crew({ members, level: own }, who, level); return [c.players, c.level, c.without.join()]; };
     eq("a party's level is the average of who's there", [crew(["A", "B", "C"]), crew(["A", "B", "C"], { absent: ["c"] }), crew(["A", "B", "C"], { present: 2 }), crew(["A", "D"]), crew(["A", "D"], {}, 5), crew([], {}, 5), crew(["A"], { absent: ["A"] })], [[3, 11, ""], [2, 9, ""], [2, 11, ""], [2, undefined, "D"], [2, 7, "D"], [0, 5, ""], [0, undefined, ""]]);

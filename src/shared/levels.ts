@@ -18,18 +18,24 @@ export function classLevel(value: unknown): number | undefined {
   return toLevel(levels.reduce((sum, n) => sum + n, 0));
 }
 
-/** A note with a character's class and level. */
+/** Tagged `Character`, as a list or text, with or without "#", or with one below it ("Character/Old"). */
+export const isCharacter = (tags: unknown) =>
+  [tags].flat().some((t) => typeof t === "string" && t.split(/[\s,]+/).some((tag) => /^#?character(\/|$)/i.test(tag)));
+
+/** A character's note: one tagged as such. */
 export interface CharacterNote {
   path: string;
   name: string;
   aliases: string[];
   className: string;
-  level: number;
+  /** Undefined if its class doesn't say. */
+  level?: number;
 }
 
 /**
  * The note for a character: the one chosen for them, else the only one with that name or alias, else the
- * only one whose name starts with theirs ("Berald" for "Berald Barclay"). "several": it takes a choice.
+ * only one whose name starts with theirs ("Berald" for "Berald Barclay"). Of several, the only one with a
+ * level. "several": it takes a choice.
  */
 export function noteFor(player: { name: string; note?: string }, notes: CharacterNote[]): CharacterNote | "several" | undefined {
   const chosen = player.note && notes.find((n) => n.path === player.note);
@@ -44,7 +50,8 @@ export function noteFor(player: { name: string; note?: string }, notes: Characte
   ];
   for (const way of ways) {
     const found = notes.filter(way);
-    if (found.length) return found.length === 1 ? found[0] : "several";
+    const levelled = found.filter((n) => n.level !== undefined);
+    if (found.length) return found.length === 1 ? found[0] : levelled.length === 1 ? levelled[0] : "several";
   }
   return undefined;
 }

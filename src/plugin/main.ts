@@ -36,7 +36,7 @@ import {
   type Player,
   type StagedEncounter,
 } from "../shared/encounter";
-import { classLevel, noteFor, type CharacterNote } from "../shared/levels";
+import { classLevel, isCharacter, noteFor, type CharacterNote } from "../shared/levels";
 import { matchKey } from "../shared/names";
 import { folderNames } from "../shared/npc";
 import { toCandidate, type Candidate } from "../shared/suggest";
@@ -512,15 +512,14 @@ export default class OwlbearBestiaryBridge extends Plugin {
     };
   }
 
-  /** Notes with a class and level; read again after one of them changes. */
+  /** Notes tagged `Character`; read again after one of them changes. */
   private characters: CharacterNote[] | null = null;
   characterNotes(): CharacterNote[] {
     return (this.characters ??= this.app.vault.getMarkdownFiles().flatMap((file) => {
       const own = this.app.metadataCache.getFileCache(file)?.frontmatter;
-      const level = classLevel(own?.class);
-      if (level === undefined) return [];
+      if (!isCharacter(own?.tags)) return [];
       const aliases = [own?.aliases].flat().filter((a): a is string => typeof a === "string");
-      return [{ path: file.path, name: file.basename, aliases, className: [own?.class].flat().join("/"), level }];
+      return [{ path: file.path, name: file.basename, aliases, className: [own?.class ?? ""].flat().join("/"), level: classLevel(own?.class) }];
     }));
   }
 
@@ -540,7 +539,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     const known = (path: string) => !!this.characters?.some((c) => c.path === path);
     this.registerEvent(metadataCache.on("changed", (file, _text, cache) => {
       const own = (cache ?? metadataCache.getFileCache(file))?.frontmatter;
-      if (known(file.path) || classLevel(own?.class) !== undefined) changed();
+      if (known(file.path) || isCharacter(own?.tags)) changed();
     }));
     this.registerEvent(vault.on("rename", (file, old) => {
       const linked = this.settings.players.filter((p) => p.note === old);
