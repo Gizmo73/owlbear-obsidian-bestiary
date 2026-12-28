@@ -32,8 +32,11 @@ Several of a creature are numbered, and only you see HP.
 **Turn order**: click the toolbar icon.
 
 - *Map* runs the fight with the tokens on the map; *Theatre* runs one from a list, without tokens.
-- *Insert party* and *Insert* on an encounter place linked tokens. You choose an image once; it's
-  remembered. Monsters arrive hidden and join the fight when you reveal them.
+- *Insert party* and *Insert* on an encounter place linked tokens. Monsters arrive hidden and join the
+  fight when you reveal them.
+- Each character and creature shows its token image in the panel: click to choose, change or clear it. It's
+  remembered in your vault. *Pick several* gives each image to whoever its file is named after, and lets you
+  hand out the rest. Images are optional: without one you get a plain token, which takes the image when you choose it.
 - *Roll* gives each kind of creature one shared roll. Type the players' own.
 - On a row: the eye holds it back, the skull marks it downed, the bin removes it, and ⋯ has the rest,
   such as acting twice a round. *+ Lair* adds a lair action at 20.

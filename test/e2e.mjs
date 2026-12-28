@@ -136,6 +136,11 @@ page.on("console", (m) => m.type() === "error" && console.log("console error:", 
 await page.route("https://www.owlbear.rodeo/**", async (route) =>
   route.fulfill({ contentType: "text/html", body: await readFile(join(root, "test", "fake-owlbear.html")) }),
 );
+// Stand-in pictures from the GM's Owlbear library: a colour per file name.
+await page.route("https://assets.example/**", (route) => {
+  const hue = [...route.request().url()].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 360, 7);
+  return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="hsl(${hue} 60% 55%)"/></svg>` });
+});
 await page.route(`${EXT}**`, async (route) => {
   const name = new URL(route.request().url()).pathname.replace("/owlbear-obsidian-bestiary/", "") || "index.html";
   const ext = name.slice(name.lastIndexOf("."));
@@ -228,7 +233,7 @@ await m().locator("#hp").fill("0");
 await m().locator("#hp").press("Enter");
 await page.waitForTimeout(400);
 const resized = await page.evaluate(() => host.state.local.filter((l) => l.attachedTo === "g1").map((l) => l.metadata["com.gizmo73.obsidian-bestiary/hp-label"].fit));
-check("resized token gets its HP text re-placed", JSON.stringify(resized) === '["2,2"]', JSON.stringify(resized));
+check("resized token gets its HP text re-placed", resized.length === 1 && resized[0].startsWith("2,2,"), JSON.stringify(resized));
 await m().locator("body").screenshot({ path: join(tmp, "menu-hp.png") });
 await type("+3");
 check("healing from below 0 starts at 0", JSON.stringify(await hpOf()) === "[3,3]");
@@ -541,6 +546,11 @@ const asset = (name) => ({
   locked: false,
   type: "CHARACTER",
 });
+const PLAIN = "placeholder-token";
+const pickerCount = () => page.evaluate(() => host.state.pickerCalls.length);
+/** A row in one of the panel's token lists. */
+const tok = (sec, name) => P().locator(`details.sec[data-sec='${sec}'] .tok[data-name='${name}']`);
+const nextPicks = (...sets) => page.evaluate((q) => { host.state.pickQueue = q; }, sets);
 const byImage = (name) => page.evaluate((n) => host.state.items.filter((i) => i.image?.url?.endsWith(`/${n}.png`)), name);
 // untick Zed: Insert party leaves him out (and doesn't open the picker for him)
 const callsBeforeTick = (await page.evaluate(() => host.state.pickerCalls)).length;
@@ -550,46 +560,80 @@ await page.waitForTimeout(700);
 check("an unticked character isn't inserted and no picker opens for them", (await byImage("Zed")).length === 0 && (await page.evaluate(() => host.state.pickerCalls)).length === callsBeforeTick && (await pcOf("pc2")) === "Malakyr");
 check("...and the tick is remembered", (await P().locator(".pick-member[value='Zed']:checked").count()) === 0 && (await P().locator(".pick-member:checked").count()) === 1);
 await P().locator(".pick-member[value='Zed']").check();
-await page.evaluate((picks) => { host.state.nextPicks = picks; }, [asset("Zed"), asset("Owl Familiar")]);
+check("a character without an image shows a ? in the panel", (await tok("party", "Zed").locator(".thumb").innerText()) === "?" && /Choose/.test(await tok("party", "Zed").innerText()));
 await P().locator("#insert-party").click();
 await page.waitForTimeout(700);
-let pickerCalls = await page.evaluate(() => host.state.pickerCalls);
-check("Insert party opens the picker only for PCs without a token, searched by name", pickerCalls.length === 1 && pickerCalls[0].defaultSearch === "Zed" && pickerCalls[0].multiple === true, JSON.stringify(pickerCalls));
+let zed = await byImage(PLAIN);
+check("Insert party asks for nothing: a character without an image gets a plain token, linked and named", (await pickerCount()) === 0 && zed.length === 1 && zed[0].layer === "CHARACTER" && zed[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Zed" && zed[0].text.plainText === "Zed", JSON.stringify(zed));
 check("a token already named after a PC gets linked, not duplicated", (await pcOf("pc2")) === "Malakyr" && (await page.evaluate(() => host.state.items.filter((i) => i.name === "Malakyr").length)) === 1);
-const zed = await byImage("Zed");
-const owl = await byImage("Owl Familiar");
-check("picked token placed on the map, linked to the matching PC", zed.length === 1 && zed[0].layer === "CHARACTER" && zed[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Zed");
-check("a picked image matching nobody is placed unlinked", owl.length === 1 && !owl[0].metadata["com.gizmo73.obsidian-bestiary/pc"]);
-check("placed in a row at the view centre, snapped to the grid", zed[0].position.y === 375 && owl[0].position.y === 375 && zed[0].position.x !== owl[0].position.x, JSON.stringify([zed[0].position, owl[0].position]));
-check("the link is saved in the vault (plugin), only for the matched PC", Object.keys(tokenArt).join() === "Zed" && tokenArt.Zed.image.url.endsWith("/Zed.png"));
-check("panel only mentions what went wrong (the unmatched pick), not what was added", !/Added/.test(await P().locator(".notice").innerText()) && /Owl Familiar/.test(await P().locator(".notice").innerText()));
-await P().locator("body").screenshot({ path: join(tmp, "panel-insert.png") });
-
-// next time: no picker, straight from the saved link
-await page.evaluate(() => host.editItems((items) => { const i = items.findIndex((x) => x.image?.url?.endsWith("/Zed.png")); items.splice(i, 1); }));
-await page.waitForTimeout(300);
+check("placed at the view centre, snapped to the grid", zed[0].position.y === 375 && zed[0].position.x % 150 === 75, JSON.stringify(zed[0].position));
+check("the panel lists who has a plain token", (await P().locator("details.sec[data-sec='plain-tokens'] .tok").count()) === 1 && (await tok("plain-tokens", "Zed").count()) === 1);
 await P().locator("#insert-party").click();
+await page.waitForTimeout(500);
+check("a plain token counts as being on the map, and is never remembered as the character's image", (await byImage(PLAIN)).length === 1 && !tokenArt.Zed);
+
+// dismissing the picker changes nothing; choosing swaps the image into the plain token
+await tok("party", "Zed").locator("button.tok-pick").last().click();
+await page.waitForTimeout(400);
+let pickerCalls = await page.evaluate(() => host.state.pickerCalls);
+check("Choose opens the picker for that character alone, searched by name", pickerCalls.length === 1 && pickerCalls[0].defaultSearch === "Zed" && pickerCalls[0].multiple === false, JSON.stringify(pickerCalls));
+check("dismissing it changes nothing", (await byImage(PLAIN)).length === 1 && !tokenArt.Zed && (await tok("party", "Zed").locator(".thumb").innerText()) === "?");
+await nextPicks([asset("elf-ranger-03")]);
+await tok("party", "Zed").locator(".thumb").click();
+await page.waitForTimeout(600);
+const dressed = await byImage("elf-ranger-03");
+check("a chosen image is that character's whatever its file is called, and swaps into the same token", dressed.length === 1 && dressed[0].id === zed[0].id && dressed[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Zed" && (await byImage(PLAIN)).length === 0);
+check("...it's saved in the vault, shown in the panel, and off the plain list", tokenArt.Zed?.image.url.endsWith("/elf-ranger-03.png") && (await tok("party", "Zed").locator(".thumb img").getAttribute("src"))?.endsWith("/elf-ranger-03.png") && (await P().locator("details.sec[data-sec='plain-tokens']").count()) === 0);
+
+// several at once: by file name, the rest handed out by hand
+await nextPicks([asset("Zed"), asset("Owl Familiar"), asset("IMG_0042")]);
+await P().locator("#insert-party + .tok-several").click();
 await page.waitForTimeout(600);
 pickerCalls = await page.evaluate(() => host.state.pickerCalls);
-check("second Insert party uses the saved token, no picker", pickerCalls.length === 1 && (await byImage("Zed")).length === 1 && (await byImage("Zed"))[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Zed");
+check("Pick several opens one picker for everyone", pickerCalls.length === 3 && !pickerCalls[2].defaultSearch && pickerCalls[2].multiple === true);
+check("...a file named after someone is theirs; the others wait, and nothing lands on the map", tokenArt.Zed.image.url.endsWith("/Zed.png") && (await P().locator(".tok.spare").count()) === 2 && (await byImage("Owl Familiar")).length === 0 && (await byImage("IMG_0042")).length === 0);
+await P().locator("body").screenshot({ path: join(tmp, "panel-pick-several.png") });
+await P().locator(".tok.spare", { hasText: "IMG_0042" }).locator("select").selectOption({ label: "Malakyr (no image)" });
+await page.waitForTimeout(400);
+check("...a waiting image is given to whoever it's for", tokenArt.Malakyr?.image.url.endsWith("/IMG_0042.png") && (await P().locator(".tok.spare").count()) === 1);
+await P().locator(".tok.spare .spare-drop").click();
+await page.waitForTimeout(200);
+check("...and one can be left out", (await P().locator(".tok.spare").count()) === 0);
+await P().locator("body").screenshot({ path: join(tmp, "panel-insert.png") });
+
+// next time: straight from the saved image; cleared, a plain token again
+const dropZed = async () => {
+  await page.evaluate((k) => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => i.metadata[k]?.name !== "Zed"))), "com.gizmo73.obsidian-bestiary/pc");
+  await page.waitForTimeout(300);
+};
+await dropZed();
+await P().locator("#insert-party").click();
+await page.waitForTimeout(600);
+check("Insert party uses the image chosen beforehand", (await byImage("Zed")).length === 1 && (await byImage("Zed"))[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Zed");
 await P().locator("#insert-party").click();
 await page.waitForTimeout(400);
 check("nothing duplicated when everyone is already on the map", (await byImage("Zed")).length === 1 && (await P().locator(".notice").count()) === 0);
-await P().locator("#repick").click();
+await tok("party", "Zed").locator(".tok-clear").click();
 await page.waitForTimeout(400);
-pickerCalls = await page.evaluate(() => host.state.pickerCalls);
-check("Re-pick opens the picker for the whole party", pickerCalls.length === 2 && !pickerCalls[1].defaultSearch);
+await P().locator("#insert-party").click();
+await page.waitForTimeout(500);
+check("a cleared image is forgotten, and not learned back from the token on the map", !tokenArt.Zed && (await tok("party", "Zed").locator(".thumb").innerText()) === "?" && (await byImage("Zed")).length === 1);
+await dropZed();
+await P().locator("#insert-party").click();
+await page.waitForTimeout(500);
+check("...so the next one is plain", (await byImage(PLAIN)).length === 1 && (await byImage("Zed")).length === 0);
+await dropZed();
 
 // when Owlbear refuses the picker: say why, and learn tokens from the map instead
 await page.evaluate(() => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => i.id !== "pc3")))); // Dogg's token leaves the map
 await P().locator("#party").selectOption("LiS"); // Berald (on the map) + Dogg (no token yet)
 await page.waitForTimeout(300);
 await page.evaluate(() => { host.state.pickerError = { code: "ASSETS_UNAVAILABLE" }; });
-await P().locator("#insert-party").click();
+const beforeError = await pickerCount();
+await tok("party", "Dogg").locator(".thumb").click();
 await page.waitForTimeout(600);
 let notice = await P().locator(".notice").innerText();
-pickerCalls = await page.evaluate(() => host.state.pickerCalls);
-check("picker failure shows Owlbear's actual error, after plainer retries", /ASSETS_UNAVAILABLE/.test(notice) && !/undefined/.test(notice) && pickerCalls.length === 5, notice);
+check("picker failure shows Owlbear's actual error, after plainer retries", /ASSETS_UNAVAILABLE/.test(notice) && !/undefined/.test(notice) && (await pickerCount()) === beforeError + 3, notice);
 check("...and says how to get going without it", /Drag Dogg onto the map/.test(notice));
 await page.evaluate((a) => {
   host.state.pickerError = null;
@@ -603,7 +647,7 @@ await page.evaluate(() => host.editItems((items) => items.splice(items.findIndex
 await page.waitForTimeout(300);
 await P().locator("#insert-party").click();
 await page.waitForTimeout(500);
-check("next Insert party recreates it from the remembered image, no picker", (await byImage("Dogg")).length === 1 && (await byImage("Dogg"))[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Dogg" && (await page.evaluate(() => host.state.pickerCalls.length)) === 5);
+check("next Insert party recreates it from the remembered image", (await byImage("Dogg")).length === 1 && (await byImage("Dogg"))[0].metadata["com.gizmo73.obsidian-bestiary/pc"]?.name === "Dogg" && (await pickerCount()) === beforeError + 3);
 
 await P().locator("#end").click();
 await P().locator("#end").click();
@@ -621,30 +665,50 @@ await page.waitForTimeout(400);
 const goblinsOnMap = () => page.evaluate(() => host.state.items.filter((i) => i.metadata["com.gizmo73.obsidian-bestiary/creature"]?.name === "Goblin"));
 const opts = await P().locator("#encounter option").allTextContents();
 check("panel lists the encounters sent from Obsidian, newest first", JSON.stringify(opts) === '["Foyer Gargoyles","Orcs and Giant"]', JSON.stringify(opts));
-const summary = await P().locator(".enc-summary").innerText();
-check("shows what's in it and which creatures still need a token", /Goblin ×3, Hobgoblin, Mystery Beast/.test(summary) && /Castle Never/.test(summary) && /pick a token for Goblin, Hobgoblin, Mystery Beast/.test(summary), summary.replace(/\s+/g, " "));
+const encTok = (name) => tok("encounters", name);
+const inside = await P().locator("details.sec[data-sec='encounters'] .tok .tok-name").allTextContents();
+check("shows what's in it, with a token for each creature, none chosen yet", JSON.stringify(inside) === '["Goblin ×3","Hobgoblin","Mystery Beast"]' && /Castle Never/.test(await P().locator(".enc-summary").innerText()) && (await P().locator("details.sec[data-sec='encounters'] .thumb.none").count()) === 3, JSON.stringify(inside));
 const before = (await goblinsOnMap()).map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n).sort((a, b) => a - b);
-await page.evaluate((q) => { host.state.pickQueue = q; }, [[asset("Goblin Token")], [asset("Hobgoblin")], [asset("Strange Thing")]]);
-const callsBefore = (await page.evaluate(() => host.state.pickerCalls)).length;
+const callsBefore = await pickerCount();
+await nextPicks([asset("Goblin Token")]);
+await encTok("Goblin").locator(".thumb").click();
+await page.waitForTimeout(500);
+const promptLog = await page.evaluate(() => host.state.log.filter((l) => l === "PICKER" || l.startsWith("NOTE Choose")).slice(-2));
+check("the picker is announced with the creature it's for", JSON.stringify(promptLog) === JSON.stringify(["NOTE Choose the token for Goblin", "PICKER"]), JSON.stringify(promptLog));
 await P().locator("#insert-encounter").click();
 await page.waitForTimeout(900);
-const calls = (await page.evaluate(() => host.state.pickerCalls)).slice(callsBefore);
-const promptLog = await page.evaluate(() => host.state.log.filter((l) => l === "PICKER" || l.startsWith("NOTE Choose")).slice(-6));
-check("each picker is announced with the creature it's for", JSON.stringify(promptLog) === JSON.stringify(["NOTE Choose the token for Goblin (1 of 3)", "PICKER", "NOTE Choose the token for Hobgoblin (2 of 3)", "PICKER", "NOTE Choose the token for Mystery Beast (3 of 3)", "PICKER"]), JSON.stringify(promptLog));
-check("first insert: one picker per creature, searched by name, single pick", JSON.stringify(calls.map((c) => [c.defaultSearch, c.multiple])) === '[["Goblin",false],["Hobgoblin",false],["Mystery Beast",false]]', JSON.stringify(calls));
+check("Insert places everyone without asking", (await pickerCount()) === callsBefore + 1);
 const newGoblins = (await goblinsOnMap()).filter((g) => g.image?.url?.endsWith("/Goblin Token.png"));
 check("monsters arrive hidden, linked and numbered after those already there", newGoblins.length === 3 && newGoblins.every((g) => g.visible === false) && JSON.stringify(newGoblins.map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n).sort((a, b) => a - b)) === JSON.stringify([1, 2, 3].map((k) => Math.max(...before) + k)), JSON.stringify({ before, now: newGoblins.map((g) => g.metadata["com.gizmo73.obsidian-bestiary/creature"].n) }));
-const hob = (await byImage("Hobgoblin"))[0];
+const plain = await byImage(PLAIN);
+const hob = plain.find((i) => i.name === "Hobgoblin");
 check("block's HP override used", hob?.metadata["com.gizmo73.obsidian-bestiary/creature"]?.maxHp === 20 && hob.visible === false);
-const beast = (await byImage("Strange Thing"))[0];
+const beast = plain.find((i) => i.name === "Mystery Beast");
 check("creature not in the bestiary placed hidden and unlinked", beast && !beast.metadata["com.gizmo73.obsidian-bestiary/creature"] && beast.visible === false);
 const ys = [...new Set([...newGoblins, hob, beast].map((i) => i.position.y))];
 const snaps = await page.evaluate(() => host.state.snapCalls ?? []);
 check("a Large creature's token covers 2×2 squares, on grid corners; Medium ones sit in the middle of a square", hob.scale.x === 2 && hob.scale.y === 2 && hob.position.x % 150 === 0 && hob.position.y % 150 === 0 && newGoblins.every((g) => g.scale.x === 1 && g.position.x % 150 === 75 && g.position.y % 150 === 75), JSON.stringify({ scale: hob.scale, pos: hob.position, snaps: snaps.slice(0, 5) }));
 check("one row per creature at the view centre", ys.length === 3 && new Set(newGoblins.map((g) => g.position.y)).size === 1, JSON.stringify(ys));
-check("token images saved to the vault per creature", JSON.stringify(Object.keys(creatureArt).sort()) === '["Goblin","Hobgoblin","Mystery Beast"]');
+check("creatures without an image get a plain token with their name", plain.length === 2 && hob.text.plainText === "Hobgoblin" && beast.text.plainText === "Mystery Beast");
+check("only the chosen image is saved to the vault", JSON.stringify(Object.keys(creatureArt)) === '["Goblin"]');
 const encNotice = await P().locator(".notice").last().innerText();
 check("panel mentions only the problem (the unlinked creature), not what was added", !/Added/.test(encNotice) && /Mystery Beast placed unlinked/.test(encNotice), encNotice);
+// choosing an image later swaps it in, keeping what the token holds
+const plainSection = () => P().locator("details.sec[data-sec='plain-tokens']");
+check("the creatures with plain tokens are listed", JSON.stringify(await plainSection().locator(".tok-name").allTextContents()) === '["Hobgoblin","Mystery Beast"]');
+await page.evaluate(([id, k]) => host.editItems((items) => { items.find((i) => i.id === id).metadata[k].hp = 9; }), [hob.id, "com.gizmo73.obsidian-bestiary/creature"]);
+await nextPicks([asset("Hobgoblin"), asset("Strange Thing")]);
+await plainSection().locator("summary").click();
+await plainSection().locator(".tok-several").click();
+await page.waitForTimeout(700);
+await P().locator("body").screenshot({ path: join(tmp, "panel-plain-tokens.png") });
+await plainSection().locator(".spare-for").selectOption({ label: "Mystery Beast (no image)" });
+await page.waitForTimeout(700);
+const hobNow = (await byImage("Hobgoblin"))[0];
+const beastNow = (await byImage("Strange Thing"))[0];
+check("an image chosen later goes into the same token: HP, place, size and hiding stay", hobNow?.id === hob.id && hobNow.metadata["com.gizmo73.obsidian-bestiary/creature"].hp === 9 && hobNow.scale.x === 2 && hobNow.visible === false && JSON.stringify(hobNow.position) === JSON.stringify(hob.position), JSON.stringify(hobNow?.metadata));
+check("...also for one that isn't in the bestiary", beastNow?.id === beast.id && (await plainSection().count()) === 0);
+check("token images saved to the vault per creature", JSON.stringify(Object.keys(creatureArt).sort()) === '["Goblin","Hobgoblin","Mystery Beast"]');
 const newcomerRows = (await rows()).filter((x) => newGoblins.some((g) => x.id === `t:${g.id}`));
 check("hidden newcomers are in your turn order (unrolled) but held back", newcomerRows.length === 3 && newcomerRows.every((x) => x.cls.includes("held") && x.init === ""));
 check("...and not in the players' list", !(await sceneMeta("order")).entries.some((e) => newcomerRows.some((x) => x.name === e.name)));
@@ -654,7 +718,7 @@ const afterReveal = (await rows()).filter((x) => newGoblins.some((g) => x.id ===
 check("revealing a token brings just that monster into the fight", !afterReveal.find((x) => x.id === `t:${newGoblins[0].id}`).cls.includes("held") && afterReveal.filter((x) => x.cls.includes("held")).length === 2, afterReveal.map((x) => x.cls).join(" | "));
 await P().locator("#insert-encounter").click();
 await page.waitForTimeout(600);
-check("inserting again uses the saved images, no picker", (await page.evaluate(() => host.state.pickerCalls)).length === callsBefore + 3 && (await byImage("Goblin Token")).length === 6);
+check("inserting again uses the saved images", (await byImage("Goblin Token")).length === 6 && (await byImage("Hobgoblin")).length === 2 && (await byImage(PLAIN)).length === 0);
 await P().locator("body").screenshot({ path: join(tmp, "panel-encounters.png") });
 check("delete button is a bin icon, not an ✕", (await P().locator("#remove-encounter svg").count()) === 1 && !/✕/.test(await P().locator("#remove-encounter").innerText()));
 await P().locator("#remove-encounter").click();
@@ -681,19 +745,17 @@ check("second click removes it from the list", staged.length === 1 && JSON.strin
     items.push({ ...JSON.parse(JSON.stringify(src)), id: "bug-clone", metadata: { [k]: { name: "Bugbear", hp: 27, maxHp: 27, ac: 16, init: 2, n: 1, ...(reskin ? { reskin: true } : {}) } } });
   }), [KEY, reskin]);
   const insertOrcs = async () => {
-    const before = (await page.evaluate(() => host.state.pickerCalls)).length;
-    await page.evaluate((q) => { host.state.pickQueue = q; }, [[asset("Bugbear Token")]]);
     await P().locator("#insert-encounter").click();
     await page.waitForTimeout(700);
-    return (await page.evaluate(() => host.state.pickerCalls)).length - before;
+    return (await byImage(PLAIN)).filter((i) => i.name === "Bugbear").length;
   };
   await addBugbear(false);
-  const asked = await insertOrcs();
-  check("an ordinary linked token teaches its picture: no picker, saved for the creature", asked === 0 && creatureArt.Bugbear?.image.url.endsWith("/Goblin Token.png"), `${asked} picker calls`);
+  const unknown = await insertOrcs();
+  check("an ordinary linked token teaches its picture, saved for the creature", unknown === 0 && creatureArt.Bugbear?.image.url.endsWith("/Goblin Token.png"), `${unknown} plain`);
   await clearBugbears();
   await addBugbear(true);
-  const askedReskin = await insertOrcs();
-  check("a stand-in doesn't: the picker opens for the creature", askedReskin === 1 && creatureArt.Bugbear?.image.url.endsWith("/Bugbear Token.png"), `${askedReskin} picker calls`);
+  await insertOrcs();
+  check("a stand-in doesn't", !creatureArt.Bugbear, JSON.stringify(creatureArt.Bugbear));
   await clearBugbears();
 }
 
@@ -879,7 +941,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   check("0 HP doesn't grey a creature out or drop it from the players' list", !(await rows().nth(1).getAttribute("class"))?.includes("held") && (await roomOrder())?.entries.length === 3, JSON.stringify(await roomOrder()));
   check("the creature's statblock opens from the HP chip", shown.at(-1) === "Goblin", String(shown.at(-1)));
 
-  check("theatre: encounters are added to the list, not placed (no token-picking hint)", /Add/.test(await P().locator("#insert-encounter").innerText()) && !/First time/.test(await P().locator("details.sec[data-sec='encounters']").innerText()));
+  check("theatre: encounters are added to the list, not placed (no tokens to choose there)", /Add/.test(await P().locator("#insert-encounter").innerText()) && (await P().locator("details.sec[data-sec='encounters'] .tok").count()) === 0);
   check("theatre ignores the map: no turn ring while it's on", (await page.evaluate((k) => host.state.local.filter((i) => i.metadata[k]).length, `${ROOM}/turn-ring`)) === 0);
   const showsBefore = shown.length;
   await page.evaluate(() => host.select(["kuo"]));
@@ -981,6 +1043,53 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
       await page.waitForTimeout(250);
     }
     check("...and the map is back to how it was", (await goblinIds()).every((id) => knownGoblins.has(id)));
+  }
+  // Theatre to map without choosing images: plain tokens, and the panel shows beforehand who gets one.
+  {
+    const holds = () => page.evaluate((k) => host.state.items.filter((i) => i.metadata[`${k}/creature`]?.name === "Kuo-Toa Whip" || i.metadata[`${k}/pc`]?.name === "Ann").map((i) => ({ id: i.id, file: i.image?.url?.split("/").pop(), visible: i.visible, plate: i.text?.plainText, hp: i.metadata[`${k}/creature`]?.hp })), ROOM);
+    await page.evaluate((k) => {
+      const t = host.state.roomMeta[k];
+      host.state.roomMeta[k] = { ...t, rev: t.rev + 1, pcs: ["Ann"] };
+    }, `${ROOM}/theatre`);
+    await page.evaluate(() => host.open("popover", "popover.html", 360, 560));
+    await page.waitForTimeout(600);
+    await P().locator("#tab-theatre").click();
+    await page.waitForTimeout(300);
+    await addCreature("Kuo-Toa Whip", 2);
+    await addCreature("Goblin");
+    const fight = P().locator("details.sec[data-sec='tokens']");
+    check("theatre: the panel shows whose tokens are missing, one row per creature", /2 without an image/.test((await fight.locator("summary").textContent()) ?? "") && JSON.stringify(await fight.locator(".tok-name").allTextContents()) === '["Ann","Kuo-Toa Whip","Goblin"]', (await fight.textContent())?.replace(/\s+/g, " "));
+    await fight.locator("summary").click();
+    await P().locator("body").screenshot({ path: join(tmp, "panel-theatre-tokens.png") });
+    const calls = await pickerCount();
+    await P().locator("#transfer").click();
+    await P().locator("#transfer").click();
+    await page.waitForTimeout(900);
+    const moved = await holds();
+    check("theatre: everyone moves without images, as plain tokens, and no picker opens", (await pickerCount()) === calls && moved.length === 3 && moved.every((t) => t.file === `${PLAIN}.png` && t.visible) && (await room())?.active === false && (await room())?.combatants.length === 0, JSON.stringify(moved));
+    check("...with their name and number on the plate", JSON.stringify(moved.map((t) => t.plate).sort()) === '["Ann","Kuo-Toa Whip 1","Kuo-Toa Whip 2"]', JSON.stringify(moved.map((t) => t.plate)));
+
+    // the "Add creature" box shows the creature's token too, and choosing one there dresses those on the map
+    await P().locator("#add-search").fill("Kuo-Toa W");
+    check("Add creature: no token row until the name is whole", (await P().locator("#add-token .tok").count()) === 0);
+    await P().locator("#add-search").fill("Kuo-Toa Whip");
+    await nextPicks([asset("whip")]);
+    await P().locator("#add-token .thumb").click();
+    await page.waitForTimeout(700);
+    const dressed = (await holds()).filter((t) => t.hp !== undefined);
+    check("Add creature: an image chosen there goes to every plain token of that creature", dressed.length === 2 && dressed.every((t) => t.file === "whip.png" && moved.some((m) => m.id === t.id && m.hp === t.hp)), JSON.stringify(dressed));
+    check("...and the name typed stays", (await P().locator("#add-search").inputValue()) === "Kuo-Toa Whip" && (await P().locator("#add-token img").count()) === 1);
+    await P().locator("#add-go").click();
+    await page.waitForTimeout(600);
+    check("...so Add places it with that image", (await holds()).filter((t) => t.file === "whip.png").length === 3 && (await P().locator("#add-search").inputValue()) === "");
+
+    // "Add to Owlbear" from Obsidian doesn't stop for an image either
+    server.broadcast({ push: "addCreature", name: "Adult Red Dragon" });
+    await page.waitForTimeout(700);
+    const dragon = await page.evaluate((k) => host.state.items.find((i) => i.metadata[k]?.name === "Adult Red Dragon"), `${ROOM}/creature`);
+    check("Add to Owlbear without an image: a plain token, and says where to choose one", dragon?.image.url.endsWith(`/${PLAIN}.png`) && dragon.visible === false && /no image chosen for Adult Red Dragon yet/.test(await note()) && (await pickerCount()) === calls + 1, await note());
+    await page.evaluate((k) => host.editItems((items) => items.splice(0, items.length, ...items.filter((i) => !/Whip|Dragon/.test(i.metadata[`${k}/creature`]?.name ?? "") && i.metadata[`${k}/pc`]?.name !== "Ann"))), ROOM);
+    await page.waitForTimeout(300);
   }
   // the map fight for the player checks below (the guard test above ended the earlier one)
   await setInit("p:berald", 20);

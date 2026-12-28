@@ -7,11 +7,11 @@ import { nextNumbers, tokenEntryId, withoutNumber } from "../../shared/turns";
 import { describeError } from "../assets";
 import { COMBAT_KEY, TOKEN_KEY, clean, readCreature, usedNumbers } from "../common";
 import { insertCreatures } from "../insert";
-import { channel } from "./bus";
 import { writeTheatre } from "./combat";
 import { bestiarySearch } from "./encounters";
 import { insertPartyOnMap } from "./party";
 import { render, ui } from "./store";
+import { artOf, remember } from "./tokens";
 
 /** The "Move to the map" button; only on the Theatre tab, and only with something in the list. */
 export function transferHtml(): string {
@@ -56,9 +56,9 @@ export async function transferToMap() {
   try {
     // The party first: PCs are named, so their initiative carries over as it is.
     if (t.pcs.length) {
-      const { missing, error } = await insertPartyOnMap(t.pcs, false);
-      if (missing.length || error) {
-        ui.encounterNotice = `Nothing moved: ${missing.length ? `no token picked for ${missing.join(", ")}` : error}. The Theatre fight is unchanged.`;
+      const error = await insertPartyOnMap(t.pcs);
+      if (error) {
+        ui.encounterNotice = `Nothing moved: ${error}. The Theatre fight is unchanged.`;
         return;
       }
     }
@@ -72,17 +72,12 @@ export async function transferToMap() {
       [...groups].map(([name, list]) => ({ name, count: list.length })),
       {
         search,
-        art: ui.encounters?.art ?? {},
-        saveArt: (art) => channel.post({ type: "save-creature-art", art }),
+        art: artOf("creature"),
+        saveArt: (art) => remember("creature", art),
         hidden: false,
       },
     );
     placed = result.ids;
-    if (result.skipped.length || result.pickerError !== undefined) {
-      if (placed.length) await OBR.scene.items.deleteItems(placed);
-      ui.encounterNotice = `Nothing moved: no token picked for ${result.skipped.join(", ") || "a creature"}. The Theatre fight is unchanged.`;
-      return;
-    }
 
     // Tokens come back in the order of the groups above.
     const byToken = new Map<string, Combatant>();

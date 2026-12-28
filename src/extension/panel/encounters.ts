@@ -13,6 +13,7 @@ import { ICON } from "./icons";
 import { choose } from "./party";
 import { section } from "./section";
 import { findParty, render, ui } from "./store";
+import { artOf, creatureTarget, remember, severalButton, tokenList, tokenRow } from "./tokens";
 
 /** One search index per bestiary version, shared by everything on this page. */
 let cached: { version: string; search: BestiarySearch } | null = null;
@@ -42,8 +43,8 @@ async function addToMap(specs: CreatureSpec[]) {
   try {
     const result = await insertCreatures(specs, {
       search: bestiarySearch(),
-      art: ui.encounters?.art ?? {},
-      saveArt: (art) => channel.post({ type: "save-creature-art", art }),
+      art: artOf("creature"),
+      saveArt: (art) => remember("creature", art),
       hidden: true,
     });
     ui.encounterNotice = describeInsert(result, true, false);
@@ -81,17 +82,35 @@ export async function insertEncounter() {
   if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
 }
 
+/** The token of the creature typed in the "Add creature" box, once it's a whole name. The list needs none. */
+export function addTokenHtml(): string {
+  const known = ui.theatre.active ? null : exactCreature(ui.addName);
+  return known ? tokenRow(creatureTarget(known.name), esc(known.name)) : "";
+}
+
 /** Search box and count for adding a creature straight from the bestiary. */
 export function addCreatureHtml(): string {
   const body = loadIndex()
     ? `<div class="bar">
-      <input id="add-search" type="text" list="add-matches" placeholder="Search your bestiary" autocomplete="off" aria-label="Creature to add">
+      <input id="add-search" type="text" list="add-matches" placeholder="Search your bestiary" value="${esc(ui.addName)}" autocomplete="off" aria-label="Creature to add">
       <datalist id="add-matches"></datalist>
-      <input id="add-count" type="number" min="1" max="50" value="1" aria-label="How many">
+      <input id="add-count" type="number" min="1" max="50" value="${esc(ui.addCount)}" aria-label="How many">
       <button id="add-go" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${ui.theatre.active ? "Add to the list" : "Put on the map, hidden, linked and held out of the turn order"}">Add</button>
-    </div>`
+    </div><div id="add-token">${addTokenHtml()}</div>`
     : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`;
   return section("add", "Add creature", ui.theatre.active ? "to the list" : "to the map", body);
+}
+
+/** Each creature in the encounter, with how many and its token. */
+function encounterTokensHtml(encounter: StagedEncounter): string {
+  const counts = new Map<string, number>();
+  for (const c of encounter.creatures) {
+    const { name } = creatureTarget(c.name);
+    counts.set(name, (counts.get(name) ?? 0) + c.count);
+  }
+  const targets = [...counts.keys()].map((name) => ({ kind: "creature" as const, name }));
+  const rows = tokenList("encounter", targets, (t) => esc(summarize([{ name: t.name, count: counts.get(t.name)! }])));
+  return targets.length > 1 ? `${rows}<div class="bar">${severalButton("encounter")}</div>` : rows;
 }
 
 export function encounterHtml(): string {
@@ -109,8 +128,7 @@ export function encounterHtml(): string {
     );
   }
   const current = currentEncounter()!;
-  // Tokens need a picture; the list doesn't.
-  const needArt = mode ? [] : current.creatures.filter((c) => !ui.encounters?.art[c.name]).map((c) => c.name);
+  const from = current.from ? esc(current.from) : "";
   return section(
     "encounters",
     "Encounters",
@@ -122,9 +140,11 @@ export function encounterHtml(): string {
       <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${mode ? "Add these creatures to the list" : "Put these monsters on the map, hidden"}">${mode ? "Add" : "Insert"}</button>
       <button id="remove-encounter" class="icon danger ${ui.confirmRemove ? "confirm" : ""}" type="button" title="${ui.confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${ui.confirmRemove ? "Delete?" : ICON.trash}</button>
     </div>
-    <div class="help enc-summary">${esc(summarize(current.creatures))}${current.from ? ` · ${esc(current.from)}` : ""}${
-      needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""
-    }</div>${saveHiddenHtml()}`,
+    ${
+      mode
+        ? `<div class="help enc-summary">${esc(summarize(current.creatures))}${from && ` · ${from}`}</div>`
+        : `${encounterTokensHtml(current)}${from && `<div class="help enc-summary">${from}</div>`}`
+    }${saveHiddenHtml()}`,
   );
 }
 

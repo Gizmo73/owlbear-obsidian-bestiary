@@ -11,6 +11,7 @@ import { migrateGroupKeys, save } from "./panel/combat";
 import { syncPartyMembers } from "./panel/party";
 import { addResizeHandle, applyPanelWidth } from "./panel/resize";
 import { root, render, setRenderer, ui } from "./panel/store";
+import { dressTokens } from "./panel/tokens";
 import { gmHtml, playerHtml } from "./panel/views";
 import { wireGm } from "./panel/wire";
 import { followTheme } from "./theme";
@@ -22,6 +23,7 @@ onMessage((msg: ChannelMessage) => {
   } else if (msg.type === "encounters") {
     ui.encounters = msg.payload;
     if (msg.error) ui.encounterNotice = msg.error;
+    void dressTokens();
     render();
   } else if (msg.type === "parties") {
     ui.parties = msg.parties;
@@ -40,6 +42,7 @@ onMessage((msg: ChannelMessage) => {
       }
     }
     void syncPartyMembers();
+    void dressTokens();
     render();
   }
 });
@@ -110,7 +113,10 @@ OBR.onReady(async () => {
     ui.sceneLoaded = true;
     ui.state = ui.theatre.active ? ui.theatre.combat : ui.sceneState;
     ui.order = readOrder(metadata);
-    if (ui.role === "GM") ui.items = await OBR.scene.items.getItems();
+    if (ui.role === "GM") {
+      ui.items = await OBR.scene.items.getItems();
+      void dressTokens();
+    }
     render();
   };
   OBR.scene.onMetadataChange((metadata) => {
@@ -129,6 +135,7 @@ OBR.onReady(async () => {
   if (ui.role === "GM") {
     OBR.scene.items.onChange((next) => {
       ui.items = next;
+      void dressTokens();
       render();
     });
     channel.post({ type: "get-status" });

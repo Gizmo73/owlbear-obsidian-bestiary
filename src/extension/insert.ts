@@ -1,23 +1,24 @@
 // Putting creatures on the map: "Insert encounter" in the panel and "Add to Owlbear"
 // from a statblock. Tokens arrive hidden (not in the fight yet), linked and numbered,
-// one row per creature at the centre of the view. Creatures not in the bestiary are
-// placed as plain, unlinked tokens.
+// one row per creature at the centre of the view. A creature without a chosen image gets a
+// plain token (./placeholder). Creatures not in the bestiary are placed unlinked.
 
-import OBR, { isImage, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import type { CreatureSpec } from "../shared/encounter";
 import type { TokenArt } from "../shared/protocol";
 import type { BestiarySearch } from "../shared/search";
 import { addCombatants, type TheatreState } from "../shared/theatre";
 import { nextNumbers, tokenEntryId } from "../shared/turns";
-import { artFromItem, buildToken, pickImages, toArt, tokenSize, viewCentre } from "./assets";
+import { artFromItem, buildToken, tokenSize, viewCentre } from "./assets";
 import { fitToSquares, sitsOnCorners } from "../shared/tokensize";
 import { COMBAT_KEY, TOKEN_KEY, clean, creatureFromEntry, readCombat, readCreature, usedNumbers } from "./common";
+import { hasOwnImage, placeholderArt } from "./placeholder";
 
 interface InsertOptions {
   search: BestiarySearch | null;
-  /** Saved images by creature name. */
-  art: Record<string, TokenArt>;
-  /** Persist newly learned / picked images (to the vault, through the plugin). */
+  /** Saved images by creature name; null: the GM cleared it, so it isn't learned from the map either. */
+  art: Record<string, TokenArt | null>;
+  /** Persist newly learned images (to the vault, through the plugin). */
   saveArt: (art: Record<string, TokenArt>) => void;
   hidden: boolean;
 }
@@ -25,14 +26,13 @@ interface InsertOptions {
 interface InsertResult {
   /** "Goblin ×5", per creature placed. */
   placed: { name: string; count: number; linked: boolean }[];
-  /** Creatures left out because no image was picked. */
-  skipped: string[];
-  pickerError?: string;
+  /** Creatures placed as plain tokens, having no image yet. */
+  plain: string[];
   ids: string[];
 }
 
 export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions): Promise<InsertResult> {
-  const result: InsertResult = { placed: [], skipped: [], ids: [] };
+  const result: InsertResult = { placed: [], plain: [], ids: [] };
   const items = await OBR.scene.items.getItems();
   const art = { ...opts.art };
   const learned: Record<string, TokenArt> = {};
@@ -48,39 +48,27 @@ export async function insertCreatures(specs: CreatureSpec[], opts: InsertOptions
   // Tokens of these creatures already on the map teach us their image (stand-ins don't).
   for (const item of items) {
     const c = readCreature(item.metadata);
-    if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
+    if (c && !c.reskin && art[c.name] === undefined && hasOwnImage(item)) learned[c.name] = art[c.name] = artFromItem(item);
   }
 
-  // Anything still without an image: ask once per creature, searched by its name.
-  const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
-  for (const [i, key] of toPick.entries()) {
-    if (art[key] || result.pickerError !== undefined) continue;
-    const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
-    const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
-    if (error) result.pickerError = error;
-    else if (picks[0]) {
-      learned[key] = art[key] = toArt(picks[0]);
-    }
-  }
   if (Object.keys(learned).length) opts.saveArt(learned);
 
-  const placeable = rows.filter((r) => art[r.key]);
-  result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
-  if (!placeable.length) return result;
+  if (!rows.length) return result;
+  result.plain = [...new Set(rows.filter((r) => !art[r.key]).map((r) => r.key))];
 
   // One row per creature, the block centred on the view, snapped to the grid.
   const dpi = await OBR.scene.grid.getDpi();
   const centre = await viewCentre();
   // Large and bigger creatures get a token covering 2×2, 3×3, ... squares (unless it already does).
-  const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
-  const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key)!)));
+  const fitted = new Map(rows.map((r) => [r.key, fitToSquares(art[r.key] ?? placeholderArt(r.key), r.entry?.size ?? 1)]));
+  const sizes = await Promise.all(rows.map((r) => tokenSize(fitted.get(r.key)!)));
   const rowHeights = sizes.map((s) => Math.max(dpi, s));
   const total = rowHeights.reduce((a, b) => a + b, 0);
   let y = centre.y - total / 2;
 
   const tokens: Item[] = [];
   const linkedIds: string[] = [];
-  for (const [i, { spec, entry, key }] of placeable.entries()) {
+  for (const [i, { spec, entry, key }] of rows.entries()) {
     const spacing = rowHeights[i];
     const rowY = y + spacing / 2;
     y += spacing;
@@ -138,8 +126,7 @@ export function describeInsert(r: InsertResult, hidden: boolean, withAdded = tru
   const list = (ps: InsertResult["placed"]) => ps.map((p) => (p.count > 1 ? `${p.name} ×${p.count}` : p.name)).join(", ");
   if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
   if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
-  if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
-  else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
+  if (withAdded && r.plain.length) parts.push(`no image chosen for ${r.plain.join(", ")} yet: pick one in the Obsidian Bestiary panel`);
   if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
   return `${parts.join("; ")}.`;
 }

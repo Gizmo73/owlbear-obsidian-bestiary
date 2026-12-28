@@ -4216,32 +4216,6 @@
   function artFromItem(item) {
     return toArt({ ...item, type: "CHARACTER" });
   }
-  async function pickImages(search2, multiple = true, prompt) {
-    let note = null;
-    if (prompt) note = await lib_default.notification.show(prompt, "INFO").catch(() => null);
-    try {
-      return await pickImagesInner(search2, multiple);
-    } finally {
-      if (note) await lib_default.notification.close(note).catch(() => void 0);
-    }
-  }
-  async function pickImagesInner(search2, multiple) {
-    const attempts = [
-      () => lib_default.assets.downloadImages(multiple, search2 || void 0, "CHARACTER"),
-      () => lib_default.assets.downloadImages(multiple),
-      () => lib_default.assets.downloadImages()
-    ];
-    let error = "";
-    for (const attempt of attempts) {
-      try {
-        return { picks: await attempt() ?? [] };
-      } catch (err) {
-        error = describeError(err);
-        console.warn("[obsidian-bestiary] asset picker failed:", err);
-      }
-    }
-    return { picks: [], error };
-  }
   async function tokenSize(art) {
     const dpi = await lib_default.scene.grid.getDpi();
     return art.image.width / art.grid.dpi * dpi * Math.abs(art.scale.x);
@@ -4522,7 +4496,12 @@
     }
   }
   var write = (key, value) => writeText(key, JSON.stringify(value));
-  var loadIndex = () => read("index");
+  var parsedIndex = null;
+  function loadIndex() {
+    const text = readText("index");
+    if (parsedIndex?.text !== text) parsedIndex = { text, index: read("index") };
+    return parsedIndex.index;
+  }
   var saveIndex = (index2) => write("index", index2);
   var loadParties = () => read("parties");
   var saveParties = (parties2) => write("parties", parties2);
@@ -4547,9 +4526,22 @@
     };
   }
 
+  // src/extension/placeholder.ts
+  var FILE = "placeholder-token.png";
+  function placeholderArt(name) {
+    const image = { url: asset(FILE), mime: "image/png", width: 300, height: 300 };
+    const grid = { dpi: 300, offset: { x: 150, y: 150 } };
+    const { text, textItemType } = buildImage(image, grid).build();
+    setLabel(text, name);
+    return { name, image, grid, scale: { x: 1, y: 1 }, rotation: 0, text, textItemType };
+  }
+  var isPlaceholder = (item) => !!item.image?.url?.endsWith(`/${FILE}`);
+  var hasOwnImage = (item) => isImage(item) && !!item.image?.url && !isPlaceholder(item);
+  var guard = makeWriteGuard();
+
   // src/extension/insert.ts
   async function insertCreatures(specs, opts) {
-    const result = { placed: [], skipped: [], ids: [] };
+    const result = { placed: [], plain: [], ids: [] };
     const items = await lib_default.scene.items.getItems();
     const art = { ...opts.art };
     const learned = {};
@@ -4559,32 +4551,21 @@
     });
     for (const item of items) {
       const c = readCreature(item.metadata);
-      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
-    }
-    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    for (const [i, key] of toPick.entries()) {
-      if (art[key] || result.pickerError !== void 0) continue;
-      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
-      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
-      if (error) result.pickerError = error;
-      else if (picks[0]) {
-        learned[key] = art[key] = toArt(picks[0]);
-      }
+      if (c && !c.reskin && art[c.name] === void 0 && hasOwnImage(item)) learned[c.name] = art[c.name] = artFromItem(item);
     }
     if (Object.keys(learned).length) opts.saveArt(learned);
-    const placeable = rows.filter((r) => art[r.key]);
-    result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    if (!placeable.length) return result;
+    if (!rows.length) return result;
+    result.plain = [...new Set(rows.filter((r) => !art[r.key]).map((r) => r.key))];
     const dpi = await lib_default.scene.grid.getDpi();
     const centre = await viewCentre();
-    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
+    const fitted = new Map(rows.map((r) => [r.key, fitToSquares(art[r.key] ?? placeholderArt(r.key), r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(rows.map((r) => tokenSize(fitted.get(r.key))));
     const rowHeights = sizes.map((s) => Math.max(dpi, s));
     const total = rowHeights.reduce((a, b) => a + b, 0);
     let y = centre.y - total / 2;
     const tokens = [];
     const linkedIds = [];
-    for (const [i, { spec, entry, key }] of placeable.entries()) {
+    for (const [i, { spec, entry, key }] of rows.entries()) {
       const spacing = rowHeights[i];
       const rowY = y + spacing / 2;
       y += spacing;
@@ -4633,8 +4614,7 @@
     const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
     if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
     if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
-    if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
-    else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
+    if (withAdded && r.plain.length) parts.push(`no image chosen for ${r.plain.join(", ")} yet: pick one in the Obsidian Bestiary panel`);
     if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
     return `${parts.join("; ")}.`;
   }
@@ -4654,7 +4634,7 @@
     if (!c) return null;
     const hp = `${c.hp}/${c.maxHp}`;
     const text = (siblings.get(c.name) ?? 0) > 1 && c.n ? `#${c.n} ${hp}` : hp;
-    return { text, color: HP_COLORS[hpBand(c)], fit: `${token.scale.x},${token.scale.y}` };
+    return { text, color: HP_COLORS[hpBand(c)], fit: `${token.scale.x},${token.scale.y},${isImage(token) ? token.image?.url ?? "" : ""}` };
   }
   var fitOf = (label) => label.metadata[LABEL_KEY]?.fit ?? "";
   var scheduled = false;
@@ -4898,7 +4878,7 @@
       encounters = await bridge.request(req);
       saveEncounters(encounters);
     };
-    const error = await problemWith(ask, protocol, "change the encounter list");
+    const error = await problemWith(ask, protocol, req.kind === "saveCreatureArt" ? "remember creature tokens" : "change the encounter list");
     channel.post({ type: "encounters", payload: encounters, error });
   }
   var listing = Promise.resolve();

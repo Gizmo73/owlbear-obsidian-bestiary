@@ -3732,7 +3732,12 @@
       return null;
     }
   }
-  var loadIndex = () => read("index");
+  var parsedIndex = null;
+  function loadIndex() {
+    const text = readText("index");
+    if (parsedIndex?.text !== text) parsedIndex = { text, index: read("index") };
+    return parsedIndex.index;
+  }
   var loadParties = () => read("parties");
   var getUseMaxHp = () => read("max-hp") === 1;
   function openChannel(onMessage) {

@@ -3818,9 +3818,9 @@
 
   // node_modules/@owlbear-rodeo/sdk/lib/builders/ImageBuilder.js
   var ImageBuilder = class extends GenericItemBuilder {
-    constructor(player, image, grid) {
+    constructor(player, image2, grid) {
       super(player);
-      this._image = image;
+      this._image = image2;
       this._grid = grid;
       this._item.name = "Image";
       this._text = {
@@ -4088,8 +4088,8 @@
     /** True if the current site is embedded in an instance of Owlbear Rodeo */
     isAvailable: Boolean(details.origin)
   };
-  function buildImage(image, grid) {
-    return new ImageBuilder(playerApi, image, grid);
+  function buildImage(image2, grid) {
+    return new ImageBuilder(playerApi, image2, grid);
   }
   var lib_default = OBR;
 
@@ -4107,6 +4107,7 @@
   var THEATRE_KEY = `${EXT_ID}/theatre`;
   var THEATRE_ORDER_KEY = `${EXT_ID}/theatre-order`;
   var RING_KEY = `${EXT_ID}/turn-ring`;
+  var asset = (file) => new URL(file, location.href).href;
   function clean(value) {
     if (Array.isArray(value)) return value.map(clean);
     if (value && typeof value === "object") {
@@ -4118,9 +4119,27 @@
     }
     return value;
   }
+  function makeWriteGuard(max = 3, windowMs = 5e3) {
+    const writes = /* @__PURE__ */ new Map();
+    return (id) => {
+      const now = Date.now();
+      const recent = (writes.get(id) ?? []).filter((t) => now - t < windowMs);
+      if (recent.length >= max) {
+        writes.set(id, recent);
+        return false;
+      }
+      recent.push(now);
+      writes.set(id, recent);
+      return true;
+    };
+  }
   function readCreature(metadata) {
     const c = metadata[TOKEN_KEY];
     return c && typeof c.name === "string" ? c : null;
+  }
+  function setLabel(text, value) {
+    text.plainText = value;
+    text.richText = [{ type: "paragraph", children: [{ text: value }] }];
   }
   async function changeCreatures(ids, change) {
     if (!ids.length) return;
@@ -4199,7 +4218,12 @@
     }
   }
   var write = (key, value) => writeText(key, JSON.stringify(value));
-  var loadIndex = () => read("index");
+  var parsedIndex = null;
+  function loadIndex() {
+    const text = readText("index");
+    if (parsedIndex?.text !== text) parsedIndex = { text, index: read("index") };
+    return parsedIndex.index;
+  }
   var loadParties = () => read("parties");
   var loadEncounters = () => read("encounters");
   var getLastParty = () => readText("last-party");
@@ -4313,6 +4337,13 @@
     encounterId: null,
     encounterNotice: "",
     insertingEncounter: false,
+    /** Token images chosen in this panel, over the vault's. null: cleared, so a token on the map doesn't bring it back. */
+    chosen: { pc: {}, creature: {} },
+    /** Images picked together that matched nobody, in the list they were picked for. */
+    spare: null,
+    /** What's typed in the "Add creature" box and its count (kept across redraws). */
+    addName: "",
+    addCount: "1",
     confirmRemove: false,
     /** What's typed in the "save hidden tokens" name box (kept across redraws). */
     saveName: "",
@@ -4433,6 +4464,489 @@
     return Array.from({ length: count }, (_, i) => ({ x: center.x + (i - (count - 1) / 2) * spacing, y: center.y }));
   }
 
+  // src/shared/tokensize.ts
+  function footprint(art) {
+    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
+  }
+  function fitToSquares(art, squares) {
+    const have = footprint(art);
+    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
+    const factor = squares / have;
+    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
+  }
+  var sitsOnCorners = (squares) => squares % 2 === 0;
+
+  // src/extension/placeholder.ts
+  var FILE = "placeholder-token.png";
+  function placeholderArt(name) {
+    const image2 = { url: asset(FILE), mime: "image/png", width: 300, height: 300 };
+    const grid = { dpi: 300, offset: { x: 150, y: 150 } };
+    const { text, textItemType } = buildImage(image2, grid).build();
+    setLabel(text, name);
+    return { name, image: image2, grid, scale: { x: 1, y: 1 }, rotation: 0, text, textItemType };
+  }
+  var isPlaceholder = (item) => !!item.image?.url?.endsWith(`/${FILE}`);
+  var hasOwnImage = (item) => isImage(item) && !!item.image?.url && !isPlaceholder(item);
+  function placeholderFor(item) {
+    if (!isImage(item) || !isPlaceholder(item)) return null;
+    const pc = readPc(item.metadata);
+    if (pc) return { kind: "pc", name: pc };
+    const creature = readCreature(item.metadata);
+    if (creature?.reskin) return null;
+    return { kind: "creature", name: creature?.name ?? item.name };
+  }
+  var guard = makeWriteGuard();
+  async function dressPlaceholders(items, lookup) {
+    const found = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const target = placeholderFor(item);
+      const image2 = target && lookup(target);
+      if (image2 && guard(item.id)) found.set(item.id, fitToSquares(image2.art, image2.squares));
+    }
+    if (!found.size) return;
+    await lib_default.scene.items.updateItems([...found.keys()], (drafts) => {
+      for (const d of drafts) {
+        const art = found.get(d.id);
+        if (!art || !isImage(d)) continue;
+        d.image = { ...art.image };
+        d.grid = { dpi: art.grid.dpi, offset: { ...art.grid.offset } };
+        d.scale = { ...art.scale };
+        d.rotation = art.rotation;
+      }
+    });
+  }
+
+  // src/shared/encounter.ts
+  function encounterFromTokens(names, name, now = Date.now()) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const n of names) if (n.trim()) counts.set(n, (counts.get(n) ?? 0) + 1);
+    if (!counts.size) return null;
+    return {
+      id: `map:${now}`,
+      name: name.trim() || `Map encounter ${new Date(now).toISOString().slice(0, 10)}`,
+      from: "Owlbear map",
+      creatures: [...counts].map(([n, count]) => ({ name: n, count })),
+      addedAt: now
+    };
+  }
+  function summarize(creatures) {
+    return creatures.map((c) => c.count > 1 ? `${c.name} \xD7${c.count}` : c.name).join(", ");
+  }
+
+  // src/shared/search.ts
+  var words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  var BestiarySearch = class {
+    constructor(entries2) {
+      __publicField(this, "items");
+      this.items = entries2.map((entry) => ({ entry, key: matchKey(entry.name), words: words(entry.name) })).sort((a, b) => a.entry.name.localeCompare(b.entry.name));
+    }
+    get size() {
+      return this.items.length;
+    }
+    /** Exact match on the loose key ("Kuo Toa" finds "Kuo-Toa"). */
+    find(name) {
+      const key = matchKey(name);
+      return this.items.find((i) => i.key === key)?.entry ?? null;
+    }
+    search(query, limit = 8) {
+      const q = matchKey(query);
+      if (!q) return this.items.slice(0, limit).map((i) => i.entry);
+      const qWords = words(query);
+      const scored = [];
+      for (const item of this.items) {
+        let score;
+        if (item.key === q) score = 0;
+        else if (item.key.startsWith(q)) score = 1;
+        else if (qWords.length && qWords.every((w) => item.words.some((nw) => nw.startsWith(w)))) score = 2;
+        else if (item.key.includes(q)) score = 3;
+        else if (isSubsequence(q, item.key)) score = 4;
+        else continue;
+        scored.push({ item, score });
+      }
+      scored.sort(
+        (a, b) => a.score - b.score || a.item.entry.name.length - b.item.entry.name.length || a.item.entry.name.localeCompare(b.item.entry.name)
+      );
+      return scored.slice(0, limit).map((s) => s.item.entry);
+    }
+  };
+  function isSubsequence(needle, hay) {
+    let i = 0;
+    for (let j = 0; j < hay.length && i < needle.length; j++) if (hay[j] === needle[i]) i++;
+    return i === needle.length;
+  }
+
+  // src/extension/insert.ts
+  async function insertCreatures(specs, opts) {
+    const result = { placed: [], plain: [], ids: [] };
+    const items = await lib_default.scene.items.getItems();
+    const art = { ...opts.art };
+    const learned = {};
+    const rows = specs.filter((s) => s.count > 0).map((s) => {
+      const entry = opts.search?.find(s.name) ?? null;
+      return { spec: s, entry, key: entry?.name ?? s.name };
+    });
+    for (const item of items) {
+      const c = readCreature(item.metadata);
+      if (c && !c.reskin && art[c.name] === void 0 && hasOwnImage(item)) learned[c.name] = art[c.name] = artFromItem(item);
+    }
+    if (Object.keys(learned).length) opts.saveArt(learned);
+    if (!rows.length) return result;
+    result.plain = [...new Set(rows.filter((r) => !art[r.key]).map((r) => r.key))];
+    const dpi = await lib_default.scene.grid.getDpi();
+    const centre = await viewCentre();
+    const fitted = new Map(rows.map((r) => [r.key, fitToSquares(art[r.key] ?? placeholderArt(r.key), r.entry?.size ?? 1)]));
+    const sizes = await Promise.all(rows.map((r) => tokenSize(fitted.get(r.key))));
+    const rowHeights = sizes.map((s) => Math.max(dpi, s));
+    const total = rowHeights.reduce((a, b) => a + b, 0);
+    let y = centre.y - total / 2;
+    const tokens = [];
+    const linkedIds = [];
+    for (const [i, { spec, entry, key }] of rows.entries()) {
+      const spacing = rowHeights[i];
+      const rowY = y + spacing / 2;
+      y += spacing;
+      const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
+      for (let k = 0; k < spec.count; k++) {
+        const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
+        const corners = sitsOnCorners(entry?.size ?? 1);
+        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
+        let metadata = {};
+        if (entry) {
+          metadata = { [TOKEN_KEY]: clean({ ...creatureFromEntry(entry, spec), n: numbers[k] }) };
+        }
+        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
+        if (entry) linkedIds.push(token.id);
+        tokens.push(token);
+      }
+      result.placed.push({ name: key, count: spec.count, linked: !!entry });
+    }
+    await lib_default.scene.items.addItems(tokens);
+    result.ids = tokens.map((t) => t.id);
+    if (opts.hidden && linkedIds.length) {
+      const combat = readCombat(await lib_default.scene.getMetadata());
+      const ids = linkedIds.map(tokenEntryId);
+      await lib_default.scene.setMetadata({
+        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
+      });
+    }
+    return result;
+  }
+  function listCreatures(theatre, specs, search) {
+    const unknown = [];
+    for (const spec of specs) {
+      const entry = search?.find(spec.name);
+      if (!entry) {
+        unknown.push(spec.name);
+        continue;
+      }
+      theatre = addCombatants(theatre, creatureFromEntry(entry, spec), spec.count);
+    }
+    return { theatre, unknown };
+  }
+  function describeInsert(r, hidden, withAdded = true) {
+    const parts = [];
+    const linked = r.placed.filter((p) => p.linked);
+    const unlinked = r.placed.filter((p) => !p.linked);
+    const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
+    if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
+    if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
+    if (withAdded && r.plain.length) parts.push(`no image chosen for ${r.plain.join(", ")} yet: pick one in the Obsidian Bestiary panel`);
+    if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
+    return `${parts.join("; ")}.`;
+  }
+
+  // src/extension/panel/icons.ts
+  var ICON = {
+    eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
+    up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
+    down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
+    skull: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.4 3 5.6V20h10v-3.4c1.8-1.2 3-3 3-5.6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><path d="M10 20v-2.5M14 20v-2.5"/></svg>`,
+    pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
+    revive: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 5.6a5.2 5.2 0 0 0-7.4 0L12 7l-1.4-1.4a5.2 5.2 0 0 0-7.4 7.4L12 21.8l8.8-8.8a5.2 5.2 0 0 0 0-7.4z"/></svg>`,
+    more: `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`,
+    dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
+  };
+
+  // src/extension/panel/section.ts
+  function section(id, title, hint, body) {
+    return `<details class="sec" data-sec="${id}" ${getSectionOpen(id) ? "open" : ""}>
+    <summary><span class="sec-title">${esc(title)}</span>${hint ? `<span class="sec-hint">${esc(hint)}</span>` : ""}</summary>
+    <div class="sec-body">${body}</div>
+  </details>`;
+  }
+
+  // src/extension/panel/encounters.ts
+  var cached = null;
+  function bestiarySearch() {
+    const index = loadIndex();
+    if (!index) return null;
+    if (cached?.version !== index.version) cached = { version: index.version, search: new BestiarySearch(index.creatures) };
+    return cached.search;
+  }
+  var exactCreature = (name) => loadIndex()?.creatures.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
+  var searchBestiary = (query) => bestiarySearch()?.search(query, 6) ?? [];
+  function addToTheatre(specs) {
+    const { theatre, unknown } = listCreatures(ui.theatre, specs, bestiarySearch());
+    ui.encounterNotice = unknown.length ? `Not in your bestiary: ${unknown.join(", ")}.` : "";
+    void changeTheatre(theatre);
+  }
+  async function addToMap(specs) {
+    ui.insertingEncounter = true;
+    ui.encounterNotice = "";
+    render();
+    try {
+      const result = await insertCreatures(specs, {
+        search: bestiarySearch(),
+        art: artOf("creature"),
+        saveArt: (art) => remember("creature", art),
+        hidden: true
+      });
+      ui.encounterNotice = describeInsert(result, true, false);
+      ui.sceneState = readCombat(await lib_default.scene.getMetadata());
+      ui.state = ui.sceneState;
+    } catch (err) {
+      ui.encounterNotice = `Couldn't add them: ${describeError(err)}`;
+    } finally {
+      ui.insertingEncounter = false;
+      render();
+    }
+  }
+  async function addCreature(name, count) {
+    if (ui.insertingEncounter) return;
+    const known = exactCreature(name);
+    if (!known) return;
+    const specs = [{ name: known.name, count }];
+    if (ui.theatre.active) addToTheatre(specs);
+    else await addToMap(specs);
+  }
+  function currentEncounter() {
+    const list = ui.encounters?.encounters ?? [];
+    return list.find((e) => e.id === ui.encounterId) ?? list[0];
+  }
+  async function insertEncounter() {
+    const encounter = currentEncounter();
+    if (!encounter || ui.insertingEncounter) return;
+    if (ui.theatre.active) addToTheatre(encounter.creatures);
+    else await addToMap(encounter.creatures);
+    if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
+  }
+  function addTokenHtml() {
+    const known = ui.theatre.active ? null : exactCreature(ui.addName);
+    return known ? tokenRow(creatureTarget(known.name), esc(known.name)) : "";
+  }
+  function addCreatureHtml() {
+    const body = loadIndex() ? `<div class="bar">
+      <input id="add-search" type="text" list="add-matches" placeholder="Search your bestiary" value="${esc(ui.addName)}" autocomplete="off" aria-label="Creature to add">
+      <datalist id="add-matches"></datalist>
+      <input id="add-count" type="number" min="1" max="50" value="${esc(ui.addCount)}" aria-label="How many">
+      <button id="add-go" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${ui.theatre.active ? "Add to the list" : "Put on the map, hidden, linked and held out of the turn order"}">Add</button>
+    </div><div id="add-token">${addTokenHtml()}</div>` : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`;
+    return section("add", "Add creature", ui.theatre.active ? "to the list" : "to the map", body);
+  }
+  function encounterTokensHtml(encounter) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const c of encounter.creatures) {
+      const { name } = creatureTarget(c.name);
+      counts.set(name, (counts.get(name) ?? 0) + c.count);
+    }
+    const targets = [...counts.keys()].map((name) => ({ kind: "creature", name }));
+    const rows = tokenList("encounter", targets, (t) => esc(summarize([{ name: t.name, count: counts.get(t.name) }])));
+    return targets.length > 1 ? `${rows}<div class="bar">${severalButton("encounter")}</div>` : rows;
+  }
+  function encounterHtml() {
+    const mode = ui.theatre.active;
+    if (ui.status?.state === "connected" && (ui.status.protocol ?? 1) < 4) {
+      return section("encounters", "Encounters", "", `<p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`);
+    }
+    const list = ui.encounters?.encounters ?? [];
+    if (!list.length) {
+      return section(
+        "encounters",
+        "Encounters",
+        "none sent",
+        `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>${saveHiddenHtml()}`
+      );
+    }
+    const current2 = currentEncounter();
+    const from = current2.from ? esc(current2.from) : "";
+    return section(
+      "encounters",
+      "Encounters",
+      `${list.length} sent`,
+      `<div class="bar">
+      <select id="encounter" aria-label="Encounter">${list.map((e) => `<option value="${esc(e.id)}" ${e.id === current2.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
+      <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${mode ? "Add these creatures to the list" : "Put these monsters on the map, hidden"}">${mode ? "Add" : "Insert"}</button>
+      <button id="remove-encounter" class="icon danger ${ui.confirmRemove ? "confirm" : ""}" type="button" title="${ui.confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${ui.confirmRemove ? "Delete?" : ICON.trash}</button>
+    </div>
+    ${mode ? `<div class="help enc-summary">${esc(summarize(current2.creatures))}${from && ` \xB7 ${from}`}</div>` : `${encounterTokensHtml(current2)}${from && `<div class="help enc-summary">${from}</div>`}`}${saveHiddenHtml()}`
+    );
+  }
+  var SAVE_PROTOCOL = 6;
+  async function saveHiddenAsEncounter(name, replace) {
+    if (ui.insertingEncounter) return;
+    try {
+      const items = await lib_default.scene.items.getItems();
+      const names = items.filter((i) => !i.visible).flatMap((i) => readCreature(i.metadata)?.name ?? []);
+      const encounter = encounterFromTokens(names, name);
+      if (!encounter) {
+        ui.encounterNotice = "No hidden, linked tokens on the map to save.";
+      } else {
+        if (replace) Object.assign(encounter, { id: replace.id, name: replace.name });
+        ui.encounterNotice = "";
+        ui.encounterId = encounter.id;
+        channel.post({ type: "save-encounter", encounter });
+      }
+    } catch (err) {
+      ui.encounterNotice = `Couldn't save: ${describeError(err)}`;
+    }
+    render();
+  }
+  function encounterNamed(name) {
+    const key = name.trim().toLowerCase();
+    return key ? (ui.encounters?.encounters ?? []).find((e) => e.name.trim().toLowerCase() === key) : void 0;
+  }
+  function saveHiddenHtml() {
+    if (ui.theatre.active) return "";
+    const ok = ui.status?.state === "connected" && (ui.status.protocol ?? 1) >= SAVE_PROTOCOL;
+    const title = ok ? "Save the hidden, linked tokens on the map as an encounter (creature mix only)" : ui.status?.state === "connected" ? "Update Owlbear Bestiary Bridge in Obsidian to save encounters from the map" : "Connect to Obsidian to save encounters";
+    const armed = ui.confirmOverwrite !== null && ui.confirmOverwrite === encounterNamed(ui.saveName)?.id;
+    return `<div class="bar">
+    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name" value="${esc(ui.saveName)}">
+    <button id="save-hidden" type="button" class="${armed ? "danger confirm" : ""}" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${armed ? "Click again to replace the encounter with this name" : title}">${armed ? "Overwrite?" : "Save hidden"}</button>
+  </div>`;
+  }
+
+  // src/extension/panel/tokens.ts
+  function artOf(kind) {
+    return { ...kind === "pc" ? ui.parties?.art : ui.encounters?.art, ...ui.chosen[kind] };
+  }
+  var artFor = (t) => artOf(t.kind)[t.name] ?? null;
+  var creatureTarget = (name) => ({ kind: "creature", name: bestiarySearch()?.find(name)?.name ?? name });
+  var pcTarget = (name) => ({ kind: "pc", name });
+  function remember(kind, art) {
+    if (!Object.keys(art).length) return;
+    Object.assign(ui.chosen[kind], art);
+    channel.post({ type: kind === "pc" ? "save-art" : "save-creature-art", art });
+  }
+  function say(kind, text) {
+    if (kind === "pc") ui.partyNotice = text;
+    else ui.encounterNotice = text;
+  }
+  async function setArt(changes) {
+    for (const kind of ["pc", "creature"]) {
+      remember(kind, Object.fromEntries(changes.filter((c) => c.target.kind === kind).map((c) => [c.target.name, c.art])));
+    }
+    await dressTokens();
+    render();
+  }
+  async function dressTokens() {
+    if (!ui.sceneLoaded) return;
+    try {
+      await dressPlaceholders(ui.items, (target) => {
+        const art = artFor(target);
+        return art && { art, squares: target.kind === "creature" ? bestiarySearch()?.find(target.name)?.size ?? 1 : 1 };
+      });
+    } catch (err) {
+      console.warn("[obsidian-bestiary] couldn't change a token's image", err);
+    }
+  }
+  var pickerFailed = (error, what) => `Owlbear's token picker didn't open (${error}). Drag ${what} onto the map from your library and link it (right-click \u2192 Statblock & HP): the next Insert remembers its image.`;
+  async function choose2(target) {
+    say(target.kind, "");
+    const { picks, error } = await pickImages(target.name, false, `Choose the token for ${target.name}`);
+    if (error) say(target.kind, pickerFailed(error, target.name));
+    if (picks[0]) await setArt([{ target, art: toArt(picks[0]) }]);
+    else render();
+  }
+  async function chooseSeveral(list, targets) {
+    if (!targets.length) return;
+    const names = targets.map((t) => t.name);
+    say(targets[0].kind, "");
+    ui.spare = null;
+    const { picks, error } = await pickImages("", true, `Choose the tokens for ${names.join(", ")}`);
+    if (error) say(targets[0].kind, pickerFailed(error, names.join(", ")));
+    const { matched, unmatched } = matchPicks(
+      picks.map((p) => ({ name: p.name, label: plainText(p.text) })),
+      names
+    );
+    if (unmatched.length) ui.spare = { list, art: unmatched.map((i) => toArt(picks[i])) };
+    await setArt(targets.flatMap((target) => matched.has(target.name) ? [{ target, art: toArt(picks[matched.get(target.name)]) }] : []));
+  }
+  var image = (art) => art ? `<img src="${esc(art.image.url)}" alt="">` : "?";
+  function tokenRow(target, label) {
+    const art = artFor(target);
+    const name = esc(target.name);
+    return `<div class="tok" data-kind="${target.kind}" data-name="${name}">
+      <button class="thumb tok-pick ${art ? "" : "none"}" type="button" title="${art ? `${name}'s token: ${esc(art.name)}` : `No image yet: ${name} gets a plain token`}">${image(art)}</button>
+      <span class="tok-name">${label}</span>
+      <button class="tok-pick" type="button" title="Choose ${name}'s token">${art ? "Change" : "Choose"}</button>
+      ${art ? `<button class="icon tok-clear" type="button" title="Forget this image: ${name} gets a plain token" aria-label="Forget ${name}'s image">\u2715</button>` : `<span class="icon-spacer"></span>`}
+    </div>`;
+  }
+  function spareHtml(list, targets) {
+    if (ui.spare?.list !== list) return "";
+    const options = targets.map((t, i) => ({ t, i, blank: !artFor(t) })).sort((a, b) => Number(b.blank) - Number(a.blank)).map(({ t, i, blank }) => `<option value="${i}">${esc(t.name)}${blank ? " (no image)" : ""}</option>`);
+    const row = (art, n) => `<div class="tok spare">
+      <span class="thumb">${image(art)}</span>
+      <span class="tok-name" title="${esc(art.name)}">${esc(art.name)}</span>
+      <select class="spare-for" data-spare="${n}" aria-label="Whose token is ${esc(art.name)}?"><option value="">Give to\u2026</option>${options.join("")}</select>
+      <button class="icon spare-drop" data-spare="${n}" type="button" title="Leave this one out" aria-label="Leave ${esc(art.name)} out">\u2715</button>
+    </div>`;
+    return `<div class="help">These names matched nobody. Whose are they?</div>` + ui.spare.art.map(row).join("");
+  }
+  function tokenList(list, targets, label = (t) => esc(t.name)) {
+    return `<div class="toks" data-list="${list}">${targets.map((t) => tokenRow(t, label(t))).join("")}${spareHtml(list, targets)}</div>`;
+  }
+  var severalButton = (list, enabled = true) => `<button class="tok-several" data-for="${list}" type="button" title="Pick several images together: each goes to whoever its file is named after" ${enabled ? "" : "disabled"}>Pick several</button>`;
+  var unique = (targets) => [...new Map(targets.map((t) => [`${t.kind}:${t.name}`, t])).values()];
+  function tokensHtml() {
+    const theatre = ui.theatre.active;
+    const targets = unique(
+      theatre ? [...ui.theatre.pcs.map(pcTarget), ...ui.theatre.combatants.map((c) => creatureTarget(c.creature))] : ui.items.flatMap((i) => placeholderFor(i) ?? [])
+    );
+    if (!targets.length) return "";
+    const body = (help) => `<p class="help">${help}</p>${tokenList("tokens", targets)}${targets.length > 1 ? `<div class="bar">${severalButton("tokens")}</div>` : ""}`;
+    if (!theatre) return section("plain-tokens", "Plain tokens", targets.map((t) => t.name).join(", "), body("On the map without an image. Choose one and it's swapped in; HP and initiative stay."));
+    const blank = targets.filter((t) => !artFor(t)).length;
+    return section("tokens", "Tokens for the map", blank ? `${blank} without an image` : "all chosen", body("Used by Move to the map. Anyone without an image gets a plain token."));
+  }
+  var targetOf = (row) => ({ kind: row.dataset.kind, name: row.dataset.name });
+  function shownTargets(list, tickedOnly) {
+    const rows = [...document.querySelectorAll(`.toks[data-list="${list}"] .tok[data-name]`)];
+    return rows.filter((r) => !tickedOnly || (r.querySelector("input.pick-member")?.checked ?? true)).map(targetOf);
+  }
+  function wireTokens(scope) {
+    scope.querySelectorAll(".tok[data-name]").forEach((row) => {
+      row.querySelectorAll(".tok-pick").forEach((b) => b.addEventListener("click", () => void choose2(targetOf(row))));
+      row.querySelector(".tok-clear")?.addEventListener("click", () => void setArt([{ target: targetOf(row), art: null }]));
+    });
+    scope.querySelectorAll(".tok-several").forEach(
+      (b) => b.addEventListener("click", () => void chooseSeveral(b.dataset.for, shownTargets(b.dataset.for, true)))
+    );
+    const drop = (n) => {
+      const left = ui.spare.art.filter((_, i) => i !== n);
+      ui.spare = left.length ? { ...ui.spare, art: left } : null;
+    };
+    scope.querySelectorAll(".spare-for").forEach(
+      (menu) => menu.addEventListener("change", () => {
+        const n = Number(menu.dataset.spare);
+        const art = ui.spare?.art[n];
+        const target = shownTargets(ui.spare?.list ?? "", false)[Number(menu.value)];
+        if (!menu.value || !art || !target) return;
+        drop(n);
+        void setArt([{ target, art }]);
+      })
+    );
+    scope.querySelectorAll(".spare-drop").forEach(
+      (b) => b.addEventListener("click", () => {
+        drop(Number(b.dataset.spare));
+        render();
+      })
+    );
+  }
+
   // src/extension/panel/party.ts
   async function syncPartyMembers() {
     if (ui.role !== "GM" || !ui.theatre.active && !ui.sceneLoaded) return;
@@ -4452,7 +4966,7 @@
     setLastParty(party ? party.name : null);
     await save({ party: party?.name ?? null, members: party?.members ?? [] });
   }
-  async function insertParty(repick) {
+  async function insertParty() {
     const members = selectedMembers();
     if (!members.length || ui.inserting) return;
     if (ui.theatre.active) {
@@ -4461,21 +4975,21 @@
       await changeTheatre(next);
       return;
     }
-    await insertPartyOnMap(members, repick);
+    await insertPartyOnMap(members);
   }
-  async function insertPartyOnMap(members, repick) {
-    const outcome = { missing: [], error: "" };
-    if (!members.length || ui.inserting) return outcome;
+  async function insertPartyOnMap(members) {
+    let error = "";
+    if (!members.length || ui.inserting) return error;
     ui.inserting = true;
     ui.partyNotice = "";
     try {
       const byKey = new Map(members.map((m) => [matchKey(m), m]));
       const present = /* @__PURE__ */ new Set();
       const toLink = [];
-      const art = { ...ui.parties?.art ?? {} };
+      const art = artOf("pc");
       const saved = {};
       const learn = (m, item) => {
-        if (!art[m] && isImage(item) && item.image?.url) saved[m] = art[m] = artFromItem(item);
+        if (art[m] === void 0 && hasOwnImage(item)) saved[m] = art[m] = artFromItem(item);
       };
       for (const item of await lib_default.scene.items.getItems()) {
         const pc = readPc(item.metadata);
@@ -4498,31 +5012,8 @@
           }
         }
       }
-      const need = repick ? members : members.filter((m) => !present.has(m) && !art[m]);
-      const unmatched = [];
-      let pickerError = "";
-      if (need.length) {
-        const { picks, error } = await pickImages(
-          need.length === 1 ? need[0] : "",
-          true,
-          need.length === 1 ? `Choose the token for ${need[0]}` : `Choose the tokens for ${need.join(", ")}`
-        );
-        pickerError = error ?? "";
-        const result = matchPicks(
-          picks.map((p) => ({ name: p.name, label: plainText(p.text) })),
-          need
-        );
-        for (const [m, i] of result.matched) saved[m] = art[m] = toArt(picks[i]);
-        for (const i of result.unmatched) unmatched.push(toArt(picks[i]));
-      }
-      if (Object.keys(saved).length) channel.post({ type: "save-art", art: saved });
-      const placing = [
-        ...members.filter((m) => !present.has(m) && art[m]).map((m) => ({ pc: m, art: art[m] })),
-        ...unmatched.map((a) => ({ pc: null, art: a }))
-      ];
-      const missing = members.filter((m) => !present.has(m) && !art[m]);
-      outcome.missing = missing;
-      outcome.error = pickerError;
+      remember("pc", saved);
+      const placing = members.filter((m) => !present.has(m)).map((m) => ({ pc: m, art: art[m] ?? placeholderArt(m) }));
       if (toLink.length) {
         const pcFor = new Map(toLink.map((t) => [t.id, t.pc]));
         await lib_default.scene.items.updateItems([...pcFor.keys()], (drafts) => {
@@ -4534,26 +5025,17 @@
         const spacing = Math.max(dpi, ...await Promise.all(placing.map((p) => tokenSize(p.art))));
         const center = await viewCentre();
         const spots = await Promise.all(rowPositions(center, placing.length, spacing).map((p) => lib_default.scene.grid.snapPosition(p)));
-        const tokens = placing.map(({ pc, art: a }, i) => buildToken(a, spots[i], pc ? { [PC_KEY]: { name: pc } } : {}));
+        const tokens = placing.map(({ pc, art: a }, i) => buildToken(a, spots[i], { [PC_KEY]: { name: pc } }));
         await lib_default.scene.items.addItems(tokens);
       }
-      const parts = [];
-      if (unmatched.length) parts.push(`placed ${unmatched.map((a) => a.name).join(", ")} unlinked (no PC with that name)`);
-      if (missing.length && !pickerError) parts.push(`no token picked for ${missing.join(", ")}`);
-      if (pickerError) {
-        parts.push(
-          `Owlbear's token picker didn't open (${pickerError}). Drag ${missing.length ? missing.join(", ") : "the party"} onto the map from your library once and press Insert party again: it will remember them`
-        );
-      }
-      ui.partyNotice = parts.length ? `${parts.join("; ")}.` : "";
     } catch (err) {
-      ui.partyNotice = `Couldn't insert the party: ${describeError(err)}`;
-      outcome.error = describeError(err);
+      error = describeError(err);
+      ui.partyNotice = `Couldn't insert the party: ${error}`;
     } finally {
       ui.inserting = false;
       render();
     }
-    return outcome;
+    return error;
   }
 
   // src/extension/panel/combat.ts
@@ -4778,318 +5260,6 @@
     });
   }
 
-  // src/extension/panel/icons.ts
-  var ICON = {
-    eye: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
-    eyeOff: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>`,
-    up: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`,
-    down: `<svg viewBox="0 0 24 24" width="12" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
-    trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
-    skull: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.4 3 5.6V20h10v-3.4c1.8-1.2 3-3 3-5.6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><path d="M10 20v-2.5M14 20v-2.5"/></svg>`,
-    pencil: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`,
-    revive: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 5.6a5.2 5.2 0 0 0-7.4 0L12 7l-1.4-1.4a5.2 5.2 0 0 0-7.4 7.4L12 21.8l8.8-8.8a5.2 5.2 0 0 0 0-7.4z"/></svg>`,
-    more: `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`,
-    dice: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>`
-  };
-
-  // src/shared/encounter.ts
-  function encounterFromTokens(names, name, now = Date.now()) {
-    const counts = /* @__PURE__ */ new Map();
-    for (const n of names) if (n.trim()) counts.set(n, (counts.get(n) ?? 0) + 1);
-    if (!counts.size) return null;
-    return {
-      id: `map:${now}`,
-      name: name.trim() || `Map encounter ${new Date(now).toISOString().slice(0, 10)}`,
-      from: "Owlbear map",
-      creatures: [...counts].map(([n, count]) => ({ name: n, count })),
-      addedAt: now
-    };
-  }
-  function summarize(creatures) {
-    return creatures.map((c) => c.count > 1 ? `${c.name} \xD7${c.count}` : c.name).join(", ");
-  }
-
-  // src/shared/search.ts
-  var words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  var BestiarySearch = class {
-    constructor(entries2) {
-      __publicField(this, "items");
-      this.items = entries2.map((entry) => ({ entry, key: matchKey(entry.name), words: words(entry.name) })).sort((a, b) => a.entry.name.localeCompare(b.entry.name));
-    }
-    get size() {
-      return this.items.length;
-    }
-    /** Exact match on the loose key ("Kuo Toa" finds "Kuo-Toa"). */
-    find(name) {
-      const key = matchKey(name);
-      return this.items.find((i) => i.key === key)?.entry ?? null;
-    }
-    search(query, limit = 8) {
-      const q = matchKey(query);
-      if (!q) return this.items.slice(0, limit).map((i) => i.entry);
-      const qWords = words(query);
-      const scored = [];
-      for (const item of this.items) {
-        let score;
-        if (item.key === q) score = 0;
-        else if (item.key.startsWith(q)) score = 1;
-        else if (qWords.length && qWords.every((w) => item.words.some((nw) => nw.startsWith(w)))) score = 2;
-        else if (item.key.includes(q)) score = 3;
-        else if (isSubsequence(q, item.key)) score = 4;
-        else continue;
-        scored.push({ item, score });
-      }
-      scored.sort(
-        (a, b) => a.score - b.score || a.item.entry.name.length - b.item.entry.name.length || a.item.entry.name.localeCompare(b.item.entry.name)
-      );
-      return scored.slice(0, limit).map((s) => s.item.entry);
-    }
-  };
-  function isSubsequence(needle, hay) {
-    let i = 0;
-    for (let j = 0; j < hay.length && i < needle.length; j++) if (hay[j] === needle[i]) i++;
-    return i === needle.length;
-  }
-
-  // src/shared/tokensize.ts
-  function footprint(art) {
-    return art.image.width / art.grid.dpi * Math.abs(art.scale.x);
-  }
-  function fitToSquares(art, squares) {
-    const have = footprint(art);
-    if (squares <= 1 || !have || Math.abs(have - squares) < 0.02) return art;
-    const factor = squares / have;
-    return { ...art, scale: { x: art.scale.x * factor, y: art.scale.y * factor } };
-  }
-  var sitsOnCorners = (squares) => squares % 2 === 0;
-
-  // src/extension/insert.ts
-  async function insertCreatures(specs, opts) {
-    const result = { placed: [], skipped: [], ids: [] };
-    const items = await lib_default.scene.items.getItems();
-    const art = { ...opts.art };
-    const learned = {};
-    const rows = specs.filter((s) => s.count > 0).map((s) => {
-      const entry = opts.search?.find(s.name) ?? null;
-      return { spec: s, entry, key: entry?.name ?? s.name };
-    });
-    for (const item of items) {
-      const c = readCreature(item.metadata);
-      if (c && !c.reskin && !art[c.name] && isImage(item) && item.image?.url) learned[c.name] = art[c.name] = artFromItem(item);
-    }
-    const toPick = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    for (const [i, key] of toPick.entries()) {
-      if (art[key] || result.pickerError !== void 0) continue;
-      const count = toPick.length > 1 ? ` (${i + 1} of ${toPick.length})` : "";
-      const { picks, error } = await pickImages(key, false, `Choose the token for ${key}${count}`);
-      if (error) result.pickerError = error;
-      else if (picks[0]) {
-        learned[key] = art[key] = toArt(picks[0]);
-      }
-    }
-    if (Object.keys(learned).length) opts.saveArt(learned);
-    const placeable = rows.filter((r) => art[r.key]);
-    result.skipped = rows.filter((r) => !art[r.key]).map((r) => r.key);
-    if (!placeable.length) return result;
-    const dpi = await lib_default.scene.grid.getDpi();
-    const centre = await viewCentre();
-    const fitted = new Map(placeable.map((r) => [r.key, fitToSquares(art[r.key], r.entry?.size ?? 1)]));
-    const sizes = await Promise.all(placeable.map((r) => tokenSize(fitted.get(r.key))));
-    const rowHeights = sizes.map((s) => Math.max(dpi, s));
-    const total = rowHeights.reduce((a, b) => a + b, 0);
-    let y = centre.y - total / 2;
-    const tokens = [];
-    const linkedIds = [];
-    for (const [i, { spec, entry, key }] of placeable.entries()) {
-      const spacing = rowHeights[i];
-      const rowY = y + spacing / 2;
-      y += spacing;
-      const numbers = entry ? nextNumbers(usedNumbers(items, entry.name), spec.count) : [];
-      for (let k = 0; k < spec.count; k++) {
-        const x = centre.x + (k - (spec.count - 1) / 2) * spacing;
-        const corners = sitsOnCorners(entry?.size ?? 1);
-        const position = await lib_default.scene.grid.snapPosition({ x, y: rowY }, 1, corners, !corners);
-        let metadata = {};
-        if (entry) {
-          metadata = { [TOKEN_KEY]: clean({ ...creatureFromEntry(entry, spec), n: numbers[k] }) };
-        }
-        const token = buildToken(fitted.get(key), position, metadata, !opts.hidden);
-        if (entry) linkedIds.push(token.id);
-        tokens.push(token);
-      }
-      result.placed.push({ name: key, count: spec.count, linked: !!entry });
-    }
-    await lib_default.scene.items.addItems(tokens);
-    result.ids = tokens.map((t) => t.id);
-    if (opts.hidden && linkedIds.length) {
-      const combat = readCombat(await lib_default.scene.getMetadata());
-      const ids = linkedIds.map(tokenEntryId);
-      await lib_default.scene.setMetadata({
-        [COMBAT_KEY]: clean({ ...combat, held: [.../* @__PURE__ */ new Set([...combat.held, ...ids])], pending: [.../* @__PURE__ */ new Set([...combat.pending ?? [], ...ids])] })
-      });
-    }
-    return result;
-  }
-  function listCreatures(theatre, specs, search) {
-    const unknown = [];
-    for (const spec of specs) {
-      const entry = search?.find(spec.name);
-      if (!entry) {
-        unknown.push(spec.name);
-        continue;
-      }
-      theatre = addCombatants(theatre, creatureFromEntry(entry, spec), spec.count);
-    }
-    return { theatre, unknown };
-  }
-  function describeInsert(r, hidden, withAdded = true) {
-    const parts = [];
-    const linked = r.placed.filter((p) => p.linked);
-    const unlinked = r.placed.filter((p) => !p.linked);
-    const list = (ps) => ps.map((p) => p.count > 1 ? `${p.name} \xD7${p.count}` : p.name).join(", ");
-    if (withAdded && linked.length) parts.push(`Added ${list(linked)}${hidden ? " (hidden)" : ""}`);
-    if (unlinked.length) parts.push(`${list(unlinked)} placed unlinked (not in your bestiary)`);
-    if (r.pickerError) parts.push(`Owlbear's token picker didn't open (${r.pickerError}); drag one ${r.skipped.join(", ")} onto the map and try again`);
-    else if (r.skipped.length) parts.push(`no token picked for ${r.skipped.join(", ")}`);
-    if (!parts.length) return withAdded || !r.placed.length ? "Nothing to add." : "";
-    return `${parts.join("; ")}.`;
-  }
-
-  // src/extension/panel/section.ts
-  function section(id, title, hint, body) {
-    return `<details class="sec" data-sec="${id}" ${getSectionOpen(id) ? "open" : ""}>
-    <summary><span class="sec-title">${esc(title)}</span>${hint ? `<span class="sec-hint">${esc(hint)}</span>` : ""}</summary>
-    <div class="sec-body">${body}</div>
-  </details>`;
-  }
-
-  // src/extension/panel/encounters.ts
-  var cached = null;
-  function bestiarySearch() {
-    const index = loadIndex();
-    if (!index) return null;
-    if (cached?.version !== index.version) cached = { version: index.version, search: new BestiarySearch(index.creatures) };
-    return cached.search;
-  }
-  var exactCreature = (name) => loadIndex()?.creatures.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
-  var searchBestiary = (query) => bestiarySearch()?.search(query, 6) ?? [];
-  function addToTheatre(specs) {
-    const { theatre, unknown } = listCreatures(ui.theatre, specs, bestiarySearch());
-    ui.encounterNotice = unknown.length ? `Not in your bestiary: ${unknown.join(", ")}.` : "";
-    void changeTheatre(theatre);
-  }
-  async function addToMap(specs) {
-    ui.insertingEncounter = true;
-    ui.encounterNotice = "";
-    render();
-    try {
-      const result = await insertCreatures(specs, {
-        search: bestiarySearch(),
-        art: ui.encounters?.art ?? {},
-        saveArt: (art) => channel.post({ type: "save-creature-art", art }),
-        hidden: true
-      });
-      ui.encounterNotice = describeInsert(result, true, false);
-      ui.sceneState = readCombat(await lib_default.scene.getMetadata());
-      ui.state = ui.sceneState;
-    } catch (err) {
-      ui.encounterNotice = `Couldn't add them: ${describeError(err)}`;
-    } finally {
-      ui.insertingEncounter = false;
-      render();
-    }
-  }
-  async function addCreature(name, count) {
-    if (ui.insertingEncounter) return;
-    const known = exactCreature(name);
-    if (!known) return;
-    const specs = [{ name: known.name, count }];
-    if (ui.theatre.active) addToTheatre(specs);
-    else await addToMap(specs);
-  }
-  function currentEncounter() {
-    const list = ui.encounters?.encounters ?? [];
-    return list.find((e) => e.id === ui.encounterId) ?? list[0];
-  }
-  async function insertEncounter() {
-    const encounter = currentEncounter();
-    if (!encounter || ui.insertingEncounter) return;
-    if (ui.theatre.active) addToTheatre(encounter.creatures);
-    else await addToMap(encounter.creatures);
-    if (encounter.party && findParty(encounter.party) && ui.state.party !== encounter.party) await choose(encounter.party);
-  }
-  function addCreatureHtml() {
-    const body = loadIndex() ? `<div class="bar">
-      <input id="add-search" type="text" list="add-matches" placeholder="Search your bestiary" autocomplete="off" aria-label="Creature to add">
-      <datalist id="add-matches"></datalist>
-      <input id="add-count" type="number" min="1" max="50" value="1" aria-label="How many">
-      <button id="add-go" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${ui.theatre.active ? "Add to the list" : "Put on the map, hidden, linked and held out of the turn order"}">Add</button>
-    </div>` : `<p class="help">Connect to Obsidian to search your bestiary, or send an encounter from Obsidian.</p>`;
-    return section("add", "Add creature", ui.theatre.active ? "to the list" : "to the map", body);
-  }
-  function encounterHtml() {
-    const mode = ui.theatre.active;
-    if (ui.status?.state === "connected" && (ui.status.protocol ?? 1) < 4) {
-      return section("encounters", "Encounters", "", `<p class="help">Update Owlbear Bestiary Bridge in Obsidian (with BRAT) to send encounters here.</p>`);
-    }
-    const list = ui.encounters?.encounters ?? [];
-    if (!list.length) {
-      return section(
-        "encounters",
-        "Encounters",
-        "none sent",
-        `<p class="help">Send encounters from Obsidian with the <b>Send to Owlbear</b> button on an encounter block.</p>${saveHiddenHtml()}`
-      );
-    }
-    const current2 = currentEncounter();
-    const needArt = mode ? [] : current2.creatures.filter((c) => !ui.encounters?.art[c.name]).map((c) => c.name);
-    return section(
-      "encounters",
-      "Encounters",
-      `${list.length} sent`,
-      `<div class="bar">
-      <select id="encounter" aria-label="Encounter">${list.map((e) => `<option value="${esc(e.id)}" ${e.id === current2.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
-      <button id="insert-encounter" type="button" ${ui.insertingEncounter ? "disabled" : ""} title="${mode ? "Add these creatures to the list" : "Put these monsters on the map, hidden"}">${mode ? "Add" : "Insert"}</button>
-      <button id="remove-encounter" class="icon danger ${ui.confirmRemove ? "confirm" : ""}" type="button" title="${ui.confirmRemove ? "Click again to delete this encounter from the list" : "Delete from the list"}">${ui.confirmRemove ? "Delete?" : ICON.trash}</button>
-    </div>
-    <div class="help enc-summary">${esc(summarize(current2.creatures))}${current2.from ? ` \xB7 ${esc(current2.from)}` : ""}${needArt.length ? `<br>First time: you'll pick a token for ${esc(needArt.join(", "))}` : ""}</div>${saveHiddenHtml()}`
-    );
-  }
-  var SAVE_PROTOCOL = 6;
-  async function saveHiddenAsEncounter(name, replace) {
-    if (ui.insertingEncounter) return;
-    try {
-      const items = await lib_default.scene.items.getItems();
-      const names = items.filter((i) => !i.visible).flatMap((i) => readCreature(i.metadata)?.name ?? []);
-      const encounter = encounterFromTokens(names, name);
-      if (!encounter) {
-        ui.encounterNotice = "No hidden, linked tokens on the map to save.";
-      } else {
-        if (replace) Object.assign(encounter, { id: replace.id, name: replace.name });
-        ui.encounterNotice = "";
-        ui.encounterId = encounter.id;
-        channel.post({ type: "save-encounter", encounter });
-      }
-    } catch (err) {
-      ui.encounterNotice = `Couldn't save: ${describeError(err)}`;
-    }
-    render();
-  }
-  function encounterNamed(name) {
-    const key = name.trim().toLowerCase();
-    return key ? (ui.encounters?.encounters ?? []).find((e) => e.name.trim().toLowerCase() === key) : void 0;
-  }
-  function saveHiddenHtml() {
-    if (ui.theatre.active) return "";
-    const ok = ui.status?.state === "connected" && (ui.status.protocol ?? 1) >= SAVE_PROTOCOL;
-    const title = ok ? "Save the hidden, linked tokens on the map as an encounter (creature mix only)" : ui.status?.state === "connected" ? "Update Owlbear Bestiary Bridge in Obsidian to save encounters from the map" : "Connect to Obsidian to save encounters";
-    const armed = ui.confirmOverwrite !== null && ui.confirmOverwrite === encounterNamed(ui.saveName)?.id;
-    return `<div class="bar">
-    <input id="save-name" type="text" placeholder="Name for hidden tokens" autocomplete="off" aria-label="Encounter name" value="${esc(ui.saveName)}">
-    <button id="save-hidden" type="button" class="${armed ? "danger confirm" : ""}" ${ok && !ui.insertingEncounter ? "" : "disabled"} title="${armed ? "Click again to replace the encounter with this name" : title}">${armed ? "Overwrite?" : "Save hidden"}</button>
-  </div>`;
-  }
-
   // src/extension/panel/transfer.ts
   function transferHtml() {
     const t = ui.theatre;
@@ -5123,9 +5293,9 @@
     let placed = [];
     try {
       if (t.pcs.length) {
-        const { missing, error } = await insertPartyOnMap(t.pcs, false);
-        if (missing.length || error) {
-          ui.encounterNotice = `Nothing moved: ${missing.length ? `no token picked for ${missing.join(", ")}` : error}. The Theatre fight is unchanged.`;
+        const error = await insertPartyOnMap(t.pcs);
+        if (error) {
+          ui.encounterNotice = `Nothing moved: ${error}. The Theatre fight is unchanged.`;
           return;
         }
       }
@@ -5137,17 +5307,12 @@
         [...groups].map(([name, list]) => ({ name, count: list.length })),
         {
           search,
-          art: ui.encounters?.art ?? {},
-          saveArt: (art) => channel.post({ type: "save-creature-art", art }),
+          art: artOf("creature"),
+          saveArt: (art) => remember("creature", art),
           hidden: false
         }
       );
       placed = result.ids;
-      if (result.skipped.length || result.pickerError !== void 0) {
-        if (placed.length) await lib_default.scene.items.deleteItems(placed);
-        ui.encounterNotice = `Nothing moved: no token picked for ${result.skipped.join(", ") || "a creature"}. The Theatre fight is unchanged.`;
-        return;
-      }
       const byToken = /* @__PURE__ */ new Map();
       let at = 0;
       for (const list of groups.values()) for (const c of list) byToken.set(result.ids[at++], c);
@@ -5258,18 +5423,19 @@
   function partyHtml() {
     const party = findParty(ui.state.party);
     const theatre = ui.theatre.active;
+    const ticked = selectedMembers();
+    const box = (m) => `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${ticked.includes(m) ? "checked" : ""}> ${esc(m)}</label>`;
+    const tip = `Untick anyone who isn't playing: they're left out of ${theatre ? "Add party" : "Insert party"}`;
     const body = `<div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
       ${party ? `<button id="edit-party" type="button" title="Edit party">Edit</button>` : ""}
     </div>
     ${ui.formOpen ? partyFormHtml() : ""}
-    ${ui.state.members.length ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of ${theatre ? "Add party" : "Insert party"}">${ui.state.members.map(
-      (m) => `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`
-    ).join("")}</div>
+    ${ui.state.members.length ? `<div class="members pick ${theatre ? "" : "with-tokens"}" title="${tip}">${theatre ? ui.state.members.map(box).join("") : tokenList("party", ui.state.members.map(pcTarget), (t) => box(t.name))}</div>
     <div class="bar">
-      <button id="insert-party" type="button" title="${theatre ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${theatre ? "Add party" : "Insert party"}</button>
-      ${theatre ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
+      <button id="insert-party" type="button" title="${theatre ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !ticked.length ? "disabled" : ""}>${theatre ? "Add party" : "Insert party"}</button>
+      ${theatre ? "" : severalButton("party", !!ticked.length)}
     </div>` : ""}`;
     return section("party", "Party", party ? party.name : "none chosen", body);
   }
@@ -5301,6 +5467,7 @@
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
     ${addCreatureHtml()}
     ${encounterHtml()}
+    ${tokensHtml()}
     ${transferHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     <div class="section init-title">Initiative${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</div>
@@ -5359,6 +5526,7 @@
     wireParty();
     wireAdd();
     wireEncounters();
+    wireTokens(root);
     wireInitiative();
     root.querySelectorAll("ol.order li").forEach(wireRow);
     wireConnection();
@@ -5378,11 +5546,10 @@
         if (!ui.state.party) return;
         const ticked = new Set([...document.querySelectorAll("input.pick-member:checked")].map((i) => i.value));
         setUnticked(ui.state.party, ui.state.members.filter((m) => !ticked.has(m)));
-        for (const id of ["insert-party", "repick"]) document.getElementById(id)?.toggleAttribute("disabled", !ticked.size);
+        for (const b of document.querySelectorAll("#insert-party, .tok-several[data-for='party']")) b.toggleAttribute("disabled", !ticked.size);
       })
     );
-    on("insert-party", () => void insertParty(false));
-    on("repick", () => void insertParty(true));
+    on("insert-party", () => void insertParty());
     on("new-party", () => {
       ui.formOpen = { editing: null };
       ui.formDraft = null;
@@ -5424,7 +5591,15 @@
   function wireAdd() {
     const search = document.getElementById("add-search");
     if (!search) return;
+    const count = document.getElementById("add-count");
+    count.addEventListener("input", () => ui.addCount = count.value);
     const fill = () => {
+      ui.addName = search.value;
+      const token = document.getElementById("add-token");
+      if (token) {
+        token.innerHTML = addTokenHtml();
+        wireTokens(token);
+      }
       const list = document.getElementById("add-matches");
       if (list) list.innerHTML = searchBestiary(search.value).map((c) => `<option value="${esc(c.name)}"></option>`).join("");
     };
@@ -5440,9 +5615,11 @@
         }
         return;
       }
-      const count = Math.max(1, Math.min(50, Math.trunc(Number(document.getElementById("add-count").value)) || 1));
+      const many = Math.max(1, Math.min(50, Math.trunc(Number(count.value)) || 1));
       search.value = "";
-      void addCreature(exact.name, count);
+      count.value = ui.addCount = "1";
+      fill();
+      void addCreature(exact.name, many);
     };
     search.addEventListener("input", fill);
     search.addEventListener("keydown", (e) => {
@@ -5686,6 +5863,7 @@
     } else if (msg.type === "encounters") {
       ui.encounters = msg.payload;
       if (msg.error) ui.encounterNotice = msg.error;
+      void dressTokens();
       render();
     } else if (msg.type === "parties") {
       ui.parties = msg.parties;
@@ -5703,6 +5881,7 @@
         }
       }
       void syncPartyMembers();
+      void dressTokens();
       render();
     }
   });
@@ -5759,7 +5938,10 @@
       ui.sceneLoaded = true;
       ui.state = ui.theatre.active ? ui.theatre.combat : ui.sceneState;
       ui.order = readOrder(metadata);
-      if (ui.role === "GM") ui.items = await lib_default.scene.items.getItems();
+      if (ui.role === "GM") {
+        ui.items = await lib_default.scene.items.getItems();
+        void dressTokens();
+      }
       render();
     };
     lib_default.scene.onMetadataChange((metadata) => {
@@ -5777,6 +5959,7 @@
     if (ui.role === "GM") {
       lib_default.scene.items.onChange((next) => {
         ui.items = next;
+        void dressTokens();
         render();
       });
       channel.post({ type: "get-status" });

@@ -10,6 +10,7 @@ import { combatantOf, entries, findParty, selectedMembers, ui } from "./store";
 import { addCreatureHtml, encounterHtml } from "./encounters";
 import { transferHtml } from "./transfer";
 import { section } from "./section";
+import { pcTarget, severalButton, tokenList, tokensHtml } from "./tokens";
 
 export function playerHtml(): string {
   // Whichever fight is running (only one is): the theatre's list once it has started, else the map's.
@@ -129,6 +130,10 @@ function tabsHtml(): string {
 function partyHtml(): string {
   const party = findParty(ui.state.party);
   const theatre = ui.theatre.active;
+  const ticked = selectedMembers();
+  const box = (m: string) =>
+    `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${ticked.includes(m) ? "checked" : ""}> ${esc(m)}</label>`;
+  const tip = `Untick anyone who isn't playing: they're left out of ${theatre ? "Add party" : "Insert party"}`;
   const body = `<div class="bar">
       <select id="party" aria-label="Party">${partyOptions()}</select>
       <button id="new-party" type="button" title="New party">New</button>
@@ -137,15 +142,12 @@ function partyHtml(): string {
     ${ui.formOpen ? partyFormHtml() : ""}
     ${
       ui.state.members.length
-        ? `<div class="members pick" title="Untick anyone who isn't playing: they're left out of ${theatre ? "Add party" : "Insert party"}">${ui.state.members
-            .map(
-              (m) =>
-                `<label class="member"><input type="checkbox" class="pick-member" value="${esc(m)}" ${selectedMembers().includes(m) ? "checked" : ""}> ${esc(m)}</label>`,
-            )
-            .join("")}</div>
+        ? `<div class="members pick ${theatre ? "" : "with-tokens"}" title="${tip}">${
+            theatre ? ui.state.members.map(box).join("") : tokenList("party", ui.state.members.map(pcTarget), (t) => box(t.name))
+          }</div>
     <div class="bar">
-      <button id="insert-party" type="button" title="${theatre ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !selectedMembers().length ? "disabled" : ""}>${theatre ? "Add party" : "Insert party"}</button>
-      ${theatre ? "" : `<button id="repick" type="button" title="Choose the ticked characters' token images again" ${selectedMembers().length ? "" : "disabled"}>Re-pick tokens</button>`}
+      <button id="insert-party" type="button" title="${theatre ? "Add the ticked characters to the list" : "Put the ticked characters' tokens on the map, linked"}" ${ui.inserting || !ticked.length ? "disabled" : ""}>${theatre ? "Add party" : "Insert party"}</button>
+      ${theatre ? "" : severalButton("party", !!ticked.length)}
     </div>`
         : ""
     }`;
@@ -194,6 +196,7 @@ export function gmHtml(): string {
     ${ui.partyNotice ? `<div class="notice">${esc(ui.partyNotice)}</div>` : ""}
     ${addCreatureHtml()}
     ${encounterHtml()}
+    ${tokensHtml()}
     ${transferHtml()}
     ${ui.encounterNotice ? `<div class="notice">${esc(ui.encounterNotice)}</div>` : ""}
     <div class="section init-title">Initiative${started ? `<span class="round">Round ${ui.state.round}</span>` : ""}</div>

@@ -24,7 +24,7 @@ await build({
   target: "es2020",
   logLevel: "warning",
 });
-for (const file of ["background.html", "menu.html", "popover.html", "style.css", "icon.svg"]) {
+for (const file of ["background.html", "menu.html", "popover.html", "style.css", "icon.svg", "placeholder-token.png"]) {
   await copyFile(join(root, "src", "extension", "pages", file), join(docs, file));
 }
 await writeFile(

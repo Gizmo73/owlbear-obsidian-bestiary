@@ -178,7 +178,7 @@ async function encounterRequest(req: Extract<Request, { kind: "removeEncounter" 
     encounters = await bridge!.request(req);
     saveEncounters(encounters);
   };
-  const error = await problemWith(ask, protocol, "change the encounter list");
+  const error = await problemWith(ask, protocol, req.kind === "saveCreatureArt" ? "remember creature tokens" : "change the encounter list");
   channel.post({ type: "encounters", payload: encounters, error });
 }
 

@@ -2,7 +2,7 @@
 // Call `render()` after changing something the user should see.
 
 import { type Item } from "@owlbear-rodeo/sdk";
-import { type EncountersPayload, type PartiesPayload, type Party } from "../../shared/protocol";
+import { type EncountersPayload, type PartiesPayload, type Party, type TokenArt } from "../../shared/protocol";
 import { type Combatant, EMPTY_THEATRE, type TheatreState, theatreTokens } from "../../shared/theatre";
 import { buildEntries, type CombatState, EMPTY_COMBAT, type Entry, type PublicOrder } from "../../shared/turns";
 import { type BridgeStatus, combatTokens, getUnticked, loadEncounters, loadParties } from "../common";
@@ -42,6 +42,13 @@ export const ui = {
   encounterId: null as string | null,
   encounterNotice: "",
   insertingEncounter: false,
+  /** Token images chosen in this panel, over the vault's. null: cleared, so a token on the map doesn't bring it back. */
+  chosen: { pc: {}, creature: {} } as Record<"pc" | "creature", Record<string, TokenArt | null>>,
+  /** Images picked together that matched nobody, in the list they were picked for. */
+  spare: null as { list: string; art: TokenArt[] } | null,
+  /** What's typed in the "Add creature" box and its count (kept across redraws). */
+  addName: "",
+  addCount: "1",
   confirmRemove: false,
   /** What's typed in the "save hidden tokens" name box (kept across redraws). */
   saveName: "",
@@ -63,7 +70,7 @@ export const combatantOf = (entry: Entry): Combatant | undefined => ui.theatre.c
 
 export const findParty = (name: string | null): Party | undefined => ui.parties?.parties.find((p) => p.name === name);
 
-/** The party members ticked for Insert party / Re-pick (everyone unless unticked). */
+/** The party members ticked for Insert party (everyone unless unticked). */
 export function selectedMembers(): string[] {
   const out = new Set(ui.state.party ? getUnticked(ui.state.party) : []);
   return ui.state.members.filter((m) => !out.has(m));

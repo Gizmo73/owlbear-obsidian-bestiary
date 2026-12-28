@@ -221,7 +221,13 @@ function read<T>(key: string): T | null {
 }
 const write = (key: string, value: unknown) => writeText(key, JSON.stringify(value));
 
-export const loadIndex = () => read<CachedIndex>("index");
+/** The bestiary is big and asked for on every redraw, so it's only parsed again when it has changed. */
+let parsedIndex: { text: string | null; index: CachedIndex | null } | null = null;
+export function loadIndex(): CachedIndex | null {
+  const text = readText("index");
+  if (parsedIndex?.text !== text) parsedIndex = { text, index: read<CachedIndex>("index") };
+  return parsedIndex!.index;
+}
 export const saveIndex = (index: CachedIndex) => write("index", index);
 export const loadParties = () => read<PartiesPayload>("parties");
 export const saveParties = (parties: PartiesPayload) => write("parties", parties);

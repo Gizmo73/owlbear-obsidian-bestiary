@@ -3,7 +3,7 @@
 // Plain map text (not a Label) so it zooms with the map like token names do,
 // at a fixed size that doesn't change when the token is resized.
 
-import OBR, { buildText, type Item, type Text } from "@owlbear-rodeo/sdk";
+import OBR, { buildText, isImage, type Item, type Text } from "@owlbear-rodeo/sdk";
 import { hpBand } from "../shared/hp";
 import { LABEL_KEY, readCreature, tokensPerCreature } from "./common";
 
@@ -15,7 +15,7 @@ const FONT_PER_DPI = 24 / 150;
 interface LabelInfo {
   text: string;
   color: string;
-  /** Token scale when the label was placed; a resize re-places it. */
+  /** Token scale and picture when the label was placed; changing either re-places it. */
   fit: string;
 }
 
@@ -25,7 +25,7 @@ function infoFor(token: Item, siblings: Map<string, number>): LabelInfo | null {
   if (!c) return null;
   const hp = `${c.hp}/${c.maxHp}`;
   const text = (siblings.get(c.name) ?? 0) > 1 && c.n ? `#${c.n} ${hp}` : hp;
-  return { text, color: HP_COLORS[hpBand(c)], fit: `${token.scale.x},${token.scale.y}` };
+  return { text, color: HP_COLORS[hpBand(c)], fit: `${token.scale.x},${token.scale.y},${isImage(token) ? (token.image?.url ?? "") : ""}` };
 }
 
 const fitOf = (label: Item) => (label.metadata[LABEL_KEY] as { fit?: string } | undefined)?.fit ?? "";

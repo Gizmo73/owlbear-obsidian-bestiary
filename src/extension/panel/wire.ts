@@ -22,10 +22,11 @@ import {
   toggleTwice,
   withoutTie,
 } from "./combat";
-import { addCreature, currentEncounter, encounterNamed, exactCreature, insertEncounter, saveHiddenAsEncounter, searchBestiary } from "./encounters";
+import { addCreature, addTokenHtml, currentEncounter, encounterNamed, exactCreature, insertEncounter, saveHiddenAsEncounter, searchBestiary } from "./encounters";
 import { choose, insertParty } from "./party";
 import { transferToMap } from "./transfer";
 import { entries, render, root, ui } from "./store";
+import { wireTokens } from "./tokens";
 
 const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
 
@@ -54,6 +55,7 @@ export function wireGm() {
   wireParty();
   wireAdd();
   wireEncounters();
+  wireTokens(root);
   wireInitiative();
   root.querySelectorAll<HTMLLIElement>("ol.order li").forEach(wireRow);
   wireConnection();
@@ -79,11 +81,10 @@ function wireParty() {
       if (!ui.state.party) return;
       const ticked = new Set([...document.querySelectorAll<HTMLInputElement>("input.pick-member:checked")].map((i) => i.value));
       setUnticked(ui.state.party, ui.state.members.filter((m) => !ticked.has(m)));
-      for (const id of ["insert-party", "repick"]) (document.getElementById(id) as HTMLButtonElement | null)?.toggleAttribute("disabled", !ticked.size);
+      for (const b of document.querySelectorAll("#insert-party, .tok-several[data-for='party']")) b.toggleAttribute("disabled", !ticked.size);
     }),
   );
-  on("insert-party", () => void insertParty(false));
-  on("repick", () => void insertParty(true));
+  on("insert-party", () => void insertParty());
   on("new-party", () => {
     ui.formOpen = { editing: null };
     ui.formDraft = null;
@@ -131,7 +132,15 @@ function wireParty() {
 function wireAdd() {
   const search = document.getElementById("add-search") as HTMLInputElement | null;
   if (!search) return;
+  const count = document.getElementById("add-count") as HTMLInputElement;
+  count.addEventListener("input", () => (ui.addCount = count.value));
   const fill = () => {
+    ui.addName = search.value;
+    const token = document.getElementById("add-token");
+    if (token) {
+      token.innerHTML = addTokenHtml();
+      wireTokens(token);
+    }
     const list = document.getElementById("add-matches");
     if (list) list.innerHTML = searchBestiary(search.value).map((c) => `<option value="${esc(c.name)}"></option>`).join("");
   };
@@ -148,9 +157,11 @@ function wireAdd() {
       }
       return;
     }
-    const count = Math.max(1, Math.min(50, Math.trunc(Number((document.getElementById("add-count") as HTMLInputElement).value)) || 1));
+    const many = Math.max(1, Math.min(50, Math.trunc(Number(count.value)) || 1));
     search.value = "";
-    void addCreature(exact.name, count);
+    count.value = ui.addCount = "1";
+    fill();
+    void addCreature(exact.name, many);
   };
   search.addEventListener("input", fill);
   search.addEventListener("keydown", (e) => {
