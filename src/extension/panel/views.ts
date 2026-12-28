@@ -115,15 +115,19 @@ function rowHtml(e: Entry, index: number, all: Entry[]): string {
     </li>`;
 }
 
-/** The Map / Theatre switch: which kind of fight the panel is running. */
+/** The Map / Theatre switch: which kind of fight the panel is running. Swords mark a fight that hasn't been ended. */
 function tabsHtml(): string {
-  const tab = (id: string, text: string, on: boolean, tip: string) =>
-    `<button id="${id}" class="tab ${on ? "on" : ""}" role="tab" aria-selected="${on}" type="button" title="${tip}">${text}</button>`;
-  return `<div class="tabs" role="tablist">${tab("tab-map", "Map", !ui.theatre.active, "Tokens on the map are the fight")}${tab(
+  const tab = (id: string, text: string, on: boolean, tip: string, round: number) => {
+    const swords = round > 0 ? `<span class="fighting" role="img" aria-label="combat running">${ICON.swords}</span>` : "";
+    const title = round > 0 ? `Combat is running here (round ${round}): press End on this tab to finish it` : tip;
+    return `<button id="${id}" class="tab ${on ? "on" : ""}" role="tab" aria-selected="${on}" type="button" title="${title}">${text}${swords}</button>`;
+  };
+  return `<div class="tabs" role="tablist">${tab("tab-map", "Map", !ui.theatre.active, "Tokens on the map are the fight", ui.sceneState.round)}${tab(
     "tab-theatre",
     "Theatre",
     ui.theatre.active,
     "A list of statblocks and characters: no map or tokens needed",
+    ui.theatre.combat.round,
   )}</div>`;
 }
 

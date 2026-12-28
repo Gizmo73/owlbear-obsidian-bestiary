@@ -871,6 +871,8 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
 
   const ringKey = `${ROOM}/turn-ring`;
   check("map tab: the active token has its ring", (await page.evaluate((k) => host.state.local.filter((i) => i.metadata[k]).length, ringKey)) > 0);
+  const swords = async () => [await P().locator("#tab-map .fighting").count(), await P().locator("#tab-theatre .fighting").count()].join();
+  check("a running map fight puts crossed swords on the Map tab only", (await swords()) === "1,0", await swords());
   // Only one fight runs at a time: a map fight in progress blocks starting one in Theatre.
   await P().locator("#roll").click();
   await page.waitForTimeout(300);
@@ -887,6 +889,7 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(400);
   await P().locator("#tab-theatre").click();
   await page.waitForTimeout(300);
+  check("no swords once it's ended", (await swords()) === "0,0", await swords());
   check("theatre mode: the map's tokens leave the list, and the room remembers the mode", (await rows().count()) === 0 && (await room())?.active === true);
 
   await addCreature("Goblin", 2);
@@ -911,6 +914,16 @@ check("Owlbear shows a notification", /Added Goblin \(hidden\)/.test((await page
   await page.waitForTimeout(250);
   check("players are sent nothing while the GM sets up", (await roomOrder())?.entries.length === 0, JSON.stringify(await roomOrder()));
   await P().locator("#next").click();
+  await page.waitForTimeout(300);
+  check("a running theatre fight puts them on the Theatre tab only", (await swords()) === "0,1", await swords());
+  // A fight left running is marked after a restart, also from the other tab.
+  await P().locator("#tab-map").click();
+  await page.waitForTimeout(250);
+  await page.evaluate(() => host.open("popover", "popover.html", 360, 560));
+  await page.waitForTimeout(600);
+  check("...still there after reopening the panel, seen from the other tab, saying what to do", (await swords()) === "0,1" && (await P().locator("#tab-map.on").count()) === 1 && /press End/.test(await P().locator("#tab-theatre").getAttribute("title")), await swords());
+  await P().locator(".tabs").screenshot({ path: join(tmp, "tabs-fighting.png") });
+  await P().locator("#tab-theatre").click();
   await page.waitForTimeout(300);
   const seen = await roomOrder();
   check("players' list: the same names as the GM's, no HP", seen?.active === true && seen.entries.map((e) => e.name).sort().join() === "Cultist,Goblin,Hobgoblin" && !JSON.stringify(seen).match(/\d+\/\d+/), JSON.stringify(seen));

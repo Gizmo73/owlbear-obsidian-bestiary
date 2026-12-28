@@ -32,6 +32,7 @@ Several of a creature are numbered, and only you see HP.
 **Turn order**: click the toolbar icon.
 
 - *Map* runs the fight with the tokens on the map; *Theatre* runs one from a list, without tokens.
+  Crossed swords on a tab mean its fight hasn't been ended.
 - *Insert party* and *Insert* on an encounter place linked tokens. Monsters arrive hidden and join the
   fight when you reveal them.
 - Each character and creature shows its token image in the panel: click to choose, change or clear it. It's

@@ -82,6 +82,11 @@ header.gm-head .tabs { flex: 1; margin: 0 0 -1px; border-bottom: 0; min-width: 0
 header.gm-head .tabs .tab { padding: 4px 8px; }
 .tabs .tab:hover { opacity: 1; background: var(--hover); }
 .tabs .tab.on { opacity: 1; border-bottom-color: #ffd54a; }
+/* Not dimmed on the other tab: that's where a forgotten fight would be. */
+.tabs .tab:has(.fighting) { opacity: 1; }
+.tabs .fighting { margin-left: 6px; color: #ffd54a; }
+.tabs .fighting svg { vertical-align: -2px; }
+:root[data-theme="light"] .tabs .fighting { color: #9a6a00; }
 details.sec { border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); }
 details.sec > summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer; list-style: none; }
 details.sec > summary::-webkit-details-marker { display: none; }
