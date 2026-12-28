@@ -727,6 +727,15 @@ return "";`
     {
         type: "traits",
         id: nanoid(),
+        properties: ["battlefield_actions"],
+        heading: "Battlefield Actions",
+        conditioned: true,
+
+        dice: true
+    },
+    {
+        type: "traits",
+        id: nanoid(),
         properties: ["lair_actions"],
         heading: "Lair Actions",
         conditioned: true,
@@ -748,5 +757,5 @@ export const Layout5e: DefaultLayout = {
     id: "basic-5e-layout",
     name: "Basic 5e Layout",
     edited: false,
-    version: 9
+    version: 10
 };

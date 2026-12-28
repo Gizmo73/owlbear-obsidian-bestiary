@@ -51,6 +51,7 @@ export interface Monster {
     mythic_actions?: Trait[];
     mythic_description?: string;
     reactions?: Trait[];
+    battlefield_actions?: Trait[];
     lair_actions?: Trait[];
     source?: string | string[];
     spellsNotes?: string;

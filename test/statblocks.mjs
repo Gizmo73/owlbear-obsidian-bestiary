@@ -1305,7 +1305,7 @@ async function writing() {
   const offered = (await pick([...top, "a"], "none")).offered;
   check("fields from conditions and scripts are suggested", ["ac", "actions", "damage_immunities", "saves", "bestiary"].every((f) => offered.includes(f) || !f.includes("a")), offered);
   const spells = await pick([...top, "spe"], "spells");
-  check("picking spells adds the whole list, filled in", spells.lines[5] === '  - "The Imp is a 5th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 15, +7 to hit with spell attacks). It has the following spells prepared:"' && spells.lines.length === 16 && spells.cursor.join() === "6,25", spells);
+  check("picking spells adds the whole list, filled in", spells.lines[5] === '  - "5th-level spellcaster. Intelligence. DC 15, +7 to hit. Has these spells prepared:"' && spells.lines.length === 16 && spells.cursor.join() === "6,25", spells);
   const actions = await pick([...top, "act"], "actions");
   check("picking actions leaves the cursor on the name", actions.lines.slice(4).join("|") === 'actions:|  - name: |    desc: ""' && actions.cursor.join() === "5,10", actions);
   check("nothing is suggested in the middle of quoted text", (await pick([...top, 'tactics: "Runs.', "act"], "actions")) === null);

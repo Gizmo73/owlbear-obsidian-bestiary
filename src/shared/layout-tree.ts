@@ -226,7 +226,7 @@ export const FIELDS: Record<string, { type: string; sample: unknown }> = {
   condition_immunities: { type: "property", sample: "poisoned" },
   spells: { type: "spells", sample: ["Sample spellcasting text:", { "Cantrips (at will)": "light, mage hand" }] },
   ...Object.fromEntries(
-    ["traits", "actions", "bonus_actions", "reactions", "legendary_actions", "mythic_actions", "villain_actions", "lair_actions", "regional_effects"].map(
+    ["traits", "actions", "bonus_actions", "reactions", "legendary_actions", "mythic_actions", "villain_actions", "battlefield_actions", "lair_actions", "regional_effects"].map(
       (f) => [f, { type: "traits", sample: [{ name: "Sample", desc: `This is where ${f.replace(/_/g, " ")} go.` }] }],
     ),
   ),

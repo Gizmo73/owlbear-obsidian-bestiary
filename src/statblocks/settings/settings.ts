@@ -26,7 +26,7 @@ import {
 } from "../../shared/fields";
 import { scripts } from "../../shared/layout-scripts";
 import type { Block } from "../../shared/layout-tree";
-import { layoutState, renameSkillBlocks } from "../../shared/layouts";
+import { layoutState, updateFields } from "../../shared/layouts";
 import { confirm } from "src/modal/confirm";
 import { getDiceParsingDefaults } from "src/parser/dice-parsing";
 import { nanoid } from "src/util/util";
@@ -389,7 +389,7 @@ export default class StatblockSettingTab extends PluginSettingTab {
         if (!Array.isArray(layout.blocks))
             throw new Error("No blocks are defined in the layout.");
         layout.diceParsing ??= [];
-        renameSkillBlocks({ layouts: [layout], defaultLayouts: {} });
+        updateFields({ layouts: [layout], defaultLayouts: {} });
         const { settings } = this.plugin;
         if (
             !settings.alwaysImport &&

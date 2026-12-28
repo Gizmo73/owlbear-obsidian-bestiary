@@ -392,10 +392,19 @@ eq("a template isn't a creature until it has a name or something in it", [
 ].map(S.isUnfinished), [true, false, false, false, true, false]);
 eq("proficiency by CR", ["1/8", 0, 4, 5, "9", 17, 30].map(S.proficiency), [2, 2, 2, 3, 4, 6, 9]);
 const spells = S.fillDefault(S.fieldDefault("spells"), { name: "Jack Frost", cr: "9", hit_dice: "(22d10 + 44)", stats: [16, 14, 14, 14, 12, 18] });
-eq("spells come with name, level, DC and attack filled in", [spells.text.split("\n")[1], spells.text.split("\n").length, spells.line, spells.ch], ['  - "The Jack Frost is a 22nd-level spellcaster. Its spellcasting ability is Charisma (spell save DC 16, +8 to hit with spell attacks). It has the following spells prepared:"', 12, 2, 25]);
+eq("spells come with name, level, DC and attack filled in", [spells.text.split("\n")[1], spells.text.split("\n").length, spells.line, spells.ch], ['  - "22nd-level spellcaster. Charisma. DC 16, +8 to hit. Has these spells prepared:"', 12, 2, 25]);
 eq("every default is valid", Object.keys(S.FIELD_DEFAULTS).filter((f) => { const p = S.findProblem(S.fillDefault(S.fieldDefault(f), {}).text); return p !== null; }), []);
 eq("own defaults win; unknown fields follow the layout", [S.fieldDefault("traits", { traits: "traits: x" }), S.fieldDefault("ac"), S.fieldDefault("lair", {}, "traits").split("\n")[0]], ["traits: x", "ac: ", "lair:"]);
 eq("fields a script reads are found", S.fieldsInCode('monster.cr_role ? monster.stats?.[2] : monster["hit_dice"]; monster.toString(); mymonster.x'), ["cr_role", "stats", "hit_dice"]);
+
+{
+  const lair = { type: "traits", id: "a", properties: ["lair_actions"], heading: "Battlefield Actions", dice: true };
+  const data = { layouts: [{ id: "l", name: "L", blocks: [{ type: "group", id: "g", properties: [], nested: [{ ...lair }, { type: "text", id: "t", properties: ["tactics"] }] }] }], defaultLayouts: { d: { id: "d", name: "D", blocks: [{ ...lair, id: "b", heading: "Lair Actions" }] } } };
+  eq("lair actions headed Battlefield Actions are split in two, once", [S.updateFields(data), S.updateFields(data)], [true, false]);
+  const [first, second, last] = data.layouts[0].blocks[0].nested;
+  eq("...each with its field, its heading and the same look", [first, { ...second, id: "" }, last.id, second.id !== "a"], [{ ...lair, properties: ["battlefield_actions"] }, { ...lair, id: "", heading: "Lair Actions" }, "t", true]);
+  eq("...and ordinary lair actions stay", data.defaultLayouts.d.blocks.length, 1);
+}
 
 // ------------------------------------------------------------ bestiary view
 const rows = [

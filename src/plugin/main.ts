@@ -9,7 +9,7 @@ import { MarkdownView, Notice, Platform, Plugin, debounce } from "obsidian";
 import Statblocks, { type StatblockData } from "#statblocks";
 import type { BridgeServer } from "./server";
 import { DEFAULT_BACKUP_FOLDER, LayoutBackups } from "./layout-backups";
-import { addLayoutBack, convertAbilityTables, layoutState, renameSkillBlocks, repairLayoutIds } from "../shared/layouts";
+import { addLayoutBack, convertAbilityTables, layoutState, updateFields, repairLayoutIds } from "../shared/layouts";
 import { registerStatblockButton } from "./statblock-button";
 import { registerBestiaryView } from "./bestiary-view";
 import { registerInsertStatblock } from "./insert-statblock";
@@ -211,7 +211,7 @@ export default class OwlbearBestiaryBridge extends Plugin {
     if (data?.layouts) {
       const repaired = repairLayoutIds(data);
       const before = layoutState(data);
-      const converted = [renameSkillBlocks(data), convertAbilityTables(data).length > 0].some(Boolean);
+      const converted = [updateFields(data), convertAbilityTables(data).length > 0].some(Boolean);
       if (converted) {
         await this.layoutBackups.write(before, "before-change");
         await this.saveSettings();

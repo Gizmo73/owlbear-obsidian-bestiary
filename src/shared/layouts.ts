@@ -162,7 +162,7 @@ export function addLayoutBack(data: LayoutData, layout: StoredLayout, label: str
   if (builtIn || data.layouts.some((l) => l.id === copy.id)) copy.id = newLayoutId();
   delete copy.edited;
   delete copy.removed;
-  renameSkillBlocks({ layouts: [copy], defaultLayouts: {} });
+  updateFields({ layouts: [copy], defaultLayouts: {} });
   data.layouts.push(copy);
   return copy;
 }
@@ -172,20 +172,48 @@ export function restoreSnapshot(data: LayoutData, snapshot: LayoutSnapshot): voi
   data.layouts = clone(snapshot.layouts);
   data.defaultLayouts = clone(snapshot.defaultLayouts);
   if (snapshot.default) data.default = snapshot.default;
-  renameSkillBlocks(data);
+  updateFields(data);
   repairLayoutIds(data); // older snapshots may hold layouts from before the IDs were repaired
 }
 
-// ------------------------------------------------------------ skillsaves is now skillprof
+// ------------------------------------------------------------ fields that changed
 
-/** Rename the field in the blocks that show it (changes `data`). Returns whether there were any. */
-export function renameSkillBlocks(data: Pick<LayoutData, "layouts" | "defaultLayouts">): boolean {
+/** Bring blocks up to date with the fields there are now (changes `data`). Returns whether any needed it. */
+export function updateFields(data: Pick<LayoutData, "layouts" | "defaultLayouts">): boolean {
+  return [renameSkillBlocks(data), splitBattlefieldActions(data)].some(Boolean);
+}
+
+/** `skillsaves` is now `skillprof`. */
+function renameSkillBlocks(data: Pick<LayoutData, "layouts" | "defaultLayouts">): boolean {
   let changed = false;
   const walk = (blocks: unknown) => {
     for (const block of Array.isArray(blocks) ? (blocks as AnyBlock[]) : []) {
       const fields = block?.properties;
       if (Array.isArray(fields) && fields.includes("skillsaves")) {
         block.properties = [...new Set(fields.map((f) => (f === "skillsaves" ? "skillprof" : f)))];
+        changed = true;
+      }
+      walk(block?.nested);
+      for (const condition of (block?.conditions as AnyBlock[] | undefined) ?? []) walk(condition.nested);
+    }
+  };
+  for (const layout of [...data.layouts, ...Object.values(data.defaultLayouts)]) walk(layout.blocks);
+  return changed;
+}
+
+/**
+ * Battlefield actions used to be lair actions under another heading. Now they have a field: that block
+ * shows it, and lair actions get one of their own that looks the same.
+ */
+function splitBattlefieldActions(data: Pick<LayoutData, "layouts" | "defaultLayouts">): boolean {
+  let changed = false;
+  const walk = (blocks: unknown) => {
+    if (!Array.isArray(blocks)) return;
+    for (const block of [...(blocks as AnyBlock[])]) {
+      const fields = block?.properties;
+      if (Array.isArray(fields) && fields.join() === "lair_actions" && /^\s*battlefield actions?\s*$/i.test(String(block.heading ?? ""))) {
+        blocks.splice(blocks.indexOf(block) + 1, 0, { ...clone(block), id: newLayoutId(), heading: "Lair Actions" });
+        block.properties = ["battlefield_actions"];
         changed = true;
       }
       walk(block?.nested);

@@ -17,10 +17,12 @@ export const FIELD_DEFAULTS: Record<string, string> = {
   reactions: traits("reactions"),
   legendary_actions: traits("legendary_actions"),
   villain_actions: `villain_actions:\n${[1, 2, 3].map((n) => `  - name: ${n === 1 ? "{cursor}" : ""}(Round ${n})\n    desc: ""`).join("\n")}`,
+  battlefield_actions: traits("battlefield_actions"),
+  lair_actions: traits("lair_actions"),
   tactics: 'tactics: "{cursor}"',
   spells: [
     "spells:",
-    '  - "The {name} is a {level}-level spellcaster. Its spellcasting ability is {ability} (spell save DC {dc}, {attack} to hit with spell attacks). It has the following spells prepared:"',
+    '  - "{level}-level spellcaster. {ability}. DC {dc}, {attack} to hit. Has these spells prepared:"',
     '  - Cantrips (at will): "{cursor}"',
     ...levels.map((l) => `  - ${l}: ""`),
   ].join("\n"),
